@@ -20,7 +20,7 @@ internal sealed class WallpaperWindow : Form
     public readonly MonitorConfig Config;
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)] public Display Display { get; private set; }
     public readonly WebView2 View;
-    public bool ForwardsInput => Config.Input ?? Config.Type == "web";
+    public bool ForwardsInput => Config.Input ?? Config.Type is "web" or "scene";
     /// <summary>Shows a scene (on its own or as a web page's background), so it gets the audio spectrum.</summary>
     public bool NeedsAudio => Config.Type == "scene" || Config.Background?.Type == "scene";
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)] public bool Paused { get; private set; }

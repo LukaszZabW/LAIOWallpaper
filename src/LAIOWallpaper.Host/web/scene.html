@@ -18,6 +18,10 @@
 // WebWallGL's /api/local-assets requests from WE's assets folder.
 // Audio: the host pushes a 64-band spectrum per channel over window.chrome.webview (WASAPI loopback).
 // No Now Playing yet (null, so nothing is simulated).
+// Mouse: the host dispatches the real cursor to this page (DevTools input) while it is over the desktop. The scene's
+// canvas never sees DOM events here, so forward them with
+// pushPointer: cursor-driven effects (Jinx's tattoo glow, mouse parallax) follow the mouse across the whole page,
+// widgets included. Leaving the page (onto a window or another monitor) keeps the last position, like WE.
 (async () => {
   const q = new URLSearchParams(location.search);
   const status = document.getElementById("status");
@@ -28,10 +32,24 @@
     const d = e.data;
     if (d && d.t === "audio") { spectrum.left.set(d.l); spectrum.right.set(d.r); window.laioScene.audioMessages++; }
   });
+  const feedPointer = (getInst, getEl) => {
+    const push = e => {
+      const inst = getInst(), el = getEl();
+      if (!inst || typeof inst.pushPointer !== "function" || !el) return;
+      const r = el.getBoundingClientRect();
+      if (!r.width || !r.height) return;
+      inst.pushPointer((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height, e.buttons);
+    };
+    for (const t of ["mousemove", "mousedown", "mouseup"]) window.addEventListener(t, push, { capture: true, passive: true });
+    // Cursor left the page (relatedTarget null). Listened on window: this runs before the page has any HTML.
+    window.addEventListener("mouseout", e => { if (!e.relatedTarget) getInst()?.pointerLeave?.(); }, { capture: true, passive: true });
+  };
+  const stage = document.getElementById("stage");
+  feedPointer(() => window.laioScene.inst, () => stage);
   try {
     const { mount, httpSource } = window.WebWallGL;
     const t0 = performance.now();
-    const inst = await mount(document.getElementById("stage"), {
+    const inst = await mount(stage, {
       source: httpSource(q.get("src")),
       renderDpr: 1,
       fps: +(q.get("fps") || 30),

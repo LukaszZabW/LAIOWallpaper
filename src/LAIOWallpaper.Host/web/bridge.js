@@ -10,6 +10,10 @@
 // background today) is paused and hidden, and the background goes into a box right after it, in the same layer.
 // A page without such a video is left alone (it may still call mount() later, e.g. after a slow hydration).
 // The page cannot choose what is loaded: the scene or video comes from the host's config only.
+// Mouse: the host dispatches the real cursor to this page (DevTools input) while it is over the desktop. The scene's
+// canvas never sees DOM events here (it sits under the page, pointer-events: none), so forward them with
+// pushPointer: cursor-driven effects (Jinx's tattoo glow, mouse parallax) follow the mouse across the whole page,
+// widgets included. Leaving the page (onto a window or another monitor) keeps the last position, like WE.
 (() => {
   const cfg = /*LAIO_CONFIG*/null;
   if (!cfg || window !== window.top || location.origin !== cfg.origin) return;
@@ -21,7 +25,20 @@
     const d = e.data;
     if (d && d.t === "audio") { spectrum.left.set(d.l); spectrum.right.set(d.r); state.audioMessages++; }
   });
-  let mounting = null;
+  let mounting = null, mountEl = null;
+  const feedPointer = (getInst, getEl) => {
+    const push = e => {
+      const inst = getInst(), el = getEl();
+      if (!inst || typeof inst.pushPointer !== "function" || !el) return;
+      const r = el.getBoundingClientRect();
+      if (!r.width || !r.height) return;
+      inst.pushPointer((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height, e.buttons);
+    };
+    for (const t of ["mousemove", "mousedown", "mouseup"]) window.addEventListener(t, push, { capture: true, passive: true });
+    // Cursor left the page (relatedTarget null). Listened on window: this runs before the page has any HTML.
+    window.addEventListener("mouseout", e => { if (!e.relatedTarget) getInst()?.pointerLeave?.(); }, { capture: true, passive: true });
+  };
+  feedPointer(() => state.instance, () => mountEl);
 
   const loadScript = src => new Promise((resolve, reject) => {
     const s = document.createElement("script");
@@ -65,6 +82,7 @@
   function mount(el) {
     if (!(el instanceof HTMLElement)) return Promise.reject(new TypeError("laio.background.mount needs an element"));
     if (!mounting) {
+      mountEl = el;
       mounting = doMount(el).catch(e => {
         state.status = "failed";
         state.error = String((e && e.message) || e);

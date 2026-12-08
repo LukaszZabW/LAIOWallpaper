@@ -32,7 +32,7 @@ internal sealed class MonitorConfig
     /// its full-screen &lt;video&gt; is paused and hidden and the background goes in the same place.
     /// </summary>
     public MonitorConfig? Background { get; set; }
-    /// <summary>Forward mouse input to the page. Defaults to true for "web", false for "video".</summary>
+    /// <summary>Forward mouse input to the page. Defaults to true for "web" and "scene" (cursor effects, parallax), false for "video".</summary>
     public bool? Input { get; set; }
 }
 
