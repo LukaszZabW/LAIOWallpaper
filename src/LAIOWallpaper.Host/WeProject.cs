@@ -54,7 +54,9 @@ internal static class WebFiles
             ".json" => "application/json",
             _ => "application/octet-stream",
         };
-        return env.CreateWebResourceResponse(new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read), 200, "OK", $"Content-Type: {type}");
+        // Read into memory: WebView2 releases a response stream only when it is garbage-collected, and an open file
+        // here would keep the app's own files locked (a rebuild or reinstall then fails).
+        return env.CreateWebResourceResponse(new MemoryStream(System.IO.File.ReadAllBytes(file)), 200, "OK", $"Content-Type: {type}");
     }
 }
 
@@ -117,7 +119,7 @@ internal static class LocalAssets
             ".frag" or ".vert" or ".h" or ".glsl" => "text/plain",
             _ => "application/octet-stream",
         };
-        a.Response = env.CreateWebResourceResponse(new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read), 200, "OK", $"Content-Type: {type}");
+        a.Response = env.CreateWebResourceResponse(new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete), 200, "OK", $"Content-Type: {type}");
     }
 
     static CoreWebView2WebResourceResponse Json(CoreWebView2Environment env, string json) =>
