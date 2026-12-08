@@ -17,6 +17,9 @@ internal sealed class HostController : Form
     readonly IconHitTester icons = new();
     readonly InputForwarder input;
     readonly PauseWatcher pause;
+    readonly AudioSpectrum audio = new();
+    readonly System.Windows.Forms.Timer audioTimer = new() { Interval = 30 }; // rounds up to 2 system ticks (31.25 ms): ~32 Hz. 33 would round to 3 ticks, ~21 Hz.
+    bool audioSilentSent;
     readonly System.Windows.Forms.Timer watchdog = new() { Interval = 500 };
     readonly System.Windows.Forms.Timer displayDebounce = new() { Interval = 750 };
     readonly NotifyIcon tray = new();
@@ -34,6 +37,7 @@ internal sealed class HostController : Form
         input = new InputForwarder(() => walls, () => layout, icons);
         pause = new PauseWatcher(() => walls, () => config.PauseWhenFullscreen, UpdateInputRegistration);
         displayDebounce.Tick += (_, _) => { displayDebounce.Stop(); _ = OnDisplaysChangedAsync(); };
+        audioTimer.Tick += (_, _) => PushAudio();
         BuildTray();
     }
 
@@ -129,8 +133,33 @@ internal sealed class HostController : Form
         }
     }
 
-    void UpdateInputRegistration() =>
+    /// <summary>Mouse capture and audio capture run only while some unpaused wallpaper uses them.</summary>
+    void UpdateInputRegistration()
+    {
         input.SetActive(Handle, walls.Any(w => w.ForwardsInput && !w.Paused));
+        bool needAudio = walls.Any(w => w.NeedsAudio && !w.Paused);
+        audio.SetActive(needAudio);
+        if (needAudio) audioTimer.Start(); else audioTimer.Stop();
+    }
+
+    /// <summary>~30 Hz: send the spectrum to every scene that wants it (window.chrome.webview message, read by the
+    /// page's WebWallGL audio source). Repeated silence is sent once, not 30 times a second.</summary>
+    void PushAudio()
+    {
+        var (l, r) = audio.Update();
+        bool silent = l.All(v => v < 0.002f) && r.All(v => v < 0.002f);
+        if (silent && audioSilentSent) return;
+        audioSilentSent = silent;
+        var sb = new System.Text.StringBuilder("{\"t\":\"audio\",\"l\":[", 1200);
+        void Append(float[] a) { for (int i = 0; i < a.Length; i++) { if (i > 0) sb.Append(','); sb.Append(a[i].ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)); } }
+        Append(l); sb.Append("],\"r\":["); Append(r); sb.Append("]}");
+        var json = sb.ToString();
+        foreach (var w in walls)
+        {
+            if (!w.NeedsAudio || w.Paused || !w.IsAlive() || w.View.CoreWebView2 == null) continue;
+            try { w.View.CoreWebView2.PostWebMessageAsJson(json); } catch { }
+        }
+    }
 
     protected override void WndProc(ref Message m)
     {
@@ -218,6 +247,8 @@ internal sealed class HostController : Form
     {
         input.SetActive(Handle, false);
         pause.Dispose();
+        audioTimer.Stop();
+        audio.Dispose();
         DisposeWalls();
         icons.Dispose();
         tray.Visible = false; tray.Dispose();

@@ -25,6 +25,13 @@ internal sealed class MonitorConfig
     public int? Fps { get; set; }
     /// <summary>"scene": user properties, as in the project's "general.properties" (e.g. { "camerashake": false }).</summary>
     public JsonElement? Properties { get; set; }
+    /// <summary>
+    /// "web" only: a scene or video the host draws INSIDE the page, behind its content (M2).
+    /// Same fields as a monitor entry: type ("scene" or "video"), path, fps, properties.
+    /// The page gets window.laio.background.mount(element); a page that never calls it is "adopted":
+    /// its full-screen &lt;video&gt; is paused and hidden and the background goes in the same place.
+    /// </summary>
+    public MonitorConfig? Background { get; set; }
     /// <summary>Forward mouse input to the page. Defaults to true for "web", false for "video".</summary>
     public bool? Input { get; set; }
 }
@@ -61,6 +68,12 @@ internal sealed class HostConfig
             if (m.Type is not ("web" or "video" or "scene")) throw new InvalidDataException($"monitor '{m.Match}': type must be \"web\", \"video\" or \"scene\"");
             if (m.Type == "web" && !Uri.TryCreate(m.Url, UriKind.Absolute, out _)) throw new InvalidDataException($"monitor '{m.Match}': web needs an absolute url");
             if (m.Type is "video" or "scene" && string.IsNullOrWhiteSpace(m.Path)) throw new InvalidDataException($"monitor '{m.Match}': {m.Type} needs a path");
+            if (m.Background is { } b)
+            {
+                b.Type = b.Type.ToLowerInvariant();
+                if (m.Type != "web") throw new InvalidDataException($"monitor '{m.Match}': background is only for web monitors");
+                if (b.Type is not ("scene" or "video") || string.IsNullOrWhiteSpace(b.Path)) throw new InvalidDataException($"monitor '{m.Match}': background needs type \"scene\" or \"video\" and a path");
+            }
         }
         if (cfg.ProbeIntervalSeconds < 1) cfg.ProbeIntervalSeconds = 1;
         if (cfg.ProbeFailuresBeforeDown < 1) cfg.ProbeFailuresBeforeDown = 1;

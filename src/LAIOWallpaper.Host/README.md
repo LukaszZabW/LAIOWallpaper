@@ -1,6 +1,6 @@
-# LAIOWallpaper host (M1)
+# LAIOWallpaper host (M1 + M2)
 
-Replaces Wallpaper Engine for web and video wallpapers. It shows one WebView2 per configured monitor, attached behind the desktop icons. It needs no Steam and makes no changes to Trakt Revampt.
+Replaces Wallpaper Engine for web, video and scene wallpapers. It shows one WebView2 per configured monitor, attached behind the desktop icons. It needs no Steam. A web page can also have a scene or video drawn inside it, behind its own content (M2): that is how the Trakt Revampt widgets sit on a Wallpaper Engine scene and keep their frosted blur.
 
 **Stack:** C# / .NET 9 / WinForms, WebView2 SDK 1.0.4370.26 (runtime 158). This is the same approach spike 1 proved; see [spike 1 results](../../docs/research/spike1-desktop-host-results.md).
 
@@ -10,7 +10,9 @@ Replaces Wallpaper Engine for web and video wallpapers. It shows one WebView2 pe
 |---|---|
 | **Web monitors** | Opens a URL, such as the Trakt Revampt widget page.<br>• **Server down at start:** shows a local "waiting for the server" page and checks `{origin}/favicon.ico` every 5 s. Loads the page as soon as the server answers.<br>• **Server goes down later:** after 3 failed checks it keeps the current page and reloads it when the server returns, so a redeploy is picked up. |
 | **Video monitors** | Plays a local video file muted and looped. `path` can also be a Wallpaper Engine video project (its folder or `project.json`). The file's folder is mapped to a private host name; no server is involved. |
-| **Scene monitors** (preview of M2) | Render a Wallpaper Engine scene (`.pkg` or loose project) with [WebWallGL 3.2.0](web/vendor/webwallgl/VERSION.md), vendored, MIT.<br>• `path` is the project folder, `project.json` or `scene.pkg`.<br>• `properties` sets the scene's user properties; `fps` defaults to 30.<br>• The project folder and WE's `assets` tree are served by the host itself (folder mapping plus `/api/local-assets`), with no local server.<br>• **No audio spectrum yet**, so audio bars stay flat. Music isn't played, and the whole soundtrack is still loaded into memory (spike 2). Both are M2 work. |
+| **Scene monitors** | Render a Wallpaper Engine scene (`.pkg` or loose project) with [WebWallGL 3.2.0](web/vendor/webwallgl/VERSION.md), vendored, MIT.<br>• `path` is the project folder, `project.json` or `scene.pkg`.<br>• `properties` sets the scene's user properties; `fps` defaults to 30.<br>• The project folder and WE's `assets` tree are served by the host itself (folder mapping plus `/api/local-assets`), with no local server.<br>• Audio-reactive parts get the live spectrum (see **Audio**). A scene's own music isn't played, and its whole `scene.pkg` is still loaded into memory (spike 2). |
+| **Background inside a web page** | A web monitor's `background` (a scene or video, same fields as a monitor entry) is drawn inside the page, behind its widgets, so `backdrop-filter` blur still sees it.<br>• The host injects [`web/bridge.js`](web/bridge.js) into the page's own origin only. It offers `window.laio.background.mount(element)`; the page decides where it goes. Trakt Revampt's `WallpaperLayer` calls it and falls back to its video in a normal browser or if the scene fails.<br>• **A page that never calls `mount()`** (e.g. today's deployed Trakt) is adopted 1.5 s after load: its full-screen fixed `<video>` is paused and hidden and the background goes in the same layer.<br>• The page can't choose what is loaded: it only comes from the host's config. |
+| **Audio** | What the speakers play, as Wallpaper Engine's 64 bands per channel: WASAPI loopback of the default output device (NAudio), 2048-point FFT, bands 40 Hz to 16 kHz, pushed to each scene 32 times a second (measured). Capture runs only while an unpaused scene needs it, follows a change of default device, and sends silence once instead of repeating it. |
 | **Monitor matching** | By EDID model id from the monitor's device path, e.g. `XMI27B2`, or by `primary` or `DISPLAYn`. Model ids stay the same across re-plugging; Windows' `DISPLAYn` numbers don't. Monitors not in the config keep the Windows wallpaper. |
 | **Mouse** | Moves, left clicks (with double-click counts) and the wheel reach the page while the cursor is over the desktop.<br>• **How:** they're injected with the DevTools protocol, not posted window messages. Posted moves lose `:hover` at once, because the real cursor is over Explorer's window (measured).<br>• **Icons:** a press on a desktop icon stays with Explorer until the button is released. Explorer's icon list is asked via `LVM_HITTEST`, so clicking, double-clicking and dragging icons work as usual.<br>• **Right clicks** always go to Explorer.<br>• The page's own context menu is off. |
 | **Links** | The page can only navigate within its own server. Links matching `openExternally` (default `spotify:` and `https://open.spotify.com/`) open in Spotify or the default browser. Everything else is blocked and logged. There is never a "launch app?" dialog hidden under the icons. |
@@ -71,6 +73,18 @@ Only one instance runs at a time.
 | **Scene: Provence** (3771397959) | Loads in 1.5 s and runs at the 30 fps cap |
 | **WE video project folder** (3546488314, black rain) | Resolved through `project.json` and plays |
 | **Cost, Trakt only** | 7 processes, 619 MB working set, 330 MB private, 0.8% CPU (16 threads) |
+
+## M2 checks (2026-12-08, MSI monitor, test host beside the installed one)
+
+| Check | Result |
+|---|---|
+| **Provence inside the deployed Trakt page** (adopted) | Scene running 0.9 s after adoption (Jinx: 0.5 s); the page's video paused and hidden. Widgets stay on top. |
+| **Blur over the scene** | Frosted card over the canvas: edge energy 1.78 with `backdrop-filter` vs 8.93 with it switched off, so the blur works on the scene. |
+| **Cost, Trakt + Provence** | 1.45 GB working set, 1.63 GB private (the scene adds about 0.85 GB, mostly the whole `scene.pkg` in memory), 2.7% CPU |
+| **Audio, Jinx** (2745810856) with music playing | The scene's own visualiser follows the music; 32 spectrum messages a second reach the page. The host process uses under 1% of one core for capture and FFT. |
+| **Audio is the real feed, not WebWallGL's simulation** | With the host sending a fixed ramp, Jinx drew a static ramp, identical in two frames 1 s apart; with zeros, flat bars. (The library's diag line says "simulated stream" either way; it means nothing.) |
+| **Audio and pause** | A fullscreen window on the MSI paused the page and switched loopback capture off; closing it resumed both. |
+| **Trakt `WallpaperLayer` branch** (local `next dev`) | Inside the host: the page mounts the scene itself (not adopted), no `<video>` element is created, scene running in 0.8 s, clock on top. In an ordinary browser: no `window.laio`, so the video plays as before. |
 
 ## In daily use (2026-12-08, Wallpaper Engine closed)
 

@@ -16,12 +16,18 @@
 <script>
 // Renders one Wallpaper Engine scene with WebWallGL. The host maps the project folder to `src` and answers
 // WebWallGL's /api/local-assets requests from WE's assets folder.
-// No audio spectrum and no Now Playing yet (both null, so nothing is simulated); that's M2's WASAPI feed.
+// Audio: the host pushes a 64-band spectrum per channel over window.chrome.webview (WASAPI loopback).
+// No Now Playing yet (null, so nothing is simulated).
 (async () => {
   const q = new URLSearchParams(location.search);
   const status = document.getElementById("status");
   const show = msg => { status.hidden = false; status.textContent = msg; };
-  window.laioScene = { state: "loading" };
+  window.laioScene = { state: "loading", audioMessages: 0 };
+  const spectrum = { left: new Float32Array(64), right: new Float32Array(64) };
+  window.chrome?.webview?.addEventListener("message", e => {
+    const d = e.data;
+    if (d && d.t === "audio") { spectrum.left.set(d.l); spectrum.right.set(d.r); window.laioScene.audioMessages++; }
+  });
   try {
     const { mount, httpSource } = window.WebWallGL;
     const t0 = performance.now();
@@ -30,7 +36,7 @@
       renderDpr: 1,
       fps: +(q.get("fps") || 30),
       localAssets: "lazy",
-      audio: null,
+      audio: { snapshot: () => spectrum },
       media: null,
       volume: 0,
       properties: q.get("props") ? JSON.parse(q.get("props")) : undefined,

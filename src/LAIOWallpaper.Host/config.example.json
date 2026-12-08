@@ -6,8 +6,16 @@
     {
       "match": "primary",
       "type": "web",
-      "url": "http://192.168.1.10:6060"
+      "url": "http://192.168.1.10:6060",
       // "healthUrl": "http://192.168.1.10:6060/favicon.ico"   (default: {origin}/favicon.ico)
+      // Optional: a scene or video drawn INSIDE the page, behind its widgets (same fields as a scene/video monitor).
+      // The page gets window.laio.background.mount(element); a page that never calls it has its full-screen
+      // <video> replaced. Leave it out to show the page exactly as the server sends it.
+      "background": {
+        "type": "scene",
+        "path": "C:/Program Files (x86)/Steam/steamapps/workshop/content/431960/3771397959",
+        "properties": { "camerashake": false }
+      }
     },
     {
       "match": "DISPLAY2",

@@ -50,7 +50,10 @@ static class Program
         if (args.Contains("--install-startup") || args.Contains("--uninstall-startup"))
             return Startup(args.Contains("--install-startup"), args.Where(a => a is not ("--install-startup" or "--uninstall-startup")).ToArray());
 
-        using var single = new Mutex(true, @"Local\LAIOWallpaper.Host", out bool first);
+        // One instance per WebView2 data folder: the installed host (default folder) and a test run with its own
+        // --data folder can run side by side, but two hosts never share a profile.
+        var instance = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(dataDir.ToLowerInvariant())))[..12];
+        using var single = new Mutex(true, $@"Local\LAIOWallpaper.Host.{instance}", out bool first);
         if (!first) { Log.Write("another instance is running; exiting"); return 1; }
 
         HostConfig config;

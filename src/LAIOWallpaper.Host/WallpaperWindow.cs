@@ -21,6 +21,8 @@ internal sealed class WallpaperWindow : Form
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)] public Display Display { get; private set; }
     public readonly WebView2 View;
     public bool ForwardsInput => Config.Input ?? Config.Type == "web";
+    /// <summary>Shows a scene (on its own or as a web page's background), so it gets the audio spectrum.</summary>
+    public bool NeedsAudio => Config.Type == "scene" || Config.Background?.Type == "scene";
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)] public bool Paused { get; private set; }
 
     /// <summary>Raised when the shared browser process died; the controller must rebuild everything with a new environment.</summary>
@@ -96,12 +98,56 @@ internal sealed class WallpaperWindow : Form
         }
         else
         {
+            if (Config.Background != null) await SetupBackgroundAsync(core);
             ShowOffline();
             probeTimer.Interval = host.ProbeIntervalSeconds * 1000;
             probeTimer.Tick += async (_, _) => await ProbeAsync();
             probeTimer.Start();
             await ProbeAsync();
         }
+    }
+
+    /// <summary>
+    /// M2: lets the web page draw a host-chosen scene or video behind its own content (web/bridge.js).
+    /// The background's folder is mapped to the media host (CORS allowed, since the page is another origin), and
+    /// WebWallGL's /api/local-assets requests, which go to the page's own origin, are answered here instead of
+    /// reaching the server.
+    /// </summary>
+    async Task SetupBackgroundAsync(CoreWebView2 core)
+    {
+        var bg = Config.Background!;
+        var origin = target!.GetLeftPart(UriPartial.Authority);
+        (string Folder, string? File, string Type) p;
+        try { p = WeProject.Resolve(bg.Path!); }
+        catch (Exception ex) { Log.Write($"{Who} background: {ex.Message}; page keeps its own background"); return; }
+        string src;
+        if (bg.Type == "video")
+        {
+            var file = p.File;
+            if (file == null || !File.Exists(file)) { Log.Write($"{Who} background video not found in {bg.Path}"); return; }
+            core.SetVirtualHostNameToFolderMapping(MediaHost, Path.GetDirectoryName(file)!, CoreWebView2HostResourceAccessKind.Allow);
+            src = $"https://{MediaHost}/{Uri.EscapeDataString(Path.GetFileName(file))}";
+        }
+        else
+        {
+            core.SetVirtualHostNameToFolderMapping(MediaHost, p.Folder, CoreWebView2HostResourceAccessKind.Allow);
+            src = $"https://{MediaHost}/";
+            core.AddWebResourceRequestedFilter($"{origin}/api/local-assets*", CoreWebView2WebResourceContext.All);
+            core.WebResourceRequested += (_, a) =>
+            {
+                try { LocalAssets.Handle(core, a, host.WallpaperEngineDir); }
+                catch (Exception ex) { Log.Write($"{Who} assets {a.Request.Uri}: {ex.Message}"); }
+            };
+        }
+        var cfg = System.Text.Json.JsonSerializer.Serialize(new
+        {
+            origin,
+            lib = $"https://{AppHost}/vendor/webwallgl/webwallgl.global.min.js",
+            background = new { kind = bg.Type, src, fps = bg.Fps ?? 30, properties = bg.Properties },
+        });
+        var js = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "web", "bridge.js")).Replace("/*LAIO_CONFIG*/null", cfg);
+        await core.AddScriptToExecuteOnDocumentCreatedAsync(js);
+        Log.Write($"{Who} background {bg.Type} {p.Folder} offered to {origin} via window.laio");
     }
 
     // ---------------------------------------------------------------- navigation
