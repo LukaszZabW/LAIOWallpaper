@@ -53,6 +53,75 @@ was recorded in 6 s clips, with every ember tracked frame to frame (four clips e
    one-frame change in a 40 px block was 0.39–0.48 grey levels before, 0.29–0.34 after, and 0.27 in WE.
    - `this.ops.alphaFade={fadeIn:Ee(a.fadeintime,.1),fadeOut:Ee(a.fadeouttime,.9)}` → `…(a.fadeintime,.5),fadeOut:Ee(a.fadeouttime,.5)}`
 
+5. **`sizechange` end value defaults to 0**, as in OWE and wpe-core (WebWallGL: 1, no change). Jinx's embers
+   (`starttime` 0.7, nothing else) now shrink away over the last 30% of their life, as WE's do.
+   - `startValue:Ee(a.startvalue,1),endValue:Ee(a.endvalue,1)}` → `startValue:Ee(a.startvalue,1),endValue:Ee(a.endvalue,0)}` (sizechange)
+
+### Ember size and colour (2026-12-08)
+
+Measured with test scenes run in WE (`-playInWindow`, captured with PrintWindow) and in the test host (screencast as
+PNG). Sizes that matched WE, and were left alone: a plain sprite, the layer's object scale (2× scale draws a 2× dot in
+WE too), the override `size` on its own, and `sizerandom` (uniform in both).
+
+6. **`sizechange` applies the instance size override again.** WE multiplies the size override in at birth and again in
+   each `sizechange` ramp. WallpaperMachine's parity test pins this (size 40, override 3, two ramps of 0.5:
+   40 × 3 × (0.5 × 3)² = 270). Jinx's embers (override 0.55) are drawn at 0.30 of their file size in WE, not 0.55.
+   - `s*=c.startValue+(c.endValue-c.startValue)*l}` → `s*=(c.startValue+(c.endValue-c.startValue)*l)*(this._ov.size||1)}`
+   - Checked in WE: size 100 with override 0.5 drew 49.9 with no ramp, 24.9 with one, 11.9 with two. WebWallGL keeps
+     only the last `sizechange` of a file, so two ramps still draw 25 here. 299 layers in 29 scenes have a size
+     override and a `sizechange`.
+7. **A colour override tints a particle file's own colours instead of replacing them.** When the file has a
+   `colorrandom`, WE shifts each particle's colour in HSV by (override − the file's middle colour). In a scene older than
+   version 5 it then multiplies by the override. WebWallGL replaced the colour. In WE, Jinx's static embers measured
+   red 12–13, green 47–90 (one value per particle) and blue 255. The rule predicts 12, 44–97 and 255. The same scene
+   saved as version 5 measured red 52–58, green 87–163 in WE: shifted, not multiplied. A file with no colour of its
+   own still takes the override as its colour. In the library, 481 particle layers in 69 scenes have a colour override
+   on a `colorrandom` file. Only Ghost of Tsushima and tv4a-got are version 5.
+   - New method `_laioTint(s,c)` after `reapplyOverride(){this._applyOverride()}`; the spawn's
+     `if(this._ov.color&&(s.baseR=this._ov.color[0],…),s.r=s.baseR` → `if(this._laioTint(s,a.color),s.r=s.baseR`
+   - The scene version reaches the particle system:
+     `V=new _o.ParticleSystem(Re.gl,H,R,P);` → `…;V.laioSceneVersion=Number(ce&&ce.version)||0;` (`ce` is the parsed
+     scene.json)
+   - Only `colorrandom` is handled. WE also shifts `hsvcolorrandom`, `colorlist` and `colorchange` colours
+     (WallpaperMachine), which WebWallGL still replaces.
+8. **The box emitter's `directions` scales the spawn box**, as in every reimplementation. Jinx's ember emitter
+   (`directions` 1 0.1 0) spawns in a thin band in WE; WebWallGL used the whole 512×256 box.
+   - `const f=e.distanceMax||[0,0,0],h=e.distanceMin;s.x=c[0]+_n(-f[0],f[0])+(h?h[0]:0),…` →
+     `…,d=e.directions||[1,1,1];s.x=c[0]+(_n(-f[0],f[0])+(h?h[0]:0))*d[0],…` (same for y and z)
+9. **No invented fade.** A particle file with neither `alphafade` nor `alphachange` was faded in over the first 10% of
+   each particle's life and out over the last 15%. WE doesn't fade those: a test particle living 1000 s was at full
+   brightness after 12 s in WE and at 12% here. Jinx's rain is such a file, which fits WE showing more, brighter
+   streaks (see below). 52 layers in 28 scenes.
+   - `else!i.alphaChange&&!this.ropeRenderer&&(r<.1?o*=r/.1:r>.85&&(o*=(1-r)/.15));if(i.alphaChange)` → `if(i.alphaChange)`
+
+Jinx's embers, WE against the test host (width at half the blue contrast, quartiles in brackets):
+
+| | WE | Before 6–8 | After 6–8 |
+|---|---|---|---|
+| Width | 4.5 px [3.0 … 6.3] | 7.4 px [5.4 … 9.7] | 5.0 px [3.9 … 6.4] |
+| Brightest pixel | 139 | 178 | 144 |
+| Blue contrast | 127 | 74 | 110 |
+
+Checked against WE itself (WE in a `-playInWindow` test window, the test host before and after 6–9, one frame each)
+on LUNA (2538824307), Shining Stars (2465494225), Arcane Ekko Jinx (3373497063), The River (2314514188), Sealed
+(2504353624), Ghost of Tsushima (3579005074, version 5), tv4a-got (version 5) and Freedom (3095386366):
+- **LUNA:** the stars were large white sparkles and are now small points, as in WE (size override × `sizechange`).
+- **Unchanged within frame-to-frame noise:** the rest.
+- **tv4a-got:** its smoke columns are dark in WE and square brownish puffs here, before and after. That's the scene's
+  own smoke material (it names a normal map WE doesn't ship either), not these patches.
+
+**Measuring colour:** the screencast returns the MSI's display colour space, not the page's sRGB values. A swatch of
+(0, 0, 255) reads (0, 68, 245), and (10, 60, 217) reads (2, 80, 209). WE's window capture is raw. Compare colours
+by painting WE's values into the page as swatches and reading them back the same way. The earlier "paler"
+numbers were partly this, and the JPEG screencast also halved the chroma resolution (WE's frames re-encoded the same
+way: 4.5 → 5.9 px). `--force-color-profile=srgb` on the test host made the swatches read back black; not pursued.
+
+Tried before the above and dropped: sprite size without the object scale (WE does scale sprites with the layer) and
+no mipmaps for single-level textures (no change).
+
+The gem flare ("Magic sparkle", size 0.9, colour override, `sizechange`) is now blue like WE's instead of whitish
+(it was listed as several times brighter and whiter). Its area above 200 is close: 501 px against WE's 575 (before: 641).
+
 **Still different:** the sideways push is about 2.3× WE's. That swings the lean from clip to clip, where WE's stays
 near 28°. The cause hasn't been found. WE's noise function is unknown, and no principled factor explains 2.3.
 WebWallGL's turbulence defaults for speed (0) and mask (1 1 1) were left as they were. The reimplementations use
@@ -67,5 +136,4 @@ WebWallGL's turbulence defaults for speed (0) and mask (1 1 1) were left as they
 
 ## Still different on Jinx (causes not found)
 
-- Each gem flare ("Magic sparkle", additive, colour override 0.18 0.52 0.81) is several times brighter and whiter.
 - Rain shows about 375 visible streaks a frame in WE against about 220 here, and WE's drops are brighter and bluer.
