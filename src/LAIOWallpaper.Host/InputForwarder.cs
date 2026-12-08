@@ -119,6 +119,7 @@ internal sealed class InputForwarder
     /// <param name="screen">Cursor in screen pixels, or null for "off the page" (clears hover).</param>
     static void Send(WallpaperWindow w, string type, POINT? screen, string button, int buttons, int clickCount, int deltaY = 0)
     {
+        if (!w.IsAlive()) return; // Explorer took the window down; the watchdog is rebuilding
         var core = w.View.CoreWebView2;
         if (core == null) return;
         double x = -1, y = -1;

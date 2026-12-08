@@ -94,7 +94,7 @@ internal sealed class HostController : Form
     {
         if (closing || rebuilding || layout == null) return;
         bool progmanGone = !IsWindow(layout.Progman);
-        bool orphaned = walls.Any(w => !IsWindow(w.Handle) || GetParent(w.Handle) != layout.Parent);
+        bool orphaned = walls.Any(w => !w.IsAlive() || !IsWindow(w.Handle) || GetParent(w.Handle) != layout.Parent);
         if (progmanGone || orphaned)
         {
             Log.Write($"watchdog: progmanGone={progmanGone} orphaned={orphaned}; waiting for the desktop");

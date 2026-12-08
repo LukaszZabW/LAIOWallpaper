@@ -72,8 +72,17 @@ Only one instance runs at a time.
 | **WE video project folder** (3546488314, black rain) | Resolved through `project.json` and plays |
 | **Cost, Trakt only** | 7 processes, 619 MB working set, 330 MB private, 0.8% CPU (16 threads) |
 
-**Not yet verified with the real mouse and desktop:**
-- the raw-input path itself: tests injected the same DevTools events directly
-- clicking, double-clicking and dragging icons with the wallpaper behind them
-- an Explorer restart on this build: the attach order changed from spike 1 and the icon check re-opens Explorer, so test a restart followed by an icon click
-- layout on the 2560×1440 primary in place of WE
+## In daily use (2026-12-08, Wallpaper Engine closed)
+
+The host runs the real desktop: Trakt on the 2560×1440 main monitor, `ingame.mp4` on the Lenovo.
+
+Checked by hand with the real mouse:
+- On the MSI monitor: hover, click, scroll, Spotify links, icon click, double-click and drag, right-click, plus scenes and Workshop videos from the library.
+- On the main monitor: the Trakt layout matches WE, and hover, click, scroll, Spotify and icons all work.
+
+| Check | Result |
+|---|---|
+| **Viewport** | 2560×1440 on the main monitor, `devicePixelRatio` 1 |
+| **Explorer restart** (Explorer killed; Windows restarted it) | The watchdog caught it and both wallpapers were back 0.5 s after the new desktop appeared; Trakt showed 1 s later. `TaskbarCreated` arrived afterwards and was correctly ignored as the same Explorer. |
+| **Bug found and fixed by that restart** | Reading `Form.Handle` on a window Explorer had destroyed made WinForms create a new handle. Its layout then called into the dead WebView2 controller and threw; the crash handler caught it. Every handle access now checks `IsAlive()` first. |
+| **Explorer restart with the fix** | No errors. Both wallpapers were re-attached in 453 ms, and Trakt showed 1 s after Explorer went down. |

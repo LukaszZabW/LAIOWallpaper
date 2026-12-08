@@ -53,6 +53,13 @@ internal sealed class WallpaperWindow : Form
 
     string Who => $"[{Display.Model}/{Config.Type}]";
 
+    /// <summary>
+    /// False once Explorer has destroyed our window (its parent went away). Check this before touching Handle:
+    /// reading Handle on a destroyed form makes WinForms create a new one, whose first layout pokes the dead
+    /// WebView2 controller and throws (seen on an Explorer restart).
+    /// </summary>
+    public bool IsAlive() => !IsDisposed && IsHandleCreated && View.IsHandleCreated;
+
     public async Task InitAsync(CoreWebView2Environment env)
     {
         await View.EnsureCoreWebView2Async(env);
@@ -145,7 +152,7 @@ internal sealed class WallpaperWindow : Form
     /// <summary>Reload what this monitor should show (tray "Reload", renderer crash).</summary>
     public void ReloadContent(string why)
     {
-        if (View.CoreWebView2 == null) return;
+        if (!IsAlive() || View.CoreWebView2 == null) return;
         Log.Write($"{Who} reload ({why})");
         if (Config.Type == "video") ShowVideo();
         else if (Config.Type == "scene") ShowScene();
@@ -166,7 +173,7 @@ internal sealed class WallpaperWindow : Form
         }
         catch { up = false; }
         finally { probing = false; }
-        if (disposed || View.CoreWebView2 == null) return;
+        if (disposed || !IsAlive() || View.CoreWebView2 == null) return;
 
         if (up)
         {
@@ -239,7 +246,7 @@ internal sealed class WallpaperWindow : Form
                 break;
             case CoreWebView2ProcessFailedKind.RenderProcessExited:
             case CoreWebView2ProcessFailedKind.RenderProcessUnresponsive:
-                BeginInvoke(() => ReloadContent($"renderer {a.ProcessFailedKind}"));
+                if (IsAlive()) BeginInvoke(() => ReloadContent($"renderer {a.ProcessFailedKind}"));
                 break;
         }
     }
@@ -261,7 +268,7 @@ internal sealed class WallpaperWindow : Form
 
     public async Task SetPausedAsync(bool pause, string why)
     {
-        if (pause == Paused || View.CoreWebView2 == null) return;
+        if (pause == Paused || !IsAlive() || View.CoreWebView2 == null) return;
         Paused = pause;
         Log.Write($"{Who} {(pause ? "paused" : "resumed")} ({why})");
         if (pause)
@@ -283,7 +290,7 @@ internal sealed class WallpaperWindow : Form
     public void UpdateDisplay(Display d, Desktop.Layout layout)
     {
         Display = d;
-        Desktop.Position(Handle, layout, d.Bounds);
+        if (IsAlive()) Desktop.Position(Handle, layout, d.Bounds);
     }
 
     protected override void Dispose(bool disposing)
