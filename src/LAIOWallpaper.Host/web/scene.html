@@ -121,7 +121,8 @@
       muted: !(+q.get("vol") > 0),
       properties: q.get("props") ? JSON.parse(q.get("props")) : undefined,
       mountTimeoutMs: 90000,
-      onDiagnostic: d => { (window.laioScene.diag ||= []).push(d && (d.message || d.code || JSON.stringify(d)).toString().slice(0, 200)); },
+      // Diagnostics (message, level): kept for checks such as the fidelity run (tools/fidelity).
+      onDiagnostic: (d, level) => { (window.laioScene.diag ||= []).push(`${level || "info"}: ${String(d && (d.message || d.code) || d).slice(0, 300)}`); },
     });
     window.laioScene = { ...window.laioScene, state: "running", loadMs: Math.round(performance.now() - t0), inst };
     inst.setVolume((+q.get("vol") || 0) / 100);

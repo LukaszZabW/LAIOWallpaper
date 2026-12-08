@@ -98,6 +98,7 @@ internal sealed class WallpaperWindow : Form
             core.AddWebResourceRequestedFilter($"https://{SceneHost}/*", CoreWebView2WebResourceContext.All);
             core.WebResourceRequested += (_, a) =>
             {
+                if (!a.Request.Uri.StartsWith($"https://{SceneHost}/", StringComparison.OrdinalIgnoreCase)) return; // the media host has its own handler
                 try
                 {
                     if (new Uri(a.Request.Uri).AbsolutePath.StartsWith("/api/", StringComparison.Ordinal)) LocalAssets.Handle(core, a, host.WallpaperEngineDir);
@@ -141,11 +142,12 @@ internal sealed class WallpaperWindow : Form
         }
         else
         {
-            core.SetVirtualHostNameToFolderMapping(MediaHost, p.Folder, CoreWebView2HostResourceAccessKind.Allow);
+            ServeProject(core, p.Folder);
             src = $"https://{MediaHost}/";
             core.AddWebResourceRequestedFilter($"{origin}/api/local-assets*", CoreWebView2WebResourceContext.All);
             core.WebResourceRequested += (_, a) =>
             {
+                if (!a.Request.Uri.StartsWith(origin + "/api/local-assets", StringComparison.OrdinalIgnoreCase)) return;
                 try { LocalAssets.Handle(core, a, host.WallpaperEngineDir); }
                 catch (Exception ex) { Log.Write($"{Who} assets {a.Request.Uri}: {ex.Message}"); }
             };
@@ -276,14 +278,43 @@ internal sealed class WallpaperWindow : Form
         View.CoreWebView2.Navigate($"https://{AppHost}/video.html?src={Uri.EscapeDataString(src)}{SettingsQuery()}");
     }
 
+    string? projectFolder;
+    bool projectHandler;
+
+    /// <summary>
+    /// Puts a scene project on the media host. CORS is allowed: WebWallGL fetches project.json and scene.pkg from it,
+    /// a different origin from the page. A packaged scene (scene.pkg) holds what it needs, so the folder is simply
+    /// mapped. A loose project (WE's built-in ones, your own) also uses Wallpaper Engine's shared shaders and
+    /// materials by relative path, as WE resolves them from its "assets" folder: the host answers those requests
+    /// itself, from the project folder first and the assets folder second (a mapped folder would answer 404 first).
+    /// </summary>
+    void ServeProject(CoreWebView2 core, string folder)
+    {
+        projectFolder = folder;
+        if (File.Exists(Path.Combine(folder, "scene.pkg")))
+        {
+            core.SetVirtualHostNameToFolderMapping(MediaHost, folder, CoreWebView2HostResourceAccessKind.Allow);
+            return;
+        }
+        try { core.ClearVirtualHostNameToFolderMapping(MediaHost); } catch { }
+        if (projectHandler) return;
+        projectHandler = true;
+        core.AddWebResourceRequestedFilter($"https://{MediaHost}/*", CoreWebView2WebResourceContext.All);
+        core.WebResourceRequested += (_, a) =>
+        {
+            if (!a.Request.Uri.StartsWith($"https://{MediaHost}/", StringComparison.OrdinalIgnoreCase) || projectFolder == null) return;
+            try { ProjectFiles.Handle(core, a, projectFolder, host.WallpaperEngineDir); }
+            catch (Exception ex) { Log.Write($"{Who} {a.Request.Uri}: {ex.Message}"); }
+        };
+    }
+
     void ShowScene()
     {
         (string Folder, string? File, string Type) p;
         try { p = WeProject.Resolve(Config.Path!); }
         catch (Exception ex) { Log.Write($"{Who} scene: {ex.Message}"); return; }
         if (p.Type != "scene") Log.Write($"{Who} {p.Folder} is a \"{p.Type}\" project; trying it as a scene anyway");
-        // CORS allowed: WebWallGL fetches project.json and scene.pkg from this host, a different origin from the page.
-        View.CoreWebView2.SetVirtualHostNameToFolderMapping(MediaHost, p.Folder, CoreWebView2HostResourceAccessKind.Allow);
+        ServeProject(View.CoreWebView2, p.Folder);
         var q = $"src={Uri.EscapeDataString($"https://{MediaHost}/")}&fps={host.FpsFor(Config)}";
         if (Config.Properties is { } props) q += $"&props={Uri.EscapeDataString(props.GetRawText())}";
         q += SettingsQuery() + ProgramQuery();

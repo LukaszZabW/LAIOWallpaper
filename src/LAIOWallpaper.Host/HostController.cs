@@ -379,15 +379,17 @@ internal sealed class HostController : Form
         var item = library.Find(key) ?? throw new InvalidOperationException("That wallpaper is no longer in the library.");
         if (item.Apply is not { } a) throw new InvalidOperationException(item.Note ?? "This wallpaper can't be shown.");
         var d = FindDisplay(device);
+        // A preset can carry Wallpaper Engine's picture adjustments too (e.g. a black-and-white version of a scene).
+        var pic = item.PresetJson is { ValueKind: JsonValueKind.Object } pj ? Settings.PictureFromWe(JsonNode.Parse(pj.GetRawText()) as JsonObject) : null;
         var next = config.Clone(); // a failed save leaves the running config untouched
         var e = EntryFor(next, d);
-        if (e is { Type: "web" }) e.Background = new MonitorConfig { Type = a.Type, Path = a.Path, Properties = a.Properties };
-        else if (e != null) { e.Type = a.Type; e.Path = a.Path; e.Properties = a.Properties; e.Fps = null; e.Url = null; e.HealthUrl = null; e.Background = null; }
+        if (e is { Type: "web" }) e.Background = new MonitorConfig { Type = a.Type, Path = a.Path, Properties = a.Properties, Picture = pic };
+        else if (e != null) { e.Type = a.Type; e.Path = a.Path; e.Properties = a.Properties; e.Fps = null; e.Volume = null; e.Picture = pic; e.Url = null; e.HealthUrl = null; e.Background = null; }
         else
         {
             var displays = Displays.Enumerate();
             var match = d.Model.Length > 0 && displays.Count(x => x.Model == d.Model) == 1 ? d.Model : d.DeviceName.TrimStart('\\', '.');
-            next.Monitors.Add(new MonitorConfig { Match = match, Type = a.Type, Path = a.Path, Properties = a.Properties });
+            next.Monitors.Add(new MonitorConfig { Match = match, Type = a.Type, Path = a.Path, Properties = a.Properties, Picture = pic });
         }
         settingsSave.Stop(); // the clone carries any unsaved settings changes
         next.Save(configPath);

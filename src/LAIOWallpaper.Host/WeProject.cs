@@ -109,19 +109,50 @@ internal static class LocalAssets
             a.Response = env.CreateWebResourceResponse(null, 404, "Not Found", "");
             return;
         }
-        var type = Path.GetExtension(file).ToLowerInvariant() switch
-        {
-            ".json" => "application/json",
-            ".png" => "image/png",
-            ".jpg" or ".jpeg" => "image/jpeg",
-            ".ttf" => "font/ttf",
-            ".otf" => "font/otf",
-            ".frag" or ".vert" or ".h" or ".glsl" => "text/plain",
-            _ => "application/octet-stream",
-        };
-        a.Response = env.CreateWebResourceResponse(new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete), 200, "OK", $"Content-Type: {type}");
+        a.Response = env.CreateWebResourceResponse(new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete), 200, "OK", $"Content-Type: {ContentType(file)}");
     }
+
+    public static string ContentType(string file) => Path.GetExtension(file).ToLowerInvariant() switch
+    {
+        ".json" => "application/json",
+        ".png" => "image/png",
+        ".jpg" or ".jpeg" => "image/jpeg",
+        ".gif" => "image/gif",
+        ".webp" => "image/webp",
+        ".ttf" => "font/ttf",
+        ".otf" => "font/otf",
+        ".mp3" => "audio/mpeg",
+        ".ogg" => "audio/ogg",
+        ".wav" => "audio/wav",
+        ".mp4" => "video/mp4",
+        ".webm" => "video/webm",
+        ".frag" or ".vert" or ".h" or ".glsl" => "text/plain",
+        _ => "application/octet-stream",
+    };
 
     static CoreWebView2WebResourceResponse Json(CoreWebView2Environment env, string json) =>
         env.CreateWebResourceResponse(new MemoryStream(System.Text.Encoding.UTF8.GetBytes(json)), 200, "OK", "Content-Type: application/json");
+}
+
+/// <summary>
+/// A loose scene project on the media host: each path is looked up in the project folder, then in Wallpaper
+/// Engine's "assets" folder (shaders/genericimage2.frag, materials/particle/..., which WE resolves from there).
+/// Nothing outside those two folders is served. CORS is allowed: the scene page is another origin.
+/// </summary>
+internal static class ProjectFiles
+{
+    public static void Handle(CoreWebView2 core, CoreWebView2WebResourceRequestedEventArgs a, string folder, string weDir)
+    {
+        var env = core.Environment;
+        var rel = Uri.UnescapeDataString(new Uri(a.Request.Uri).AbsolutePath).TrimStart('/');
+        foreach (var root in new[] { Path.GetFullPath(folder), Path.GetFullPath(Path.Combine(weDir, "assets")) })
+        {
+            var file = Path.GetFullPath(Path.Combine(root, rel));
+            if (!file.StartsWith(Path.TrimEndingDirectorySeparator(root) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) || !System.IO.File.Exists(file)) continue;
+            a.Response = env.CreateWebResourceResponse(new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete), 200, "OK",
+                $"Content-Type: {LocalAssets.ContentType(file)}\r\nAccess-Control-Allow-Origin: *");
+            return;
+        }
+        a.Response = env.CreateWebResourceResponse(null, 404, "Not Found", "Access-Control-Allow-Origin: *");
+    }
 }

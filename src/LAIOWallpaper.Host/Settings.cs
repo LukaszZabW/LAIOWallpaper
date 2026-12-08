@@ -160,12 +160,24 @@ internal static class Settings
         return r.IsNeutral ? null : r;
     }
 
+    /// <summary>
+    /// Wallpaper Engine's picture adjustments in a set of saved values (its config.json, or a preset's "preset"):
+    /// "wec_brs" brightness, "wec_con" contrast, "wec_sa" saturation, "wec_hue" hue, all 0-100 with 50 = unchanged,
+    /// used only when "wec_e" is true. Null when they are off or all neutral.
+    /// </summary>
+    public static PictureConfig? PictureFromWe(JsonObject? v)
+    {
+        if (v?["wec_e"] is not JsonValue e || e.GetValueKind() != JsonValueKind.True) return null;
+        int? P(string k) => Num(v[k]) is double d ? (int)Math.Round(d) : null;
+        return CleanPicture(new PictureConfig { Brightness = P("wec_brs"), Contrast = P("wec_con"), Saturation = P("wec_sa"), Hue = P("wec_hue") });
+    }
+
     // ---------------------------------------------------------------- Wallpaper Engine's saved values
 
     /// <summary>
     /// The values Wallpaper Engine saved for this project (its config.json, "wproperties", keyed by the content file
     /// and then by monitor). Takes the first monitor's. Only keys seen in real files are read: the project's own
-    /// properties, and "wec_brs" / "wec_sa" (brightness / saturation, used when "wec_e" is true).
+    /// properties, and the picture adjustments (<see cref="PictureFromWe"/>).
     /// </summary>
     public static (JsonObject Props, PictureConfig? Picture)? FromWallpaperEngine(string weDir, string projectFolder, List<PropDef> schema)
     {
@@ -197,10 +209,7 @@ internal static class Settings
                     var props = new JsonObject();
                     // A value this project can't take (an old option, a wrong type) is skipped rather than failing the import.
                     foreach (var (k, x) in v) if (defs.TryGetValue(k, out var def) && Coerce(def, x) != null) props[k] = x!.DeepClone();
-                    PictureConfig? pic = null;
-                    if (v["wec_e"] is JsonValue e && e.GetValueKind() == JsonValueKind.True)
-                        pic = CleanPicture(new PictureConfig { Brightness = (int?)Num(v["wec_brs"]), Saturation = (int?)Num(v["wec_sa"]) });
-                    return (props, pic);
+                    return (props, PictureFromWe(v));
                 }
             }
         }
