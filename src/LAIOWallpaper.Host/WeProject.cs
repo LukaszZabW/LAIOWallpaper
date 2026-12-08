@@ -34,6 +34,30 @@ internal static class WeProject
     }
 }
 
+/// <summary>The scene page and the WebWallGL library, served by hand for a host that isn't mapped to a folder.</summary>
+internal static class WebFiles
+{
+    static readonly string Root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "web"));
+
+    public static CoreWebView2WebResourceResponse Serve(CoreWebView2Environment env, string url)
+    {
+        var rel = Uri.UnescapeDataString(new Uri(url).AbsolutePath).TrimStart('/');
+        bool allowed = rel == "scene.html" || rel.StartsWith("vendor/webwallgl/", StringComparison.Ordinal);
+        var file = Path.GetFullPath(Path.Combine(Root, rel));
+        if (!allowed || !file.StartsWith(Root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) || !System.IO.File.Exists(file))
+            return env.CreateWebResourceResponse(null, 404, "Not Found", "");
+        var type = Path.GetExtension(file).ToLowerInvariant() switch
+        {
+            ".html" => "text/html; charset=utf-8",
+            ".js" or ".mjs" => "text/javascript; charset=utf-8",
+            ".wasm" => "application/wasm",
+            ".json" => "application/json",
+            _ => "application/octet-stream",
+        };
+        return env.CreateWebResourceResponse(new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read), 200, "OK", $"Content-Type: {type}");
+    }
+}
+
 /// <summary>
 /// Serves Wallpaper Engine's shared "assets" tree to WebWallGL, which asks for it on the page's own origin:
 /// GET /api/local-assets (roots), /api/local-assets/we/materials/index.json (texture names),

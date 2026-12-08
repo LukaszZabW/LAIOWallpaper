@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="dark">
+<title>Wallpapers</title>
+<link rel="stylesheet" href="menu.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="logo" aria-hidden="true">L</span><h1>Wallpapers</h1></div>
+  <label class="search">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.5 3a7.5 7.5 0 0 1 5.96 12.06l4.24 4.24-1.4 1.4-4.24-4.24A7.5 7.5 0 1 1 10.5 3Zm0 2a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11Z"/></svg>
+    <input id="q" type="search" placeholder="Search titles and tags" autocomplete="off" spellcheck="false" aria-label="Search wallpapers">
+  </label>
+  <div class="filters" id="filters" role="group" aria-label="Type">
+    <button data-type="all" class="on">All</button>
+    <button data-type="scene">Scenes</button>
+    <button data-type="video">Videos</button>
+    <button data-type="preset">Presets</button>
+  </div>
+  <select id="sort" aria-label="Sort">
+    <option value="new">Newest first</option>
+    <option value="title">Title A–Z</option>
+  </select>
+</header>
+
+<section class="monitors" aria-label="Monitors">
+  <div class="layout" id="layout" role="radiogroup" aria-label="Choose a monitor"></div>
+  <div class="detail" id="detail"></div>
+</section>
+
+<div class="bar">
+  <span id="count" class="count"></span>
+  <label class="toggle"><input type="checkbox" id="unsupported"> Show ones that can't play yet <span id="unsupportedCount"></span></label>
+</div>
+
+<main id="grid" class="grid" aria-live="polite"></main>
+<div id="toast" class="toast" role="status" hidden></div>
+
+<script src="menu.js"></script>
+</body>
+</html>

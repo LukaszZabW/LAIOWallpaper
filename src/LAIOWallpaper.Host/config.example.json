@@ -37,6 +37,9 @@
   "openExternally": [ "spotify:", "https://open.spotify.com/" ],
   // Only scenes need it: Wallpaper Engine's install folder, for its shared assets.
   "wallpaperEngineDir": "C:/Program Files (x86)/Steam/steamapps/common/wallpaper_engine",
+  // Folders the Wallpapers menu lists. Leave it out to use Wallpaper Engine's own: the Workshop folder
+  // (steamapps/workshop/content/431960) plus projects/myprojects and projects/defaultprojects.
+  // "libraryFolders": [ "D:/More wallpapers" ],
   "probeIntervalSeconds": 5,
   "probeFailuresBeforeDown": 3
 }

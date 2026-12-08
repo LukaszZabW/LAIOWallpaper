@@ -15,6 +15,10 @@ internal sealed class WallpaperWindow : Form
 {
     public const string AppHost = "host.laiowallpaper.example";
     const string MediaHost = "media.laiowallpaper.example";
+    /// <summary>Scene monitors load scene.html from here, a host NOT mapped to a folder: WebWallGL asks for WE's shared
+    /// assets on the page's own origin (/api/local-assets), and on a folder-mapped host WebView2 answers such requests
+    /// from the folder (404) before WebResourceRequested sees them.</summary>
+    const string SceneHost = "scene.laiowallpaper.example";
     static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(3) };
 
     public readonly MonitorConfig Config;
@@ -87,12 +91,16 @@ internal sealed class WallpaperWindow : Form
         if (Config.Type == "video") ShowVideo();
         else if (Config.Type == "scene")
         {
-            // WebWallGL asks for WE's shared assets on the page's own origin (/api/local-assets/...).
-            core.AddWebResourceRequestedFilter($"https://{AppHost}/api/*", CoreWebView2WebResourceContext.All);
+            // The scene page and WE's shared assets (/api/local-assets/...) both come from SceneHost.
+            core.AddWebResourceRequestedFilter($"https://{SceneHost}/*", CoreWebView2WebResourceContext.All);
             core.WebResourceRequested += (_, a) =>
             {
-                try { LocalAssets.Handle(core, a, host.WallpaperEngineDir); }
-                catch (Exception ex) { Log.Write($"{Who} assets {a.Request.Uri}: {ex.Message}"); }
+                try
+                {
+                    if (new Uri(a.Request.Uri).AbsolutePath.StartsWith("/api/", StringComparison.Ordinal)) LocalAssets.Handle(core, a, host.WallpaperEngineDir);
+                    else a.Response = WebFiles.Serve(core.Environment, a.Request.Uri);
+                }
+                catch (Exception ex) { Log.Write($"{Who} {a.Request.Uri}: {ex.Message}"); }
             };
             ShowScene();
         }
@@ -192,7 +200,7 @@ internal sealed class WallpaperWindow : Form
         var q = $"src={Uri.EscapeDataString($"https://{MediaHost}/")}&fps={Config.Fps ?? 30}";
         if (Config.Properties is { } props) q += $"&props={Uri.EscapeDataString(props.GetRawText())}";
         Log.Write($"{Who} scene {p.Folder} ({Path.GetFileName(p.File ?? "?")})");
-        View.CoreWebView2.Navigate($"https://{AppHost}/scene.html?{q}");
+        View.CoreWebView2.Navigate($"https://{SceneHost}/scene.html?{q}");
     }
 
     /// <summary>Reload what this monitor should show (tray "Reload", renderer crash).</summary>
@@ -243,7 +251,7 @@ internal sealed class WallpaperWindow : Form
     {
         if (!Uri.TryCreate(a.Uri, UriKind.Absolute, out var uri)) { a.Cancel = true; return; }
         bool allowed = uri.Scheme == "about"
-            || (uri.Scheme == "https" && uri.Host is AppHost or MediaHost)
+            || (uri.Scheme == "https" && uri.Host is AppHost or MediaHost or SceneHost)
             || (target != null && uri.GetLeftPart(UriPartial.Authority).Equals(target.GetLeftPart(UriPartial.Authority), StringComparison.OrdinalIgnoreCase));
         if (allowed)
         {

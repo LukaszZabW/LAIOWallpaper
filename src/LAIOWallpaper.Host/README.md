@@ -1,6 +1,6 @@
-# LAIOWallpaper host (M1 + M2)
+# LAIOWallpaper host (M1, M2, M3 in progress)
 
-Replaces Wallpaper Engine for web, video and scene wallpapers. It shows one WebView2 per configured monitor, attached behind the desktop icons. It needs no Steam. A web page can also have a scene or video drawn inside it, behind its own content (M2): that is how the Trakt Revampt widgets sit on a Wallpaper Engine scene and keep their frosted blur.
+Replaces Wallpaper Engine for web, video and scene wallpapers. It shows one WebView2 per configured monitor, attached behind the desktop icons. It needs no Steam. A web page can also have a scene or video drawn inside it, behind its own content (M2): that is how the Trakt Revampt widgets sit on a Wallpaper Engine scene and keep their frosted blur. A Wallpapers menu picks wallpapers from the folders Wallpaper Engine downloads to (M3).
 
 **Stack:** C# / .NET 9 / WinForms, WebView2 SDK 1.0.4370.26 (runtime 158). This is the same approach spike 1 proved; see [spike 1 results](../../docs/research/spike1-desktop-host-results.md).
 
@@ -10,7 +10,7 @@ Replaces Wallpaper Engine for web, video and scene wallpapers. It shows one WebV
 |---|---|
 | **Web monitors** | Opens a URL, such as the Trakt Revampt widget page.<br>• **Server down at start:** shows a local "waiting for the server" page and checks `{origin}/favicon.ico` every 5 s. Loads the page as soon as the server answers.<br>• **Server goes down later:** after 3 failed checks it keeps the current page and reloads it when the server returns, so a redeploy is picked up. |
 | **Video monitors** | Plays a local video file muted and looped. `path` can also be a Wallpaper Engine video project (its folder or `project.json`). The file's folder is mapped to a private host name; no server is involved. |
-| **Scene monitors** | Render a Wallpaper Engine scene (`.pkg` or loose project) with [WebWallGL 3.2.0](web/vendor/webwallgl/VERSION.md), vendored, MIT.<br>• `path` is the project folder, `project.json` or `scene.pkg`.<br>• `properties` sets the scene's user properties; `fps` defaults to 30.<br>• The project folder and WE's `assets` tree are served by the host itself (folder mapping plus `/api/local-assets`), with no local server.<br>• Audio-reactive parts get the live spectrum (see **Audio**). A scene's own music isn't played, and its whole `scene.pkg` is still loaded into memory (spike 2). |
+| **Scene monitors** | Render a Wallpaper Engine scene (`.pkg` or loose project) with [WebWallGL 3.2.0](web/vendor/webwallgl/VERSION.md), vendored, MIT.<br>• `path` is the project folder, `project.json` or `scene.pkg`.<br>• `properties` sets the scene's user properties; `fps` defaults to 30.<br>• The project folder and WE's `assets` tree are served by the host itself, with no local server. The scene page comes from `scene.laiowallpaper.example`, a host name the host answers by hand: WebWallGL asks for `/api/local-assets` on the page's own origin, and on a folder-mapped host WebView2 would answer that from the folder (404) before the host sees it.<br>• Audio-reactive parts get the live spectrum (see **Audio**). A scene's own music isn't played, and its whole `scene.pkg` is still loaded into memory (spike 2). |
 | **Background inside a web page** | A web monitor's `background` (a scene or video, same fields as a monitor entry) is drawn inside the page, behind its widgets, so `backdrop-filter` blur still sees it.<br>• The host injects [`web/bridge.js`](web/bridge.js) into the page's own origin only. It offers `window.laio.background.mount(element)`; the page decides where it goes. Trakt Revampt's `WallpaperLayer` calls it and falls back to its video in a normal browser or if the scene fails.<br>• **A page that never calls `mount()`** (e.g. today's deployed Trakt) is adopted 1.5 s after load: its full-screen fixed `<video>` is paused and hidden and the background goes in the same layer.<br>• The page can't choose what is loaded: it only comes from the host's config. |
 | **Audio** | What the speakers play, as Wallpaper Engine's 64 bands per channel: WASAPI loopback of the default output device (NAudio), 2048-point FFT, bands 40 Hz to 16 kHz, pushed to each scene 32 times a second (measured). Capture runs only while an unpaused scene needs it, follows a change of default device, and sends silence once instead of repeating it. |
 | **Monitor matching** | By EDID model id from the monitor's device path, e.g. `XMI27B2`, or by `primary` or `DISPLAYn`. Model ids stay the same across re-plugging; Windows' `DISPLAYn` numbers don't. Monitors not in the config keep the Windows wallpaper. |
@@ -18,11 +18,14 @@ Replaces Wallpaper Engine for web, video and scene wallpapers. It shows one WebV
 | **Links** | The page can only navigate within its own server. Links matching `openExternally` (default `spotify:` and `https://open.spotify.com/`) open in Spotify or the default browser. Everything else is blocked and logged. There is never a "launch app?" dialog hidden under the icons. |
 | **Pause** | Suspends a monitor's page (WebView2 `TrySuspend`, memory target low) while a fullscreen window is in front on it. Maximized windows don't count, matching WE's default. Also pauses everything while the session is locked, or from the tray. Mouse capture is switched off while nothing needs it. |
 | **Recovery** | **Explorer restart:** a 500 ms watchdog plus `TaskbarCreated` re-attach everything.<br>**Display change:** same monitors means the windows move; different monitors means a rebuild.<br>**Crashes:** a crashed or hung renderer reloads that monitor; a dead browser process rebuilds with a new environment. |
-| **Tray icon** | Reload, Pause, Rebuild, Reload config (switch wallpapers without restarting), Open config, Open log, Exit. |
+| **Wallpapers menu** | Tray icon → **Wallpapers…** (or double-click the icon). An ordinary window listing every wallpaper in Wallpaper Engine's folders: Workshop downloads, your own projects and WE's built-in ones.<br>• Pick a monitor in the layout at the top, then click a wallpaper. On a web monitor it goes **behind the page** (its `background`); on any other monitor it **replaces** what is there. "Use Windows wallpaper" or "Remove background" undo it.<br>• Scenes, videos and presets (a preset is its base wallpaper plus the preset's values) can play; web and application wallpapers are listed under "Show ones that can't play yet", with the reason.<br>• **New downloads show up live:** the folders are watched, so a wallpaper downloaded in Wallpaper Engine appears with a "New" badge a second or two later, menu open or not.<br>• Only the one monitor is rebuilt (about 50 ms for a scene); the others keep running.<br>• The change is saved to the config file at once (see **Configure**).<br>• The page can only ask for library items by key, so it can't load files from elsewhere; no wallpaper page can talk to the menu. |
+| **Tray icon** | Wallpapers…, Reload, Pause, Rebuild, Reload config (switch wallpapers without restarting), Open config, Open log, Exit. |
 
 ## Configure
 
-Copy [`config.example.json`](config.example.json) to `%APPDATA%\LAIOWallpaper\config.json` and edit it. Comments are allowed.
+Copy [`config.example.json`](config.example.json) to `%APPDATA%\LAIOWallpaper\config.json` and edit it. Comments are allowed, **but the Wallpapers menu rewrites the file when you pick something and drops them.** Before its first save in a run it keeps the old file as `config.json.bak`. A save is checked by loading it back before it replaces the file.
+
+The menu reads Wallpaper Engine's Workshop folder (`steamapps/workshop/content/431960`) and its `projects/myprojects` and `projects/defaultprojects`, found from `wallpaperEngineDir`. Set `libraryFolders` to use other folders instead.
 
 To find each monitor's model id:
 
@@ -50,6 +53,7 @@ Optional arguments:
 | `--log <file>` | Log file to write instead of the default |
 | `--data <dir>` | WebView2 profile folder; default `%LOCALAPPDATA%\LAIOWallpaper\WebView2` |
 | `--devtools` | Allow DevTools |
+| `--menu` | Open the Wallpapers menu at start |
 | `--install-startup` | Start with Windows (HKCU `Run` key), using the other arguments given |
 | `--uninstall-startup` | Remove that startup entry |
 
@@ -87,6 +91,17 @@ Only one instance runs at a time.
 | **Cursor effects** (Jinx's tattoo glow, "mouse proximity") | Behind Trakt and on a scene monitor: with the cursor on her back the tattoo region was 12 to 21% brighter (per colour channel) than with the cursor in a corner, and the glow is plainly visible in snapshots. |
 | **Mouse parallax** (Provence, amount 0.02) | Cursor left vs right changed the frame twice as much as 1 s of animation did; at this small amount no layer moved a whole pixel at half size. |
 | **Trakt `WallpaperLayer` branch** (local `next dev`) | Inside the host: the page mounts the scene itself (not adopted), no `<video>` element is created, scene running in 0.8 s, clock on top. In an ordinary browser: no `window.laio`, so the video plays as before. |
+
+## Menu checks (2026-12-08, test host, MSI monitor only)
+
+| Check | Result |
+|---|---|
+| **Library scan** | 198 wallpapers in 3 folders, 186 playable (169 scenes, 16 videos, 1 preset), read in 62 to 78 ms. 184 previews shown; the other 2 have none. |
+| **Behind the Trakt page** | Picking Provence set the monitor's `background`, kept the page URL, rebuilt the monitor in 109 ms, and the bridge loaded the scene. |
+| **Monitor with no entry** | A video added a new entry matched by model (`MSI1462`); a scene then replaced it; "Use Windows wallpaper" removed it. The file on disk was right each time. |
+| **A new download** | A Workshop scene copied into a watched folder while the menu was open: "New in the library" toast and a "New" badge within 4 s; clicked, it ran on the MSI 47 ms later. Removing the folder took it out of the list again. A web wallpaper copied in the same way got the toast with "(can't play it yet)". |
+| **Preset and built-in scene** | The preset "Eyes black" ran as its base scene with its values and is shown under its own name; WE's built-in Audiophile ran too. |
+| **Scene monitor assets** (bug found here) | Scene-only monitors had never loaded WE's shared assets: `/api/local-assets` went to the folder-mapped host and failed. From `scene.laiowallpaper.example` it answers 200 with 229 texture names. |
 
 ## In daily use (2026-12-08, Wallpaper Engine closed)
 

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text.Json;
 using Microsoft.Web.WebView2.Core;
 using static LAIOWallpaper.Host.Native;
 
@@ -23,6 +24,8 @@ internal sealed class HostController : Form
     readonly System.Windows.Forms.Timer watchdog = new() { Interval = 500 };
     readonly System.Windows.Forms.Timer displayDebounce = new() { Interval = 750 };
     readonly NotifyIcon tray = new();
+    readonly Library library;
+    MenuWindow? menu;
     CoreWebView2Environment? env;
     Desktop.Layout? layout;
     uint explorerPid;
@@ -38,6 +41,8 @@ internal sealed class HostController : Form
         pause = new PauseWatcher(() => walls, () => config.PauseWhenFullscreen, UpdateInputRegistration);
         displayDebounce.Tick += (_, _) => { displayDebounce.Stop(); _ = OnDisplaysChangedAsync(); };
         audioTimer.Tick += (_, _) => PushAudio();
+        library = new Library(config.LibraryFolders ?? Library.DefaultRoots(config.WallpaperEngineDir));
+        library.Changed += () => { if (IsHandleCreated && !closing) BeginInvoke(() => menu?.Push("library", LibraryDto())); };
         BuildTray();
     }
 
@@ -47,7 +52,9 @@ internal sealed class HostController : Form
         Hide();
         if (Process.GetProcessesByName("wallpaper32").Length > 0)
             Log.Write("warning: Wallpaper Engine (wallpaper32.exe) is running; both will draw behind the icons. Quit it, or use monitors it leaves empty.");
+        _ = Task.Run(library.Start); // first scan in the background; the menu gets the list when it's done
         await BuildAsync("startup");
+        if (Program.OpenMenu) OpenMenu();
         watchdog.Tick += (_, _) => Check();
         watchdog.Start();
         pause.Start();
@@ -70,19 +77,41 @@ internal sealed class HostController : Form
             var displays = Displays.Enumerate();
             Log.Write($"[{reason}] WebView2 {env.BrowserVersionString}; {layout.Mode}; explorer pid {explorerPid}; displays: {string.Join(" | ", displays)}");
             foreach (var (cfg, d) in Displays.Assign(config.Monitors, displays))
-            {
-                var w = new WallpaperWindow(cfg, d, config);
-                w.BrowserProcessDied += _ => BeginInvoke(async () => { Log.Write("browser process died; new environment"); env = null; await BuildAsync("browser process died"); });
-                w.Show();
-                Desktop.Attach(w.Handle, layout, d.Bounds); // attach first, so the window never shows over the desktop
-                walls.Add(w);
-                await w.InitAsync(env);
-                GetWindowRect(w.Handle, out var r);
-                Log.Write($"  {d} <- {cfg.Type} {(cfg.Type == "web" ? cfg.Url : cfg.Path)}; parent={GetParent(w.Handle)} rect={r}");
-            }
+                await AddWallAsync(cfg, d);
             Log.Write($"[{reason}] {walls.Count} wallpaper(s) attached in {Environment.TickCount64 - t0} ms");
         }
         catch (Exception ex) { Log.Write($"[{reason}] build failed: {ex}"); }
+        finally { rebuilding = false; }
+        UpdateInputRegistration();
+        await pause.EvaluateAsync();
+    }
+
+    async Task AddWallAsync(MonitorConfig cfg, Display d)
+    {
+        var w = new WallpaperWindow(cfg, d, config);
+        w.BrowserProcessDied += _ => BeginInvoke(async () => { Log.Write("browser process died; new environment"); env = null; menu?.Close(); await BuildAsync("browser process died"); });
+        w.Show();
+        Desktop.Attach(w.Handle, layout!, d.Bounds); // attach first, so the window never shows over the desktop
+        walls.Add(w);
+        await w.InitAsync(env!);
+        GetWindowRect(w.Handle, out var r);
+        Log.Write($"  {d} <- {cfg.Type} {(cfg.Type == "web" ? cfg.Url : cfg.Path)}{(cfg.Background is { } b ? $" + background {b.Type} {b.Path}" : "")}; parent={GetParent(w.Handle)} rect={r}");
+    }
+
+    /// <summary>Rebuilds one monitor's wallpaper from the current config (the menu changed it). The others keep running.</summary>
+    async Task SwapWallAsync(Display d)
+    {
+        if (rebuilding || closing || env == null || layout == null) throw new InvalidOperationException("The host is rebuilding; try again in a moment.");
+        rebuilding = true; // keeps the watchdog from treating the removed window as orphaned
+        var t0 = Environment.TickCount64;
+        try
+        {
+            var old = walls.FirstOrDefault(w => w.Display.DeviceName == d.DeviceName);
+            if (old != null) { walls.Remove(old); try { old.Dispose(); } catch { } }
+            var pair = Displays.Assign(config.Monitors, Displays.Enumerate(), log: false).FirstOrDefault(p => p.Display.DeviceName == d.DeviceName);
+            if (pair.Config != null) await AddWallAsync(pair.Config, pair.Display);
+            Log.Write($"[menu] {d.Model} switched in {Environment.TickCount64 - t0} ms{(pair.Config == null ? " (Windows wallpaper)" : "")}");
+        }
         finally { rebuilding = false; }
         UpdateInputRegistration();
         await pause.EvaluateAsync();
@@ -187,6 +216,8 @@ internal sealed class HostController : Form
         var menu = new ContextMenuStrip();
         menu.Items.Add(new ToolStripMenuItem("LAIOWallpaper") { Enabled = false });
         menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add(new ToolStripMenuItem("Wallpapers…", null, (_, _) => OpenMenu()) { Font = new Font(menu.Font, FontStyle.Bold) });
+        tray.DoubleClick += (_, _) => OpenMenu();
         menu.Items.Add("Reload wallpapers", null, (_, _) => { foreach (var w in walls) w.ReloadContent("tray"); });
         var pauseItem = new ToolStripMenuItem("Pause");
         pauseItem.Click += async (_, _) => { pause.Manual = !pause.Manual; pauseItem.Checked = pause.Manual; await pause.EvaluateAsync(); };
@@ -211,6 +242,119 @@ internal sealed class HostController : Form
         menu.Items.Add("Exit", null, (_, _) => Close());
         tray.ContextMenuStrip = menu;
         tray.Visible = true;
+    }
+
+    // ---------------------------------------------------------------- Wallpapers menu
+
+    async void OpenMenu()
+    {
+        if (menu is { IsDisposed: false })
+        {
+            if (menu.WindowState == FormWindowState.Minimized) menu.WindowState = FormWindowState.Normal;
+            menu.Activate();
+            return;
+        }
+        if (env == null || closing) return;
+        var m = new MenuWindow(HandleMenuAsync, library, tray.Icon!);
+        menu = m;
+        m.FormClosed += (_, _) => { if (menu == m) menu = null; };
+        m.Show();
+        try { await m.InitAsync(env); }
+        catch (Exception ex) { Log.Write($"menu: cannot open: {ex.Message}"); m.Close(); }
+    }
+
+    async Task<object?> HandleMenuAsync(string cmd, JsonElement args)
+    {
+        string Arg(string name) => args.ValueKind == JsonValueKind.Object && args.TryGetProperty(name, out var v) ? v.GetString() ?? "" : "";
+        switch (cmd)
+        {
+            case "state": return State();
+            case "assign": return await AssignAsync(Arg("device"), Arg("key"));
+            case "clear": return await ClearAsync(Arg("device"), Arg("what"));
+            default: throw new InvalidOperationException($"unknown command {cmd}");
+        }
+    }
+
+    object State() => new { monitors = MonitorsDto(), library = LibraryDto() };
+
+    object LibraryDto() => library.Items.Select(i => new
+    {
+        key = i.Key, title = i.Title, type = i.Type, source = i.Source, added = i.AddedMs, tags = i.Tags,
+        note = i.Note, supported = i.Supported, preview = i.PreviewFile != null,
+    }).ToList();
+
+    object MonitorsDto()
+    {
+        var displays = Displays.Enumerate();
+        var pairs = Displays.Assign(config.Monitors, displays, log: false);
+        object Ref(string? path, JsonElement? props) { var it = library.FindByPath(path, props); return new { key = it?.Key, title = it?.Title ?? Path.GetFileName(path ?? "") }; }
+        return displays.Select(d =>
+        {
+            var e = pairs.FirstOrDefault(p => p.Display.DeviceName == d.DeviceName).Config;
+            var w = walls.FirstOrDefault(x => x.Display.DeviceName == d.DeviceName);
+            return new
+            {
+                device = d.DeviceName, model = d.Model, primary = d.Primary,
+                x = d.Bounds.X, y = d.Bounds.Y, width = d.Bounds.Width, height = d.Bounds.Height,
+                paused = w is { Paused: true },
+                entry = e == null ? null : new
+                {
+                    type = e.Type, url = e.Url,
+                    item = e.Type == "web" ? null : Ref(e.Path, e.Properties),
+                    background = e.Background is { } b ? new { type = b.Type, item = Ref(b.Path, b.Properties) } : null,
+                },
+            };
+        }).ToList();
+    }
+
+    /// <summary>The config entry (in <paramref name="cfg"/>) that shows on this display, if any.</summary>
+    static MonitorConfig? EntryFor(HostConfig cfg, Display d) =>
+        Displays.Assign(cfg.Monitors, Displays.Enumerate(), log: false).FirstOrDefault(p => p.Display.DeviceName == d.DeviceName).Config;
+
+    static Display FindDisplay(string device) =>
+        Displays.Enumerate().FirstOrDefault(x => x.DeviceName == device) ?? throw new InvalidOperationException("That monitor isn't connected any more.");
+
+    /// <summary>
+    /// Shows a library item on a monitor. A web monitor (the Trakt page) keeps its page and gets the item as its
+    /// background; any other monitor shows the item itself. The config is saved first, then only that monitor is rebuilt.
+    /// </summary>
+    async Task<object?> AssignAsync(string device, string key)
+    {
+        var item = library.Find(key) ?? throw new InvalidOperationException("That wallpaper is no longer in the library.");
+        if (item.Apply is not { } a) throw new InvalidOperationException(item.Note ?? "This wallpaper can't be shown.");
+        var d = FindDisplay(device);
+        var next = config.Clone(); // a failed save leaves the running config untouched
+        var e = EntryFor(next, d);
+        if (e is { Type: "web" }) e.Background = new MonitorConfig { Type = a.Type, Path = a.Path, Properties = a.Properties };
+        else if (e != null) { e.Type = a.Type; e.Path = a.Path; e.Properties = a.Properties; e.Fps = null; e.Url = null; e.HealthUrl = null; e.Background = null; }
+        else
+        {
+            var displays = Displays.Enumerate();
+            var match = d.Model.Length > 0 && displays.Count(x => x.Model == d.Model) == 1 ? d.Model : d.DeviceName.TrimStart('\\', '.');
+            next.Monitors.Add(new MonitorConfig { Match = match, Type = a.Type, Path = a.Path, Properties = a.Properties });
+        }
+        next.Save(configPath);
+        config = next;
+        Log.Write($"menu: {d.Model} <- \"{item.Title}\" ({a.Type}{(e is { Type: "web" } ? ", as the page's background" : "")})");
+        await SwapWallAsync(d);
+        return State();
+    }
+
+    /// <summary>what = "background" (a web monitor goes back to its page's own background) or "monitor"
+    /// (a scene or video monitor goes back to the Windows wallpaper). A web monitor's entry is never removed here.</summary>
+    async Task<object?> ClearAsync(string device, string what)
+    {
+        var d = FindDisplay(device);
+        var next = config.Clone();
+        var e = EntryFor(next, d) ?? throw new InvalidOperationException("Nothing is set on that monitor.");
+        if (what == "background" && e.Type == "web") e.Background = null;
+        else if (what == "monitor" && e.Type != "web") next.Monitors.Remove(e);
+        else throw new InvalidOperationException("Not possible on this monitor.");
+        next.Save(configPath);
+        config = next;
+        Log.Write($"menu: {d.Model} cleared ({what})");
+        await SwapWallAsync(d);
+        return State();
     }
 
     static void Shell(string path)
@@ -249,6 +393,8 @@ internal sealed class HostController : Form
         pause.Dispose();
         audioTimer.Stop();
         audio.Dispose();
+        menu?.Close();
+        library.Dispose();
         DisposeWalls();
         icons.Dispose();
         tray.Visible = false; tray.Dispose();

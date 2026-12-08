@@ -7,12 +7,13 @@ namespace LAIOWallpaper.Host;
 //   --log <file>           default %LOCALAPPDATA%\LAIOWallpaper\logs\host.log
 //   --data <dir>           WebView2 user data, default %LOCALAPPDATA%\LAIOWallpaper\WebView2
 //   --devtools             allow DevTools (F12 is not reachable behind the icons; use edge://inspect)
+//   --menu                 open the Wallpapers menu at start
 //   --diag                 log the desktop window layout and connected displays, then exit
 //   --install-startup      start with Windows (HKCU Run key), using the current arguments minus this one
 //   --uninstall-startup    remove that entry
 static class Program
 {
-    public static bool DevTools;
+    public static bool DevTools, OpenMenu;
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run", RunValue = "LAIOWallpaper";
 
     [STAThread]
@@ -26,6 +27,7 @@ static class Program
         Log.Init(Path.GetFullPath(Arg("--log", Path.Combine(localData, "LAIOWallpaper", "logs", "host.log"))));
         var dataDir = Path.GetFullPath(Arg("--data", Path.Combine(localData, "LAIOWallpaper", "WebView2")));
         DevTools = args.Contains("--devtools");
+        OpenMenu = args.Contains("--menu");
         Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
         Application.ThreadException += (_, e) => Log.Write($"unhandled UI exception: {e.Exception}");
         AppDomain.CurrentDomain.UnhandledException += (_, e) => Log.Write($"fatal: {e.ExceptionObject}");

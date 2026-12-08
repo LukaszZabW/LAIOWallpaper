@@ -33,7 +33,7 @@ internal static class Displays
     }
 
     /// <summary>Pairs each configured monitor with the display it matches. A display is used at most once.</summary>
-    public static List<(MonitorConfig Config, Display Display)> Assign(IEnumerable<MonitorConfig> configs, List<Display> displays)
+    public static List<(MonitorConfig Config, Display Display)> Assign(IEnumerable<MonitorConfig> configs, List<Display> displays, bool log = true)
     {
         var result = new List<(MonitorConfig, Display)>();
         var used = new HashSet<string>();
@@ -41,7 +41,7 @@ internal static class Displays
         {
             var key = c.Match.Trim();
             var d = displays.FirstOrDefault(x => !used.Contains(x.DeviceName) && Matches(key, x));
-            if (d == null) { Log.Write($"config: no connected monitor matches '{key}'; skipped"); continue; }
+            if (d == null) { if (log) Log.Write($"config: no connected monitor matches '{key}'; skipped"); continue; }
             used.Add(d.DeviceName);
             result.Add((c, d));
         }

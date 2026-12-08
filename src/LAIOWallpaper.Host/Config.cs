@@ -10,7 +10,9 @@ internal sealed class MonitorConfig
     /// Which monitor: its EDID model id (e.g. "XMI27B2", as in the monitor's device path), "primary",
     /// or a GDI device name ("DISPLAY2"). Model ids survive re-plugging and driver reinstalls; DISPLAYn does not.
     /// </summary>
-    public string Match { get; set; } = "";
+    [JsonIgnore] public string Match { get; set; } = "";
+    /// <summary>"match" in the file; left out when empty (a web monitor's background has none).</summary>
+    [JsonPropertyName("match")] public string? MatchJson { get => Match.Length == 0 ? null : Match; set => Match = value ?? ""; }
     /// <summary>"web" (a URL, e.g. the Trakt Revampt widget page), "video" (a local video file) or "scene" (a Wallpaper Engine scene, rendered by WebWallGL).</summary>
     public string Type { get; set; } = "web";
     public string? Url { get; set; }
@@ -45,6 +47,9 @@ internal sealed class HostConfig
     public List<string> OpenExternally { get; set; } = new() { "spotify:", "https://open.spotify.com/" };
     /// <summary>Wallpaper Engine install folder. Scenes use its "assets" tree (shared textures, shaders, fonts). Not needed for web or video.</summary>
     public string WallpaperEngineDir { get; set; } = @"C:\Program Files (x86)\Steam\steamapps\common\wallpaper_engine";
+    /// <summary>Folders the Wallpapers menu lists (each subfolder with a project.json is one wallpaper). Default: Wallpaper
+    /// Engine's Workshop downloads, then its projects\myprojects and projects\defaultprojects.</summary>
+    public List<string>? LibraryFolders { get; set; }
     public int ProbeIntervalSeconds { get; set; } = 5;
     /// <summary>Consecutive failed probes before the server counts as down (and the page is reloaded once it is back).</summary>
     public int ProbeFailuresBeforeDown { get; set; } = 3;
@@ -78,5 +83,23 @@ internal sealed class HostConfig
         if (cfg.ProbeIntervalSeconds < 1) cfg.ProbeIntervalSeconds = 1;
         if (cfg.ProbeFailuresBeforeDown < 1) cfg.ProbeFailuresBeforeDown = 1;
         return cfg;
+    }
+
+    /// <summary>A deep copy, so the menu can edit and save a candidate without touching the running config.</summary>
+    public HostConfig Clone() => JsonSerializer.Deserialize<HostConfig>(JsonSerializer.Serialize(this, Json), Json)!;
+
+    static bool backedUp;
+
+    /// <summary>
+    /// Writes the config (the Wallpapers menu does this). The result is checked with Load before it replaces the file,
+    /// and the first save of a session keeps the previous file as config.json.bak. Comments in the file are not kept.
+    /// </summary>
+    public void Save(string path)
+    {
+        var tmp = path + ".tmp";
+        File.WriteAllText(tmp, JsonSerializer.Serialize(this, Json));
+        Load(tmp); // throws if what we wrote is not a valid config
+        if (!backedUp && File.Exists(path)) { File.Copy(path, path + ".bak", true); backedUp = true; }
+        File.Move(tmp, path, true);
     }
 }
