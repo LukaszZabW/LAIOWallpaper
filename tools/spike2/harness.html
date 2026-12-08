@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>spike2 harness</title>
+<style>
+  html, body { margin: 0; background: #000; overflow: hidden; }
+  #stage { position: fixed; left: 0; top: 0; }
+  #hud { position: fixed; right: 8px; top: 8px; color: #0f0; font: 12px monospace; z-index: 9; background: rgba(0,0,0,.6); padding: 4px 6px; }
+</style>
+<script src="/lib/webwallgl.global.min.js"></script>
+</head>
+<body>
+<div id="stage"></div>
+<div id="hud">init</div>
+<script>
+(async () => {
+  const q = new URLSearchParams(location.search);
+  const ids = (q.get('ids') || '3771397959').split(',');
+  const W = +(q.get('w') || 1920), H = +(q.get('h') || 1080);
+  const secs = +(q.get('secs') || 15);
+  const fpsCap = +(q.get('fps') || 60);
+  const assets = q.get('assets') || 'lazy';
+  const tag = q.get('tag') || 'run';
+  const shotW = +(q.get('shotw') || 0);
+  const hud = document.getElementById('hud');
+  const stage = document.getElementById('stage');
+  stage.style.width = W + 'px'; stage.style.height = H + 'px';
+  const post = (url, body) => fetch(url, { method: 'POST', body: typeof body === 'string' ? body : JSON.stringify(body) });
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const { mount, httpSource } = window.WebWallGL;
+  const gl = document.createElement('canvas').getContext('webgl2');
+  const dbg = gl && gl.getExtension('WEBGL_debug_renderer_info');
+  const gpu = dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : 'unknown';
+
+  for (const id of ids) {
+    const rec = { tag, id, W, H, fpsCap, assets, gpu, ua: navigator.userAgent, diag: { info: 0, warn: 0, error: 0 }, msgs: [] };
+    hud.textContent = `${tag} ${id} loading`;
+    stage.innerHTML = '';
+    const el = document.createElement('div'); el.style.cssText = `width:${W}px;height:${H}px;position:relative`; stage.appendChild(el);
+    const base = id.startsWith('default/') ? '/wp/' + id : '/wp/' + id;
+    const t0 = performance.now();
+    let inst = null;
+    try {
+      inst = await mount(el, {
+        source: httpSource(base), renderDpr: 1, ...(q.get('audio')==='synth' ? { audio: { snapshot: () => { const t = performance.now()/1000; const mk = ph => Float32Array.from({length:64}, (_, i) => Math.max(0, 0.55 + 0.4*Math.sin(t*6 + i*0.35 + ph)) * (1 - i/90)); return { left: mk(0), right: mk(1.3) }; } } } : {}), ...(q.get('media')==='null' ? { media: null } : {}), properties: q.get('props') ? JSON.parse(q.get('props')) : undefined, fps: fpsCap, localAssets: assets, volume: 0, mountTimeoutMs: 90000,
+        onDiagnostic: (m, lvl) => { rec.diag[lvl] = (rec.diag[lvl] || 0) + 1; if (lvl !== 'info' && rec.msgs.length < 40) rec.msgs.push(`[${lvl}] ${String(m).slice(0, 300)}`); },
+        onError: e => { rec.error = String(e && (e.stack || e.message || e)).slice(0, 800); },
+      });
+      rec.loadMs = Math.round(performance.now() - t0);
+    } catch (e) {
+      rec.error = rec.error || String(e && (e.stack || e.message || e)).slice(0, 800);
+      rec.loadMs = Math.round(performance.now() - t0);
+    }
+    if (inst && !rec.error) {
+      // rAF-based page frame counter alongside the library's own stats
+      const fpsSamples = [], libFps = []; let frames = 0, run = true;
+      const tick = () => { frames++; if (run) requestAnimationFrame(tick); }; requestAnimationFrame(tick);
+      if (q.get('shot1')) { await sleep(3000); const s = await inst.captureAsync(shotW); if (s) await post(`/shot/${tag}_${id.replace('/', '-')}_t3.jpg`, s); }
+      for (let i = 0; i < secs; i++) {
+        const f0 = frames; await sleep(1000); fpsSamples.push(frames - f0);
+        if (q.get('frames')) { const fs = await inst.captureAsync(shotW); if (fs) await post(`/shot/${tag}_${id.replace('/', '-')}_f${String(i).padStart(2,'0')}.jpg`, fs); }
+        try { libFps.push(Math.round(inst.stats.fps * 10) / 10); } catch {}
+        hud.textContent = `${tag} ${id} ${i + 1}/${secs}s lib ${libFps.at(-1)} raf ${fpsSamples.at(-1)}`;
+      }
+      run = false;
+      rec.rafFps = fpsSamples; rec.libFps = libFps;
+      const med = a => { const s = [...a].sort((x, y) => x - y); return s[Math.floor(s.length / 2)]; };
+      rec.libFpsMedian = med(libFps); rec.libFpsMin = Math.min(...libFps);
+      if (performance.memory) rec.jsHeapMB = Math.round(performance.memory.usedJSHeapSize / 1048576);
+      try { rec.quality = inst.getQuality && inst.getQuality(); } catch {}
+      hud.style.display = 'none';
+      const shot = await inst.captureAsync(shotW);
+      hud.style.display = '';
+      if (shot) { await post(`/shot/${tag}_${id.replace('/', '-')}.jpg`, shot); rec.shot = true; }
+    }
+    await post('/report', rec);
+    try { inst && inst.destroy(); } catch {}
+    await sleep(1500);
+  }
+  await post('/report', { tag, done: true });
+  document.title = 'DONE ' + tag;
+  hud.textContent = 'DONE ' + tag;
+})();
+</script>
+</body>
+</html>

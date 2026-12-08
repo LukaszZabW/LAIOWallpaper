@@ -1,0 +1,10 @@
+# build output
+bin/
+obj/
+# spike artefacts (screenshots of Workshop wallpapers are creator-owned: keep local)
+tools/spike2/out/
+tools/spike2/Wv2Host/udf/
+docs/research/spike2-img/
+tools/spike1/out/
+tools/spike3/out/
+docs/research/spike3-img/

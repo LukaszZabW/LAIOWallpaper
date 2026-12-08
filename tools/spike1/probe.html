@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>spike1 probe</title>
+<style>
+ html,body{margin:0;height:100%;background:radial-gradient(circle at 30% 30%,#203a55,#0a0f18);color:#cfe;font:24px system-ui;overflow:hidden}
+ #info{position:absolute;left:40px;top:40px;white-space:pre;line-height:1.4}
+ #dot{position:absolute;width:28px;height:28px;margin:-14px 0 0 -14px;border-radius:50%;background:#ff3b6b;box-shadow:0 0 18px #ff3b6b;pointer-events:none}
+ #bar{position:absolute;left:0;bottom:0;height:8px;background:#5cf;width:0}
+ button{position:absolute;right:60px;bottom:60px;font-size:28px;padding:18px 30px}
+</style></head><body>
+<div id="info"></div><div id="dot"></div><div id="bar"></div><button id="btn">click me</button>
+<script>
+const q = new URLSearchParams(location.search), m = q.get('m') || '?';
+let moves = 0, downs = 0, ups = 0, wheels = 0, btn = 0, last = null, frames = 0, fps = 0, t = performance.now();
+addEventListener('mousemove', e => { moves++; last = [e.clientX, e.clientY]; dot.style.left = e.clientX + 'px'; dot.style.top = e.clientY + 'px'; });
+addEventListener('mousedown', () => downs++); addEventListener('mouseup', () => ups++);
+addEventListener('wheel', () => wheels++, { passive: true });
+document.getElementById('btn').onclick = () => { btn++; document.body.style.background = `hsl(${btn * 47 % 360} 40% 18%)`; };
+(function loop(now) { frames++; if (now - t >= 1000) { fps = frames; frames = 0; t = now; } bar.style.width = ((now / 20) % innerWidth) + 'px'; requestAnimationFrame(loop); })(performance.now());
+setInterval(() => {
+  const s = { m, ts: Date.now(), vis: document.visibilityState, hidden: document.hidden, focus: document.hasFocus(), fps, dpr: devicePixelRatio, w: innerWidth, h: innerHeight, moves, downs, ups, wheels, btn, last };
+  info.textContent = `MONITOR ${m}\n${new Date().toLocaleTimeString()}\nvisibility ${s.vis}   rAF ${fps} fps\nviewport ${innerWidth}x${innerHeight} @${devicePixelRatio}\nmoves ${moves}  down ${downs}  up ${ups}  wheel ${wheels}  button ${btn}\nlast ${last}`;
+  fetch('/report', { method: 'POST', body: JSON.stringify(s) }).catch(() => {});
+}, 1000);
+</script></body></html>
