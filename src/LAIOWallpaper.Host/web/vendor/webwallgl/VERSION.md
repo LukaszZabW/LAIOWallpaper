@@ -127,6 +127,28 @@ near 28°. The cause hasn't been found. WE's noise function is unknown, and no p
 WebWallGL's turbulence defaults for speed (0) and mask (1 1 1) were left as they were. The reimplementations use
 500–1000 and 1 1 0 for flat scenes, but other values for 3D ones, and WebWallGL doesn't know which kind it has here.
 
+### Sprite-sheet row order (2026-12-08)
+
+10. **Particle sprite sheets play their rows top to bottom.** The vertex shader treats a frame's `ov` as measured from
+    the bottom of the texture (`v = 1 − (ov + (1 − uv.y)·sv)`). But WE's frame records, WebWallGL's own stand-in sheets
+    and the `sequencemultiplier` grid all measure `y` from the top. So an 8×8 sheet played row 7, 6, … 0: smooth for
+    eight frames, then a jump to an unrelated row. Jinx's fog (`fog1`, 64 frames of 128×128) jumped every 8/64 of
+    each sprite's life, which is why it seemed to pop in and out instead of drifting. Only the choice of cell changes;
+    a sprite keeps the same orientation inside its cell.
+    - `this.texFrames=r.map(l=>({ou:l.x/i,ov:l.y/s,…}))` → `…ov:1-(l.y+l.height)/s,…`
+    - `e.push({ou:c/i,ov:o/i,su:1/i,sv:1/i})` → `e.push({ou:c/i,ov:1-(o+1)/i,su:1/i,sv:1/i})`
+
+    These were measured on the MSI against WE in a test window:
+    - **One fog sprite living 64 s (one frame a second):** WE changes steadily. Before the fix, ours changed by 0.1
+      grey per 0.25 s within a row and 0.6–0.8 for about a second every 8 s. After it, ours changes a steady 0.1 the
+      whole time, and its frames match WE's frame for frame.
+    - **Jinx's fog layer alone, 12 s:** this counts 40×40 blocks whose brightness changed by more than 2 grey within
+      1/3 s. WE: 259. Before the fix: 906. After it: 231. The 99th percentile is now 1.66 against WE's 1.71
+      (before: 2.42).
+
+    Particle sheets are common in the library: fog1/fog3, fire1/fire2, smoke2, debris1, rain1, snow, leaves and
+    lightning appear in dozens of scenes. Image layers' sprite sheets take a different path and are unchanged.
+
 ## Tried and dropped (measured against WE on Jinx, 1920×1080)
 
 - **Particle instance override `rate` as an emission multiplier** instead of WebWallGL's layer time scale. WE's editor
