@@ -48,6 +48,8 @@ if (webview) {
     } else if (m && m.event === "library") {
       setLibrary(m.data, true);
       render();
+    } else if (m && m.event === "error") {
+      toast(String(m.data), true);
     }
   });
 }
@@ -104,7 +106,7 @@ function renderMonitors() {
     b.append(el("span", "m-name", (m.primary ? "Main · " : "") + (m.model || m.device)));
     b.append(el("span", "m-what", !m.entry ? "Windows wallpaper" : isWeb(m) ? "Web page" + (it ? " + background" : "") : (it && it.title) || m.entry.type));
     b.title = `${m.model || m.device} · ${m.width}×${m.height}`;
-    b.addEventListener("click", () => { S.sel = m.device; render(); });
+    b.addEventListener("click", () => { S.sel = m.device; if (Settings.device && Settings.device !== m.device) Settings.close(); render(); });
     box.append(b);
   }
 }
@@ -128,12 +130,14 @@ function renderDetail() {
     line.append(el("span", null, "Web page "), el("b", null, host));
     if (m.entry.background) {
       line.append(el("span", null, "with background"), el("b", null, (it && it.title) || "(not in the library)"));
+      line.append(settingsButton(m));
       const btn = el("button", "btn", "Remove background");
       btn.addEventListener("click", () => run(() => call("clear", { device: m.device, what: "background" }), "Background removed"));
       line.append(btn);
     } else line.append(el("span", null, "with its own background"));
   } else {
     line.append(el("span", null, TYPE_LABEL[m.entry.type] || m.entry.type), el("b", null, (it && it.title) || "(not in the library)"));
+    line.append(settingsButton(m));
     const btn = el("button", "btn danger", "Use Windows wallpaper");
     btn.addEventListener("click", () => run(() => call("clear", { device: m.device, what: "monitor" }), "Back to the Windows wallpaper"));
     line.append(btn);
@@ -142,6 +146,12 @@ function renderDetail() {
   d.append(el("div", "d-hint", isWeb(m)
     ? "Click a wallpaper to put it behind this page. The page and its widgets stay."
     : "Click a wallpaper to show it on this monitor."));
+}
+
+function settingsButton(m) {
+  const b = el("button", "btn primary", "Settings");
+  b.addEventListener("click", () => Settings.open(m.device));
+  return b;
 }
 
 function matches(i) {
@@ -223,6 +233,11 @@ async function run(fn, done) {
   try {
     applyState(await fn());
     toast(done);
+    // The monitor's wallpaper may have changed under an open settings drawer: reopen it for what's there now.
+    if (Settings.device) {
+      const m = S.monitors.find(x => x.device === Settings.device);
+      if (m && currentItem(m)) Settings.open(m.device, true); else Settings.close();
+    }
   } catch (e) {
     toast(e.message || String(e), true);
   }
@@ -252,6 +267,8 @@ for (const b of $("filters").querySelectorAll("button")) {
     renderGrid();
   });
 }
+
+Settings.init({ call, toast });
 
 (async () => {
   try { applyState(await call("state")); }

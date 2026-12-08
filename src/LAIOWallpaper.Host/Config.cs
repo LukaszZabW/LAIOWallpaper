@@ -25,8 +25,14 @@ internal sealed class MonitorConfig
     public string? Path { get; set; }
     /// <summary>"scene": frame-rate cap (default 30, like Wallpaper Engine's default).</summary>
     public int? Fps { get; set; }
-    /// <summary>"scene": user properties, as in the project's "general.properties" (e.g. { "camerashake": false }).</summary>
+    /// <summary>"scene": user properties, as in the project's "general.properties" (e.g. { "camerashake": false }).
+    /// The Wallpapers menu stores only the values that differ from the project's defaults.</summary>
     public JsonElement? Properties { get; set; }
+    /// <summary>"scene" or "video": sound volume 0-100. Left out (or 0) = muted, the default. What the wallpaper plays
+    /// also reaches the audio capture, so its own sound moves audio visualisers.</summary>
+    public int? Volume { get; set; }
+    /// <summary>"scene" or "video": picture adjustments like Wallpaper Engine's per-wallpaper ones.</summary>
+    public PictureConfig? Picture { get; set; }
     /// <summary>
     /// "web" only: a scene or video the host draws INSIDE the page, behind its content (M2).
     /// Same fields as a monitor entry: type ("scene" or "video"), path, fps, properties.
@@ -36,6 +42,17 @@ internal sealed class MonitorConfig
     public MonitorConfig? Background { get; set; }
     /// <summary>Forward mouse input to the page. Defaults to true for "web" and "scene" (cursor effects, parallax), false for "video".</summary>
     public bool? Input { get; set; }
+}
+
+/// <summary>Picture adjustments, each 0-100 with 50 = unchanged (Wallpaper Engine's scale). Drawn as a CSS filter:
+/// brightness, contrast and saturation scale by value/50 (0 to 2x); hue turns by (value-50) x 3.6 degrees.</summary>
+internal sealed class PictureConfig
+{
+    public int? Brightness { get; set; }
+    public int? Contrast { get; set; }
+    public int? Saturation { get; set; }
+    public int? Hue { get; set; }
+    [JsonIgnore] public bool IsNeutral => (Brightness ?? 50) == 50 && (Contrast ?? 50) == 50 && (Saturation ?? 50) == 50 && (Hue ?? 50) == 50;
 }
 
 internal sealed class HostConfig

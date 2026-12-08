@@ -36,8 +36,17 @@
 </div>
 
 <main id="grid" class="grid" aria-live="polite"></main>
+<aside id="drawer" class="drawer" aria-label="Wallpaper settings" hidden>
+  <header class="dr-head">
+    <div class="dr-titles"><div class="dr-kicker" id="drKicker">Settings</div><h2 id="drTitle"></h2></div>
+    <button class="icon-btn" id="drClose" aria-label="Close settings">✕</button>
+  </header>
+  <div class="dr-body" id="drBody"></div>
+  <footer class="dr-foot" id="drFoot"></footer>
+</aside>
 <div id="toast" class="toast" role="status" hidden></div>
 
+<script src="settings.js"></script>
 <script src="menu.js"></script>
 </body>
 </html>

@@ -17,6 +17,27 @@
   const v = document.getElementById("v");
   const src = new URLSearchParams(location.search).get("src");
   v.src = src;
+  // Volume (0-100, from the URL and later from {t:"settings"} messages) and picture adjustments.
+  const pictureFilter = p => !p ? "" : [
+    p.brightness != null && p.brightness !== 50 ? `brightness(${p.brightness / 50})` : "",
+    p.contrast != null && p.contrast !== 50 ? `contrast(${p.contrast / 50})` : "",
+    p.saturation != null && p.saturation !== 50 ? `saturate(${p.saturation / 50})` : "",
+    p.hue != null && p.hue !== 50 ? `hue-rotate(${(p.hue - 50) * 3.6}deg)` : "",
+  ].join(" ").trim();
+  const q = new URLSearchParams(location.search);
+  const applySettings = d => {
+    if (typeof d.volume === "number") { v.volume = Math.min(1, d.volume / 100); v.muted = d.volume <= 0; if (d.volume > 0) v.play().catch(() => {}); }
+    if ("picture" in d) v.style.filter = pictureFilter(d.picture);
+  };
+  applySettings({ volume: +q.get("vol") || 0, picture: q.get("pic") ? JSON.parse(q.get("pic")) : null });
+  window.chrome?.webview?.addEventListener("message", e => { if (e.data && e.data.t === "settings") applySettings(e.data); });
+  // Pausing the monitor hides the page and then suspends it, which can leave the video paused: play it again if it was
+  // playing when the page was hidden.
+  let wasPlaying = false;
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) wasPlaying = !v.paused;
+    else if (wasPlaying && v.paused) v.play().catch(() => {});
+  });
   v.addEventListener("error", () => {
     const e = document.getElementById("error");
     e.hidden = false;

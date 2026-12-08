@@ -21,9 +21,43 @@
   const state = { status: "idle", error: null, adopted: false, loadMs: null, audioMessages: 0 };
   // Audio spectrum pushed by the host (~30 Hz while sound plays): 64 bands per channel, 0..1.
   const spectrum = { left: new Float32Array(64), right: new Float32Array(64) };
+  // Settings from the Wallpapers menu ({t:"settings", props?, fps?, volume? 0-100, picture?}), applied live.
+  // The host also re-registers this script with the new values, so a page reload starts with them.
+  const pictureFilter = p => !p ? "" : [
+    p.brightness != null && p.brightness !== 50 ? `brightness(${p.brightness / 50})` : "",
+    p.contrast != null && p.contrast !== 50 ? `contrast(${p.contrast / 50})` : "",
+    p.saturation != null && p.saturation !== 50 ? `saturate(${p.saturation / 50})` : "",
+    p.hue != null && p.hue !== 50 ? `hue-rotate(${(p.hue - 50) * 3.6}deg)` : "",
+  ].join(" ").trim();
+  // Pausing the monitor hides the page and then suspends it, which pauses the background's sounds (a scene's, kept out
+  // of the DOM, or the background video) and nothing restarts them. Note the ones playing when the page is hidden and
+  // play them again when it is shown. The page's own media are left to the page.
+  const sounds = new Set();
+  const play = HTMLMediaElement.prototype.play;
+  HTMLMediaElement.prototype.play = function () { if (!this.isConnected) sounds.add(this); return play.call(this); };
+  let wasPlaying = [];
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) wasPlaying = [...sounds, state.instance instanceof HTMLMediaElement && state.instance].filter(s => s && !s.paused);
+    else { for (const s of wasPlaying) if (s.paused) s.play().catch(() => {}); wasPlaying = []; }
+  });
+  let pending = null;
+  const target = () => state.instance && (state.instance.canvas || (state.instance instanceof HTMLVideoElement ? state.instance : null));
+  const applySettings = d => {
+    const inst = state.instance;
+    if (!inst || state.status !== "running") { pending = { ...pending, ...d, props: { ...pending?.props, ...d.props } }; return; }
+    if (inst instanceof HTMLVideoElement) {
+      if (typeof d.volume === "number") { inst.volume = Math.min(1, d.volume / 100); inst.muted = d.volume <= 0; if (d.volume > 0) inst.play().catch(() => {}); }
+    } else {
+      if (d.props && Object.keys(d.props).length) inst.setProperties(d.props);
+      if (typeof d.fps === "number") inst.setFps(d.fps);
+      if (typeof d.volume === "number") inst.setVolume(d.volume / 100);
+    }
+    if ("picture" in d && target()) target().style.filter = pictureFilter(d.picture);
+  };
   window.chrome?.webview?.addEventListener("message", e => {
     const d = e.data;
     if (d && d.t === "audio") { spectrum.left.set(d.l); spectrum.right.set(d.r); state.audioMessages++; }
+    else if (d && d.t === "settings") { state.settingsMessages = (state.settingsMessages || 0) + 1; applySettings(d); }
   });
   let mounting = null, mountEl = null;
   const feedPointer = (getInst, getEl) => {
@@ -54,7 +88,8 @@
     const bg = cfg.background;
     if (bg.kind === "video") {
       const v = document.createElement("video");
-      Object.assign(v, { autoplay: true, loop: true, muted: true, playsInline: true, disablePictureInPicture: true });
+      Object.assign(v, { autoplay: true, loop: true, muted: !(bg.volume > 0), playsInline: true, disablePictureInPicture: true });
+      v.volume = Math.min(1, (bg.volume || 0) / 100);
       v.src = bg.src;
       v.style.cssText = "position:absolute;inset:0;width:100%;height:100%;object-fit:cover";
       el.appendChild(v);
@@ -69,13 +104,17 @@
         localAssets: "lazy",
         audio: { snapshot: () => spectrum },
         media: null,
-        volume: 0,
+        volume: (bg.volume || 0) / 100,
+        muted: !(bg.volume > 0), // scene sounds play only when volume > 0; setVolume() below sets the gain exactly
         properties: bg.properties || undefined,
         mountTimeoutMs: 90000,
       });
     }
+    if (bg.kind !== "video") state.instance.setVolume((bg.volume || 0) / 100);
     state.status = "running";
     state.loadMs = Math.round(performance.now() - t0);
+    if (bg.picture && target()) target().style.filter = pictureFilter(bg.picture);
+    if (pending) { const p = pending; pending = null; applySettings(p); }
     return { kind: bg.kind };
   }
 

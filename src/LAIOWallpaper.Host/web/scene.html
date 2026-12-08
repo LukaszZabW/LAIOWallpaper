@@ -18,6 +18,8 @@
 // WebWallGL's /api/local-assets requests from WE's assets folder.
 // Audio: the host pushes a 64-band spectrum per channel over window.chrome.webview (WASAPI loopback).
 // No Now Playing yet (null, so nothing is simulated).
+// Settings: the host sends {t:"settings", props?, fps?, volume? (0-100), picture?} when the Wallpapers menu changes
+// them; they apply without a reload. The same values arrive in the URL on the next load (props, fps, vol, pic).
 // Mouse: the host dispatches the real cursor to this page (DevTools input) while it is over the desktop. The scene's
 // canvas never sees DOM events here, so forward them with
 // pushPointer: cursor-driven effects (Jinx's tattoo glow, mouse parallax) follow the mouse across the whole page,
@@ -26,11 +28,43 @@
   const q = new URLSearchParams(location.search);
   const status = document.getElementById("status");
   const show = msg => { status.hidden = false; status.textContent = msg; };
-  window.laioScene = { state: "loading", audioMessages: 0 };
+  window.laioScene = { state: "loading", audioMessages: 0, settingsMessages: 0, sounds: [] };
+  // Diagnostics: the scene's own sound elements (WebWallGL never adds them to the DOM), to check volume and mute.
+  const play = HTMLMediaElement.prototype.play;
+  HTMLMediaElement.prototype.play = function () { if (!window.laioScene.sounds.includes(this)) window.laioScene.sounds.push(this); return play.call(this); };
+  // Pausing the monitor (fullscreen window, tray Pause) hides the page and then suspends it, which pauses its sounds,
+  // and nothing restarts them (not even the library's resume()). Note which were playing when the page was hidden and
+  // play those again when it is shown.
+  let wasPlaying = [];
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) wasPlaying = window.laioScene.sounds.filter(s => !s.paused);
+    else { for (const s of wasPlaying) if (s.paused) s.play().catch(() => {}); wasPlaying = []; }
+  });
+  // ...and the Web Audio contexts they go through: a suspended context is silent whatever the elements say.
+  window.laioScene.audioContexts = [];
+  const createGain = AudioContext.prototype.createGain;
+  AudioContext.prototype.createGain = function () { if (!window.laioScene.audioContexts.includes(this)) window.laioScene.audioContexts.push(this); return createGain.apply(this, arguments); };
+  const pictureFilter = p => !p ? "" : [
+    p.brightness != null && p.brightness !== 50 ? `brightness(${p.brightness / 50})` : "",
+    p.contrast != null && p.contrast !== 50 ? `contrast(${p.contrast / 50})` : "",
+    p.saturation != null && p.saturation !== 50 ? `saturate(${p.saturation / 50})` : "",
+    p.hue != null && p.hue !== 50 ? `hue-rotate(${(p.hue - 50) * 3.6}deg)` : "",
+  ].join(" ").trim();
+  let pending = null;
+  const applySettings = d => {
+    const inst = window.laioScene.inst;
+    if (!inst) { pending = { ...pending, ...d, props: { ...pending?.props, ...d.props } }; return; }
+    if (d.props && Object.keys(d.props).length) inst.setProperties(d.props);
+    if (typeof d.fps === "number") inst.setFps(d.fps);
+    if (typeof d.volume === "number") inst.setVolume(d.volume / 100);
+    if ("picture" in d && inst.canvas) inst.canvas.style.filter = pictureFilter(d.picture);
+  };
   const spectrum = { left: new Float32Array(64), right: new Float32Array(64) };
+  window.laioScene.spectrum = spectrum; // diagnostics: the last bands the host sent
   window.chrome?.webview?.addEventListener("message", e => {
     const d = e.data;
     if (d && d.t === "audio") { spectrum.left.set(d.l); spectrum.right.set(d.r); window.laioScene.audioMessages++; }
+    else if (d && d.t === "settings") { window.laioScene.settingsMessages++; applySettings(d); }
   });
   const feedPointer = (getInst, getEl) => {
     const push = e => {
@@ -56,12 +90,18 @@
       localAssets: "lazy",
       audio: { snapshot: () => spectrum },
       media: null,
-      volume: 0,
+      // Scene sounds (Jinx's rain) play only when the wallpaper's volume is above 0. They go through a Web Audio gain;
+      // setVolume() below sets it (and mute) exactly, and later changes go through setVolume() too, without a reload.
+      volume: (+q.get("vol") || 0) / 100,
+      muted: !(+q.get("vol") > 0),
       properties: q.get("props") ? JSON.parse(q.get("props")) : undefined,
       mountTimeoutMs: 90000,
       onDiagnostic: d => { (window.laioScene.diag ||= []).push(d && (d.message || d.code || JSON.stringify(d)).toString().slice(0, 200)); },
     });
     window.laioScene = { ...window.laioScene, state: "running", loadMs: Math.round(performance.now() - t0), inst };
+    inst.setVolume((+q.get("vol") || 0) / 100);
+    if (q.get("pic") && inst.canvas) inst.canvas.style.filter = pictureFilter(JSON.parse(q.get("pic")));
+    if (pending) { const p = pending; pending = null; applySettings(p); }
   } catch (e) {
     window.laioScene.state = "failed";
     window.laioScene.error = String(e && e.message || e);

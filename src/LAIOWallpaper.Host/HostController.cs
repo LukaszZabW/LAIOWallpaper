@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.Web.WebView2.Core;
 using static LAIOWallpaper.Host.Native;
 
@@ -23,6 +24,8 @@ internal sealed class HostController : Form
     bool audioSilentSent;
     readonly System.Windows.Forms.Timer watchdog = new() { Interval = 500 };
     readonly System.Windows.Forms.Timer displayDebounce = new() { Interval = 750 };
+    /// <summary>Settings changes from the menu are saved once they stop for a moment (a slider sends many).</summary>
+    readonly System.Windows.Forms.Timer settingsSave = new() { Interval = 800 };
     readonly NotifyIcon tray = new();
     readonly Library library;
     MenuWindow? menu;
@@ -40,6 +43,7 @@ internal sealed class HostController : Form
         input = new InputForwarder(() => walls, () => layout, icons);
         pause = new PauseWatcher(() => walls, () => config.PauseWhenFullscreen, UpdateInputRegistration);
         displayDebounce.Tick += (_, _) => { displayDebounce.Stop(); _ = OnDisplaysChangedAsync(); };
+        settingsSave.Tick += (_, _) => FlushSettings();
         audioTimer.Tick += (_, _) => PushAudio();
         library = new Library(config.LibraryFolders ?? Library.DefaultRoots(config.WallpaperEngineDir));
         library.Changed += () => { if (IsHandleCreated && !closing) BeginInvoke(() => menu?.Push("library", LibraryDto())); };
@@ -62,6 +66,24 @@ internal sealed class HostController : Form
 
     // ---------------------------------------------------------------- build / recovery
 
+    /// <summary>
+    /// A wallpaper nobody clicks never gets a "user gesture", so Chromium's autoplay policy would pause any video or
+    /// scene sound the moment its volume goes above 0. Lift that policy. WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS (used
+    /// for DevTools in tests) takes precedence over the options, so its value is merged in once and the variable
+    /// cleared; the result is kept for later environments (a rebuild after the browser process dies).
+    /// </summary>
+    static CoreWebView2EnvironmentOptions BrowserOptions()
+    {
+        if (browserArgs == null)
+        {
+            const string var = "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS";
+            browserArgs = ("--autoplay-policy=no-user-gesture-required " + Environment.GetEnvironmentVariable(var)).Trim();
+            Environment.SetEnvironmentVariable(var, null);
+        }
+        return new CoreWebView2EnvironmentOptions { AdditionalBrowserArguments = browserArgs };
+    }
+    static string? browserArgs;
+
     async Task BuildAsync(string reason)
     {
         if (rebuilding || closing) return;
@@ -70,7 +92,7 @@ internal sealed class HostController : Form
         try
         {
             DisposeWalls();
-            env ??= await CoreWebView2Environment.CreateAsync(null, dataDir);
+            env ??= await CoreWebView2Environment.CreateAsync(null, dataDir, BrowserOptions());
             layout = Desktop.Discover();
             icons.Reset(layout.ListView);
             explorerPid = Pid(FindWindow("Shell_TrayWnd", null));
@@ -225,6 +247,7 @@ internal sealed class HostController : Form
         menu.Items.Add("Rebuild (re-attach to desktop)", null, async (_, _) => await BuildAsync("tray"));
         menu.Items.Add("Reload config", null, async (_, _) =>
         {
+            FlushSettings();
             try { config = HostConfig.Load(configPath); }
             catch (Exception ex)
             {
@@ -257,7 +280,7 @@ internal sealed class HostController : Form
         if (env == null || closing) return;
         var m = new MenuWindow(HandleMenuAsync, library, tray.Icon!);
         menu = m;
-        m.FormClosed += (_, _) => { if (menu == m) menu = null; };
+        m.FormClosed += (_, _) => { if (menu == m) menu = null; FlushSettings(); };
         m.Show();
         try { await m.InitAsync(env); }
         catch (Exception ex) { Log.Write($"menu: cannot open: {ex.Message}"); m.Close(); }
@@ -271,6 +294,10 @@ internal sealed class HostController : Form
             case "state": return State();
             case "assign": return await AssignAsync(Arg("device"), Arg("key"));
             case "clear": return await ClearAsync(Arg("device"), Arg("what"));
+            case "settings": return SettingsFor(Arg("device"));
+            case "set": return await SetAsync(Arg("device"), Arg("path"), args);
+            case "reset": return await ResetAsync(Arg("device"), Arg("path"));
+            case "importwe": return await ImportWeAsync(Arg("device"), Arg("path"));
             default: throw new InvalidOperationException($"unknown command {cmd}");
         }
     }
@@ -333,6 +360,7 @@ internal sealed class HostController : Form
             var match = d.Model.Length > 0 && displays.Count(x => x.Model == d.Model) == 1 ? d.Model : d.DeviceName.TrimStart('\\', '.');
             next.Monitors.Add(new MonitorConfig { Match = match, Type = a.Type, Path = a.Path, Properties = a.Properties });
         }
+        settingsSave.Stop(); // the clone carries any unsaved settings changes
         next.Save(configPath);
         config = next;
         Log.Write($"menu: {d.Model} <- \"{item.Title}\" ({a.Type}{(e is { Type: "web" } ? ", as the page's background" : "")})");
@@ -350,11 +378,119 @@ internal sealed class HostController : Form
         if (what == "background" && e.Type == "web") e.Background = null;
         else if (what == "monitor" && e.Type != "web") next.Monitors.Remove(e);
         else throw new InvalidOperationException("Not possible on this monitor.");
+        settingsSave.Stop();
         next.Save(configPath);
         config = next;
         Log.Write($"menu: {d.Model} cleared ({what})");
         await SwapWallAsync(d);
         return State();
+    }
+
+    // ---------------------------------------------------------------- per-wallpaper settings
+
+    /// <summary>What the settings panel edits on a monitor: a web monitor's background, or the monitor's own scene/video.
+    /// The entry object is the one the running window holds, so changes reach its reloads too.</summary>
+    (Display D, MonitorConfig Target, WallpaperWindow? Wall, string Folder, List<PropDef> Schema) SettingsTarget(string device, string? expectPath)
+    {
+        if (rebuilding) throw new InvalidOperationException("The host is rebuilding; try again in a moment.");
+        var d = FindDisplay(device);
+        var e = EntryFor(config, d) ?? throw new InvalidOperationException("Nothing is set on that monitor.");
+        var t = e.Type == "web" ? e.Background ?? throw new InvalidOperationException("This page has no background to set up.") : e;
+        if (expectPath != null && !string.Equals(t.Path, expectPath, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("That monitor shows a different wallpaper now; the settings were not changed.");
+        var folder = WeProject.Resolve(t.Path!).Folder;
+        var wall = walls.FirstOrDefault(w => w.Display.DeviceName == d.DeviceName);
+        return (d, t, wall, folder, t.Type == "scene" ? Settings.ReadSchema(folder) : new List<PropDef>());
+    }
+
+    object SettingsFor(string device)
+    {
+        var (_, t, _, folder, schema) = SettingsTarget(device, null);
+        JsonObject? cur = t.Properties is { ValueKind: JsonValueKind.Object } p ? JsonNode.Parse(p.GetRawText()) as JsonObject : null;
+        var item = library.FindByPath(t.Path, t.Properties);
+        return new
+        {
+            path = t.Path, type = t.Type, title = item?.Title ?? Path.GetFileName(folder),
+            props = schema.Select(dd => new
+            {
+                key = dd.Key, type = dd.Type, text = dd.Text, @default = dd.Default, value = cur?[dd.Key] ?? dd.Default,
+                min = dd.Min, max = dd.Max, step = dd.Step, precision = dd.Precision, fraction = dd.Fraction,
+                options = dd.Options, condition = dd.Condition, editable = dd.Editable,
+            }),
+            fps = t.Type == "scene" ? t.Fps ?? 30 : (int?)null,
+            volume = t.Volume ?? 0,
+            picture = new { brightness = t.Picture?.Brightness ?? 50, contrast = t.Picture?.Contrast ?? 50, saturation = t.Picture?.Saturation ?? 50, hue = t.Picture?.Hue ?? 50 },
+            weAvailable = Settings.FromWallpaperEngine(config.WallpaperEngineDir, folder, schema) != null,
+        };
+    }
+
+    /// <summary>args: {device, path, props?: {key: value}, fps?, volume?, picture?: {brightness, contrast, saturation, hue}}.</summary>
+    async Task<object?> SetAsync(string device, string path, JsonElement args)
+    {
+        var (d, t, wall, folder, schema) = SettingsTarget(device, path);
+        var msg = new JsonObject { ["t"] = "settings" };
+        if (args.TryGetProperty("props", out var pe) && pe.ValueKind == JsonValueKind.Object && schema.Count > 0)
+        {
+            var (stored, live) = Settings.Merge(schema, t.Properties, (JsonObject)JsonNode.Parse(pe.GetRawText())!);
+            t.Properties = stored;
+            msg["props"] = live;
+        }
+        if (args.TryGetProperty("fps", out var fe) && fe.TryGetInt32(out var fps) && t.Type == "scene")
+        {
+            fps = Math.Clamp(fps, 5, 240);
+            t.Fps = fps == 30 ? null : fps;
+            msg["fps"] = fps;
+        }
+        if (args.TryGetProperty("volume", out var ve) && ve.TryGetInt32(out var vol))
+        {
+            vol = Math.Clamp(vol, 0, 100);
+            t.Volume = vol == 0 ? null : vol;
+            msg["volume"] = vol;
+        }
+        if (args.TryGetProperty("picture", out var pice) && pice.ValueKind == JsonValueKind.Object)
+        {
+            int? P(string n) => pice.TryGetProperty(n, out var x) && x.TryGetInt32(out var i) ? i : null;
+            t.Picture = Settings.CleanPicture(new PictureConfig { Brightness = P("brightness"), Contrast = P("contrast"), Saturation = P("saturation"), Hue = P("hue") });
+            msg["picture"] = JsonNode.Parse(JsonSerializer.Serialize(new { brightness = t.Picture?.Brightness ?? 50, contrast = t.Picture?.Contrast ?? 50, saturation = t.Picture?.Saturation ?? 50, hue = t.Picture?.Hue ?? 50 }));
+        }
+        if (wall != null) await wall.ApplySettingsAsync(msg.ToJsonString());
+        settingsSave.Stop(); settingsSave.Start();
+        return SettingsFor(device);
+    }
+
+    async Task<object?> ResetAsync(string device, string path)
+    {
+        var (d, t, wall, folder, schema) = SettingsTarget(device, path);
+        t.Properties = null; t.Fps = null; t.Volume = null; t.Picture = null;
+        var msg = new JsonObject { ["t"] = "settings", ["props"] = Settings.Defaults(schema), ["volume"] = 0, ["picture"] = null };
+        if (t.Type == "scene") msg["fps"] = 30;
+        if (wall != null) await wall.ApplySettingsAsync(msg.ToJsonString());
+        settingsSave.Stop(); settingsSave.Start();
+        Log.Write($"menu: {d.Model} settings reset");
+        return SettingsFor(device);
+    }
+
+    /// <summary>Copies what Wallpaper Engine saved for this wallpaper (its own properties, brightness, saturation).</summary>
+    async Task<object?> ImportWeAsync(string device, string path)
+    {
+        var (d, t, _, folder, schema) = SettingsTarget(device, path);
+        var we = Settings.FromWallpaperEngine(config.WallpaperEngineDir, folder, schema) ?? throw new InvalidOperationException("Wallpaper Engine has no saved settings for this wallpaper.");
+        var args = new JsonObject { ["props"] = we.Props, ["picture"] = JsonNode.Parse(JsonSerializer.Serialize(new { brightness = we.Picture?.Brightness ?? 50, saturation = we.Picture?.Saturation ?? 50, contrast = t.Picture?.Contrast ?? 50, hue = t.Picture?.Hue ?? 50 })) };
+        Log.Write($"menu: {d.Model} settings copied from Wallpaper Engine ({we.Props.Count} value(s))");
+        return await SetAsync(device, path, JsonSerializer.Deserialize<JsonElement>(args.ToJsonString()));
+    }
+
+    /// <summary>Writes pending settings changes now (timer, menu closed, host exiting, before "Reload config").</summary>
+    void FlushSettings()
+    {
+        if (!settingsSave.Enabled) return;
+        settingsSave.Stop();
+        try { config.Save(configPath); Log.Write("menu: settings saved"); }
+        catch (Exception ex)
+        {
+            Log.Write($"menu: settings not saved: {ex.Message}");
+            menu?.Push("error", $"Couldn't save the settings: {ex.Message}");
+        }
     }
 
     static void Shell(string path)
@@ -383,6 +519,7 @@ internal sealed class HostController : Form
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
         closing = true; watchdog.Stop(); displayDebounce.Stop();
+        FlushSettings();
         Log.Write($"exit; input stats: moves={input.Moves} clicks={input.Clicks} iconClicks={input.IconClicks} wheels={input.Wheels}");
         base.OnFormClosing(e);
     }

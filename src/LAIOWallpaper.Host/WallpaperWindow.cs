@@ -147,15 +147,55 @@ internal sealed class WallpaperWindow : Form
                 catch (Exception ex) { Log.Write($"{Who} assets {a.Request.Uri}: {ex.Message}"); }
             };
         }
+        bgOrigin = origin; bgSrc = src;
+        bridgeScriptId = await core.AddScriptToExecuteOnDocumentCreatedAsync(BridgeScript());
+        Log.Write($"{Who} background {bg.Type} {p.Folder} offered to {origin} via window.laio");
+    }
+
+    string? bgOrigin, bgSrc, bridgeScriptId;
+
+    /// <summary>bridge.js with the background's current settings baked in (the page reloads after server outages).</summary>
+    string BridgeScript()
+    {
+        var bg = Config.Background!;
         var cfg = System.Text.Json.JsonSerializer.Serialize(new
         {
-            origin,
+            origin = bgOrigin,
             lib = $"https://{AppHost}/vendor/webwallgl/webwallgl.global.min.js",
-            background = new { kind = bg.Type, src, fps = bg.Fps ?? 30, properties = bg.Properties },
-        });
-        var js = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "web", "bridge.js")).Replace("/*LAIO_CONFIG*/null", cfg);
-        await core.AddScriptToExecuteOnDocumentCreatedAsync(js);
-        Log.Write($"{Who} background {bg.Type} {p.Folder} offered to {origin} via window.laio");
+            background = new { kind = bg.Type, src = bgSrc, fps = bg.Fps ?? 30, properties = bg.Properties, volume = bg.Volume ?? 0, picture = bg.Picture },
+        }, SettingsJson);
+        return File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "web", "bridge.js")).Replace("/*LAIO_CONFIG*/null", cfg);
+    }
+
+    static readonly System.Text.Json.JsonSerializerOptions SettingsJson = new()
+    {
+        PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase,
+        DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
+    };
+
+    /// <summary>
+    /// The menu changed this monitor's settings (already written into <see cref="Config"/>): send the change to the
+    /// running page ({t:"settings", ...}, applied without a reload), and for a page background re-register the bridge
+    /// script so the next page load starts with the new settings too.
+    /// </summary>
+    public async Task ApplySettingsAsync(string messageJson)
+    {
+        if (!IsAlive() || View.CoreWebView2 == null) return;
+        var core = View.CoreWebView2;
+        try { core.PostWebMessageAsJson(messageJson); } catch (Exception ex) { Log.Write($"{Who} settings: {ex.Message}"); }
+        if (Config.Type == "web" && Config.Background != null && bridgeScriptId != null)
+        {
+            core.RemoveScriptToExecuteOnDocumentCreated(bridgeScriptId);
+            bridgeScriptId = await core.AddScriptToExecuteOnDocumentCreatedAsync(BridgeScript());
+        }
+    }
+
+    /// <summary>Query string for a scene/video page: volume and picture settings.</summary>
+    string SettingsQuery()
+    {
+        var q = Config.Volume is int v && v > 0 ? $"&vol={Math.Clamp(v, 0, 100)}" : "";
+        if (Config.Picture is { IsNeutral: false } pic) q += $"&pic={Uri.EscapeDataString(System.Text.Json.JsonSerializer.Serialize(pic, SettingsJson))}";
+        return q;
     }
 
     // ---------------------------------------------------------------- navigation
@@ -186,7 +226,7 @@ internal sealed class WallpaperWindow : Form
         if (!File.Exists(file)) Log.Write($"{Who} video file not found: {file}");
         View.CoreWebView2.SetVirtualHostNameToFolderMapping(MediaHost, Path.GetDirectoryName(file)!, CoreWebView2HostResourceAccessKind.DenyCors);
         var src = $"https://{MediaHost}/{Uri.EscapeDataString(Path.GetFileName(file))}";
-        View.CoreWebView2.Navigate($"https://{AppHost}/video.html?src={Uri.EscapeDataString(src)}");
+        View.CoreWebView2.Navigate($"https://{AppHost}/video.html?src={Uri.EscapeDataString(src)}{SettingsQuery()}");
     }
 
     void ShowScene()
@@ -199,6 +239,7 @@ internal sealed class WallpaperWindow : Form
         View.CoreWebView2.SetVirtualHostNameToFolderMapping(MediaHost, p.Folder, CoreWebView2HostResourceAccessKind.Allow);
         var q = $"src={Uri.EscapeDataString($"https://{MediaHost}/")}&fps={Config.Fps ?? 30}";
         if (Config.Properties is { } props) q += $"&props={Uri.EscapeDataString(props.GetRawText())}";
+        q += SettingsQuery();
         Log.Write($"{Who} scene {p.Folder} ({Path.GetFileName(p.File ?? "?")})");
         View.CoreWebView2.Navigate($"https://{SceneHost}/scene.html?{q}");
     }
