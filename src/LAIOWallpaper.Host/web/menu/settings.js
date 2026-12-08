@@ -150,6 +150,35 @@ const Settings = (() => {
     return row;
   }
 
+  function switchRow(label, checked, onChange, hint) {
+    const row = el("div", "row");
+    const lab = el("label", null, label);
+    const sw = el("span", "switch");
+    const input = el("input"); input.type = "checkbox"; input.checked = !!checked; input.setAttribute("role", "switch");
+    input.id = "w" + Math.random().toString(36).slice(2); lab.htmlFor = input.id;
+    input.addEventListener("change", () => onChange(input.checked));
+    sw.append(input, el("span"));
+    row.append(lab, sw);
+    if (hint) row.append(el("div", "hint", hint));
+    return row;
+  }
+
+  /** options: [[value, label], ...] */
+  function selectRow(label, options, value, onChange, hint) {
+    const row = el("div", "row");
+    const lab = el("label", null, label);
+    const sel = el("select"); sel.id = "c" + Math.random().toString(36).slice(2); lab.htmlFor = sel.id;
+    for (const [v, text] of options) {
+      const opt = el("option", null, text); opt.value = v;
+      if (v === value) opt.selected = true;
+      sel.append(opt);
+    }
+    sel.addEventListener("change", () => onChange(sel.value));
+    row.append(lab, sel);
+    if (hint) row.append(el("div", "hint", hint));
+    return row;
+  }
+
   function propRow(p) {
     const label = plain(p.text) || p.key;
     const v = ctx.values[p.key];
@@ -275,6 +304,7 @@ const Settings = (() => {
     try {
       const data = await host.call("settings", { device });
       ctx = { device, data, values: Object.fromEntries(data.props.map(p => [p.key, p.value])) };
+      claimDrawer("wallpaper");
       render();
       $("drawer").hidden = false;
       if (!quiet) $("drClose").focus();
@@ -285,9 +315,14 @@ const Settings = (() => {
   }
 
   function close() {
+    if (!ctx) return; // the drawer may be showing the program settings
     ctx = null; queued = null;
     $("drawer").hidden = true;
   }
+
+  // The drawer is shared with the program settings (program.js): whoever opens it says so, the other lets go.
+  function claimDrawer(owner) { document.dispatchEvent(new CustomEvent("laio-drawer", { detail: owner })); }
+  document.addEventListener("laio-drawer", e => { if (e.detail !== "wallpaper") { ctx = null; queued = null; } });
 
   function init(h) {
     host = h;
@@ -299,6 +334,7 @@ const Settings = (() => {
     init, open, close,
     get device() { return ctx && ctx.device; },
     get path() { return ctx && ctx.data.path; },
+    ui: { el, sliderRow, switchRow, selectRow, claimDrawer }, // shared with program.js
     _evaluate: evaluate, _plain: plain, // for tests
   };
 })();

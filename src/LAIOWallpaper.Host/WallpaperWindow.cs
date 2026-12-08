@@ -27,6 +27,8 @@ internal sealed class WallpaperWindow : Form
     public bool ForwardsInput => Config.Input ?? Config.Type is "web" or "scene";
     /// <summary>Shows a scene (on its own or as a web page's background), so it gets the audio spectrum.</summary>
     public bool NeedsAudio => Config.Type == "scene" || Config.Background?.Type == "scene";
+    /// <summary>A scene page asked for the current media ("hello") or pressed a media button ("playPause", ...).</summary>
+    public event Action<WallpaperWindow, string>? MediaRequest;
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)] public bool Paused { get; private set; }
 
     /// <summary>Raised when the shared browser process died; the controller must rebuild everything with a new environment.</summary>
@@ -87,6 +89,7 @@ internal sealed class WallpaperWindow : Form
         core.NewWindowRequested += (_, a) => { a.Handled = true; OpenExternally(a.Uri, "new window"); };
         core.LaunchingExternalUriScheme += (_, a) => { a.Cancel = true; OpenExternally(a.Uri, "external scheme"); };
         core.ProcessFailed += OnProcessFailed;
+        core.WebMessageReceived += OnWebMessage;
 
         if (Config.Type == "video") ShowVideo();
         else if (Config.Type == "scene")
@@ -162,7 +165,8 @@ internal sealed class WallpaperWindow : Form
         {
             origin = bgOrigin,
             lib = $"https://{AppHost}/vendor/webwallgl/webwallgl.global.min.js",
-            background = new { kind = bg.Type, src = bgSrc, fps = bg.Fps ?? 30, properties = bg.Properties, volume = bg.Volume ?? 0, picture = bg.Picture },
+            background = new { kind = bg.Type, src = bgSrc, fps = host.FpsFor(bg), properties = bg.Properties, volume = host.VolumeFor(bg), picture = bg.Picture },
+            quality = host.Quality, media = host.NowPlaying,
         }, SettingsJson);
         return File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "web", "bridge.js")).Replace("/*LAIO_CONFIG*/null", cfg);
     }
@@ -183,6 +187,14 @@ internal sealed class WallpaperWindow : Form
         if (!IsAlive() || View.CoreWebView2 == null) return;
         var core = View.CoreWebView2;
         try { core.PostWebMessageAsJson(messageJson); } catch (Exception ex) { Log.Write($"{Who} settings: {ex.Message}"); }
+        await RefreshBridgeAsync();
+    }
+
+    /// <summary>Re-registers bridge.js with the current settings, so the page's next load starts with them.</summary>
+    public async Task RefreshBridgeAsync()
+    {
+        if (!IsAlive() || View.CoreWebView2 == null) return;
+        var core = View.CoreWebView2;
         if (Config.Type == "web" && Config.Background != null && bridgeScriptId != null)
         {
             core.RemoveScriptToExecuteOnDocumentCreated(bridgeScriptId);
@@ -190,10 +202,45 @@ internal sealed class WallpaperWindow : Form
         }
     }
 
+    /// <summary>
+    /// Messages from the page. Only one kind is accepted, and only from a scene: the scene page itself, or the top
+    /// frame of a page that has a scene background (bridge.js). {t:"media", cmd}: "hello" (send me what is playing)
+    /// or a media button. Anything else is ignored.
+    /// </summary>
+    void OnWebMessage(object? sender, CoreWebView2WebMessageReceivedEventArgs a)
+    {
+        if (!NeedsAudio) return;
+        string src = a.Source ?? "";
+        bool trusted = src.StartsWith($"https://{SceneHost}/", StringComparison.OrdinalIgnoreCase)
+            || (bgOrigin != null && Config.Background?.Type == "scene" && (src == bgOrigin || src.StartsWith(bgOrigin + "/", StringComparison.OrdinalIgnoreCase)));
+        if (!trusted) return;
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(a.WebMessageAsJson);
+            var r = doc.RootElement;
+            if (r.ValueKind != System.Text.Json.JsonValueKind.Object || !r.TryGetProperty("t", out var t) || t.GetString() != "media" || !r.TryGetProperty("cmd", out var c)) return;
+            var cmd = c.GetString();
+            if (cmd is "hello" or "play" or "pause" or "playPause" or "skipNext" or "skipPrevious") MediaRequest?.Invoke(this, cmd);
+        }
+        catch (System.Text.Json.JsonException) { }
+    }
+
+    /// <summary>Sends a message to the page (media updates, program settings).</summary>
+    public void Post(string json)
+    {
+        if (!IsAlive() || View.CoreWebView2 == null) return;
+        try { View.CoreWebView2.PostWebMessageAsJson(json); } catch (Exception ex) { Log.Write($"{Who} post: {ex.Message}"); }
+    }
+
+    /// <summary>Program-wide settings a scene starts with: WebWallGL quality, and whether it gets Now Playing.</summary>
+    string ProgramQuery() =>
+        (host.Quality is { } q ? $"&quality={Uri.EscapeDataString(System.Text.Json.JsonSerializer.Serialize(q, SettingsJson))}" : "")
+        + (host.NowPlaying ? "&media=1" : "");
+
     /// <summary>Query string for a scene/video page: volume and picture settings.</summary>
     string SettingsQuery()
     {
-        var q = Config.Volume is int v && v > 0 ? $"&vol={Math.Clamp(v, 0, 100)}" : "";
+        var q = host.VolumeFor(Config) is int v && v > 0 ? $"&vol={v}" : "";
         if (Config.Picture is { IsNeutral: false } pic) q += $"&pic={Uri.EscapeDataString(System.Text.Json.JsonSerializer.Serialize(pic, SettingsJson))}";
         return q;
     }
@@ -237,9 +284,9 @@ internal sealed class WallpaperWindow : Form
         if (p.Type != "scene") Log.Write($"{Who} {p.Folder} is a \"{p.Type}\" project; trying it as a scene anyway");
         // CORS allowed: WebWallGL fetches project.json and scene.pkg from this host, a different origin from the page.
         View.CoreWebView2.SetVirtualHostNameToFolderMapping(MediaHost, p.Folder, CoreWebView2HostResourceAccessKind.Allow);
-        var q = $"src={Uri.EscapeDataString($"https://{MediaHost}/")}&fps={Config.Fps ?? 30}";
+        var q = $"src={Uri.EscapeDataString($"https://{MediaHost}/")}&fps={host.FpsFor(Config)}";
         if (Config.Properties is { } props) q += $"&props={Uri.EscapeDataString(props.GetRawText())}";
-        q += SettingsQuery();
+        q += SettingsQuery() + ProgramQuery();
         Log.Write($"{Who} scene {p.Folder} ({Path.GetFileName(p.File ?? "?")})");
         View.CoreWebView2.Navigate($"https://{SceneHost}/scene.html?{q}");
     }

@@ -17,9 +17,11 @@
 // Renders one Wallpaper Engine scene with WebWallGL. The host maps the project folder to `src` and answers
 // WebWallGL's /api/local-assets requests from WE's assets folder.
 // Audio: the host pushes a 64-band spectrum per channel over window.chrome.webview (WASAPI loopback).
-// No Now Playing yet (null, so nothing is simulated).
-// Settings: the host sends {t:"settings", props?, fps?, volume? (0-100), picture?} when the Wallpapers menu changes
-// them; they apply without a reload. The same values arrive in the URL on the next load (props, fps, vol, pic).
+// Now Playing: with media=1 in the URL the scene gets a media source fed by the host (see mediaFeed); without it,
+// none (null, so WebWallGL simulates nothing).
+// Settings: the host sends {t:"settings", props?, fps?, volume? (0-100), picture?, quality?} when the Wallpapers menu
+// changes them; they apply without a reload. The same values arrive in the URL on the next load (props, fps, vol,
+// pic, quality).
 // Mouse: the host dispatches the real cursor to this page (DevTools input) while it is over the desktop. The scene's
 // canvas never sees DOM events here, so forward them with
 // pushPointer: cursor-driven effects (Jinx's tattoo glow, mouse parallax) follow the mouse across the whole page,
@@ -38,7 +40,7 @@
   let wasPlaying = [];
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) wasPlaying = window.laioScene.sounds.filter(s => !s.paused);
-    else { for (const s of wasPlaying) if (s.paused) s.play().catch(() => {}); wasPlaying = []; }
+    else { for (const s of wasPlaying) if (s.paused) s.play().catch(() => {}); wasPlaying = []; media?.hello(); }
   });
   // ...and the Web Audio contexts they go through: a suspended context is silent whatever the elements say.
   window.laioScene.audioContexts = [];
@@ -58,13 +60,35 @@
     if (typeof d.fps === "number") inst.setFps(d.fps);
     if (typeof d.volume === "number") inst.setVolume(d.volume / 100);
     if ("picture" in d && inst.canvas) inst.canvas.style.filter = pictureFilter(d.picture);
+    if (d.quality) inst.setQuality(d.quality);
   };
+  // Now Playing (when the host sends it: program setting "nowPlaying"): {t:"media", ...} from Windows' media sessions.
+  // Position is carried forward here while playing; the cover comes only when it changes. Media buttons in the scene
+  // go back to the host, which passes them to the player.
+  const mediaFeed = on => {
+    if (!on) return null;
+    const post = cmd => () => window.chrome?.webview?.postMessage({ t: "media", cmd });
+    const source = window.WebWallGL.createMediaSource({ hasMedia: true, state: 0 },
+      { play: post("play"), pause: post("pause"), playPause: post("playPause"), skipNext: post("skipNext"), skipPrevious: post("skipPrevious") });
+    let last = null;
+    const tick = () => { if (last && last.state === 1) source.set({ position: Math.min(last.duration || Infinity, last.position + (Date.now() - last.at) / 1000) }); };
+    setInterval(tick, 500);
+    return {
+      source,
+      update(d) { const { t, at, ...fields } = d; last = { state: d.state, position: d.position || 0, duration: d.duration || 0, at: at || Date.now() }; source.set(fields); tick(); },
+      hello: post("hello"),
+    };
+  };
+  let media = null;
+  try { media = mediaFeed(q.get("media") === "1"); } catch (e) { show("Can't load the renderer: " + (e && e.message || e)); }
+  window.laioScene.media = media; // diagnostics
   const spectrum = { left: new Float32Array(64), right: new Float32Array(64) };
   window.laioScene.spectrum = spectrum; // diagnostics: the last bands the host sent
   window.chrome?.webview?.addEventListener("message", e => {
     const d = e.data;
     if (d && d.t === "audio") { spectrum.left.set(d.l); spectrum.right.set(d.r); window.laioScene.audioMessages++; }
-    else if (d && d.t === "settings") { window.laioScene.settingsMessages++; applySettings(d); }
+    else if (d && d.t === "settings") { window.laioScene.settingsMessages++; window.laioScene.lastSettings = d; applySettings(d); }
+    else if (d && d.t === "media" && media) { window.laioScene.mediaMessages = (window.laioScene.mediaMessages || 0) + 1; media.update(d); }
   });
   const feedPointer = (getInst, getEl) => {
     const push = e => {
@@ -89,7 +113,8 @@
       fps: +(q.get("fps") || 30),
       localAssets: "lazy",
       audio: { snapshot: () => spectrum },
-      media: null,
+      media: media ? media.source : null,
+      quality: q.get("quality") ? JSON.parse(q.get("quality")) : undefined,
       // Scene sounds (Jinx's rain) play only when the wallpaper's volume is above 0. They go through a Web Audio gain;
       // setVolume() below sets it (and mute) exactly, and later changes go through setVolume() too, without a reload.
       volume: (+q.get("vol") || 0) / 100,
@@ -102,6 +127,7 @@
     inst.setVolume((+q.get("vol") || 0) / 100);
     if (q.get("pic") && inst.canvas) inst.canvas.style.filter = pictureFilter(JSON.parse(q.get("pic")));
     if (pending) { const p = pending; pending = null; applySettings(p); }
+    media?.hello(); // the host answers with what is playing now
   } catch (e) {
     window.laioScene.state = "failed";
     window.laioScene.error = String(e && e.message || e);

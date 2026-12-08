@@ -37,6 +37,18 @@
   ],
   // Suspend a monitor's wallpaper while a fullscreen app (game, video player) is in front on it.
   "pauseWhenFullscreen": true,
+  // ...and, if true, while a maximized window is in front on it (Wallpaper Engine's default is to keep running).
+  "pauseWhenMaximized": false,
+  // The rest of these are easiest to set from the gear in the Wallpapers menu.
+  // Frame-rate cap for scenes without their own "fps".
+  "defaultFps": 30,
+  // Scene quality: antiAliasing "off" | "fxaa" | "msaa2" | "msaa4"; particles and postProcessing "off" | "low" | "medium" | "high".
+  // "quality": { "antiAliasing": "fxaa", "particles": "high", "postProcessing": "medium" },
+  // Sound for all wallpapers: mute, master volume (scales each one's own), and the output visualisers listen to
+  // (a Windows endpoint id; leave it out for the default output).
+  // "audio": { "muted": false, "volume": 80 },
+  // Tell scenes what Spotify, a browser or a media player is playing (their music widgets and buttons).
+  "nowPlaying": true,
   // Links a page may open outside the wallpaper. Everything else is blocked.
   "openExternally": [ "spotify:", "https://open.spotify.com/" ],
   // Only scenes need it: Wallpaper Engine's install folder, for its shared assets.

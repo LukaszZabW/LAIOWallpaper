@@ -6,7 +6,8 @@ namespace LAIOWallpaper.Host;
 
 /// <summary>
 /// What the speakers play, as 64 frequency bands per channel (0..1), the shape Wallpaper Engine's audio-reactive
-/// scenes expect and WebWallGL's AudioSource takes. WASAPI loopback capture of the default output device;
+/// scenes expect and WebWallGL's AudioSource takes. WASAPI loopback capture of the chosen output device (or the
+/// default one, followed when it changes; a chosen device that is gone falls back to the default);
 /// a 2048-point FFT per channel; bands log-spaced from 40 Hz to 16 kHz; -60..-10 dBFS mapped to 0..1;
 /// instant attack and a short decay so bars fall smoothly. Silence (WASAPI sends nothing) decays to zero.
 /// Runs only while some wallpaper needs it.
@@ -35,6 +36,39 @@ internal sealed class AudioSpectrum : IDisposable
         deviceCheck = new System.Threading.Timer(_ => CheckDevice(), null, Timeout.Infinite, Timeout.Infinite);
     }
 
+    string? preferred;
+
+    /// <summary>The output device to follow (an endpoint id), or null for the default output.</summary>
+    public void SetDevice(string? id)
+    {
+        preferred = id;
+        if (active) { Log.Write("audio: device setting changed; restarting capture"); Stop(); Start(); }
+    }
+
+    /// <summary>Active output devices, for the menu.</summary>
+    public static List<(string Id, string Name)> Outputs()
+    {
+        var list = new List<(string, string)>();
+        try
+        {
+            using var en = new MMDeviceEnumerator();
+            foreach (var d in en.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active)) { list.Add((d.ID, d.FriendlyName)); d.Dispose(); }
+        }
+        catch (Exception ex) { Log.Write($"audio: cannot list devices: {ex.Message}"); }
+        return list;
+    }
+
+    /// <summary>The device to capture now: the chosen one while it is active, otherwise the default output.</summary>
+    MMDevice Target(MMDeviceEnumerator en)
+    {
+        if (preferred != null)
+        {
+            try { var d = en.GetDevice(preferred); if (d.State == DeviceState.Active) return d; d.Dispose(); }
+            catch { }
+        }
+        return en.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
+    }
+
     public void SetActive(bool on)
     {
         lock (gate)
@@ -52,7 +86,7 @@ internal sealed class AudioSpectrum : IDisposable
         try
         {
             using var en = new MMDeviceEnumerator();
-            var dev = en.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
+            var dev = Target(en); // kept: the capture uses it
             deviceId = dev.ID;
             var c = new WasapiLoopbackCapture(dev);
             sampleRate = c.WaveFormat.SampleRate;
@@ -81,8 +115,8 @@ internal sealed class AudioSpectrum : IDisposable
         try
         {
             using var en = new MMDeviceEnumerator();
-            var id = en.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia).ID;
-            if (id != deviceId && active) { Log.Write("audio: default output changed; restarting capture"); Stop(); Start(); }
+            using var dev = Target(en);
+            if (dev.ID != deviceId && active) { Log.Write("audio: output device changed; restarting capture"); Stop(); Start(); }
         }
         catch { }
     }

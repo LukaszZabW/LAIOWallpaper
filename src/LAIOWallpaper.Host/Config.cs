@@ -55,11 +55,63 @@ internal sealed class PictureConfig
     [JsonIgnore] public bool IsNeutral => (Brightness ?? 50) == 50 && (Contrast ?? 50) == 50 && (Saturation ?? 50) == 50 && (Hue ?? 50) == 50;
 }
 
+/// <summary>WebWallGL's quality options. Unknown values are dropped (its default applies).</summary>
+internal sealed class QualityConfig
+{
+    public static readonly string[] AntiAliasingValues = { "off", "fxaa", "msaa2", "msaa4" }, LevelValues = { "off", "low", "medium", "high" };
+    /// <summary>"off" (WebWallGL's default), "fxaa", "msaa2" or "msaa4".</summary>
+    public string? AntiAliasing { get; set; }
+    /// <summary>"off", "low", "medium" or "high" (default).</summary>
+    public string? Particles { get; set; }
+    /// <summary>Bloom and other post effects: "off", "low", "medium" or "high" (default).</summary>
+    public string? PostProcessing { get; set; }
+
+    public static QualityConfig? Clean(QualityConfig? q)
+    {
+        if (q == null) return null;
+        static string? Pick(string? v, string[] ok, string dflt) => v?.ToLowerInvariant() is { } x && ok.Contains(x) && x != dflt ? x : null;
+        var r = new QualityConfig { AntiAliasing = Pick(q.AntiAliasing, AntiAliasingValues, "off"), Particles = Pick(q.Particles, LevelValues, "high"), PostProcessing = Pick(q.PostProcessing, LevelValues, "high") };
+        return r.AntiAliasing == null && r.Particles == null && r.PostProcessing == null ? null : r;
+    }
+}
+
+internal sealed class AudioConfig
+{
+    /// <summary>Silence every wallpaper, whatever its own volume.</summary>
+    public bool Muted { get; set; }
+    /// <summary>Master volume 0-100 (default 100), multiplied with each wallpaper's own.</summary>
+    public int? Volume { get; set; }
+    /// <summary>Output device (its Windows endpoint id) whose sound audio visualisers follow. Left out = the default
+    /// output, followed when it changes.</summary>
+    public string? Device { get; set; }
+
+    public static AudioConfig? Clean(AudioConfig? a)
+    {
+        if (a == null) return null;
+        var v = a.Volume is int x ? Math.Clamp(x, 0, 100) : 100;
+        var r = new AudioConfig { Muted = a.Muted, Volume = v == 100 ? null : v, Device = string.IsNullOrWhiteSpace(a.Device) ? null : a.Device };
+        return !r.Muted && r.Volume == null && r.Device == null ? null : r;
+    }
+}
+
 internal sealed class HostConfig
 {
     public List<MonitorConfig> Monitors { get; set; } = new();
     /// <summary>Suspend a monitor's wallpaper while the foreground window covers that whole monitor (games, video players).</summary>
     public bool PauseWhenFullscreen { get; set; } = true;
+    /// <summary>Also suspend it while the foreground window is maximized on that monitor (Wallpaper Engine's
+    /// "maximized: pause"). Off by default, like WE.</summary>
+    public bool PauseWhenMaximized { get; set; }
+    /// <summary>Frame-rate cap for scenes that don't set their own "fps" (Wallpaper Engine's default is 30).</summary>
+    public int DefaultFps { get; set; } = 30;
+    /// <summary>Scene rendering quality for every scene (WebWallGL's). Left out = its defaults.</summary>
+    public QualityConfig? Quality { get; set; }
+    /// <summary>Sound for every wallpaper: a master mute and volume on top of each one's own, and the output device
+    /// whose sound audio-reactive scenes follow.</summary>
+    public AudioConfig? Audio { get; set; }
+    /// <summary>Tell scenes what is playing (title, artist, cover, position, from any app that reports it to Windows:
+    /// Spotify, browsers, media players), for their music widgets and clocks; their buttons control that player.</summary>
+    public bool NowPlaying { get; set; } = true;
     /// <summary>URL prefixes a page may open in their own app or the default browser. Everything else is blocked.</summary>
     public List<string> OpenExternally { get; set; } = new() { "spotify:", "https://open.spotify.com/" };
     /// <summary>Wallpaper Engine install folder. Scenes use its "assets" tree (shared textures, shaders, fonts). Not needed for web or video.</summary>
@@ -70,6 +122,13 @@ internal sealed class HostConfig
     public int ProbeIntervalSeconds { get; set; } = 5;
     /// <summary>Consecutive failed probes before the server counts as down (and the page is reloaded once it is back).</summary>
     public int ProbeFailuresBeforeDown { get; set; } = 3;
+
+    /// <summary>The frame rate a scene runs at: its own, or the program-wide default.</summary>
+    public int FpsFor(MonitorConfig t) => t.Fps ?? DefaultFps;
+
+    /// <summary>The volume a wallpaper plays at (0-100): its own, scaled by the master volume, 0 while muted.</summary>
+    public int VolumeFor(MonitorConfig t) =>
+        Audio is { Muted: true } ? 0 : (int)Math.Round((t.Volume ?? 0) * (Audio?.Volume ?? 100) / 100.0);
 
     static readonly JsonSerializerOptions Json = new()
     {
@@ -97,6 +156,9 @@ internal sealed class HostConfig
                 if (b.Type is not ("scene" or "video") || string.IsNullOrWhiteSpace(b.Path)) throw new InvalidDataException($"monitor '{m.Match}': background needs type \"scene\" or \"video\" and a path");
             }
         }
+        cfg.DefaultFps = Math.Clamp(cfg.DefaultFps, 5, 240);
+        cfg.Quality = QualityConfig.Clean(cfg.Quality);
+        cfg.Audio = AudioConfig.Clean(cfg.Audio);
         if (cfg.ProbeIntervalSeconds < 1) cfg.ProbeIntervalSeconds = 1;
         if (cfg.ProbeFailuresBeforeDown < 1) cfg.ProbeFailuresBeforeDown = 1;
         return cfg;

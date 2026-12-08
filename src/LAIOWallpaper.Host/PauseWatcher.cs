@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Microsoft.Win32;
 using static LAIOWallpaper.Host.Native;
 
@@ -6,8 +7,8 @@ namespace LAIOWallpaper.Host;
 /// <summary>
 /// Decides, once a second, which wallpapers should be suspended:
 /// all of them while the session is locked or the user paused from the tray, and a single monitor while the
-/// foreground window covers that whole monitor (a fullscreen game or video). Maximized windows don't count,
-/// matching Wallpaper Engine's default ("maximized: keep running", "fullscreen: pause").
+/// foreground window covers that whole monitor (a fullscreen game or video). Maximized windows count only when
+/// "pauseWhenMaximized" is on: Wallpaper Engine's default is "maximized: keep running", "fullscreen: pause".
 /// WebView2 does no occlusion throttling for a window under Progman (spike 1), so without this a wallpaper keeps
 /// rendering behind a game.
 /// </summary>
@@ -21,14 +22,14 @@ internal sealed class PauseWatcher : IDisposable
 
     readonly Func<IReadOnlyList<WallpaperWindow>> walls;
     readonly Action changed;
-    readonly Func<bool> fullscreenRule;
+    readonly Func<bool> fullscreenRule, maximizedRule;
     readonly System.Windows.Forms.Timer timer = new() { Interval = 1000 };
     bool locked, busy;
     public bool Manual { get; set; }
 
-    public PauseWatcher(Func<IReadOnlyList<WallpaperWindow>> walls, Func<bool> fullscreenRule, Action changed)
+    public PauseWatcher(Func<IReadOnlyList<WallpaperWindow>> walls, Func<bool> fullscreenRule, Func<bool> maximizedRule, Action changed)
     {
-        this.walls = walls; this.fullscreenRule = fullscreenRule; this.changed = changed;
+        this.walls = walls; this.fullscreenRule = fullscreenRule; this.maximizedRule = maximizedRule; this.changed = changed;
         timer.Tick += async (_, _) => await EvaluateAsync();
         SystemEvents.SessionSwitch += OnSessionSwitch;
     }
@@ -50,12 +51,13 @@ internal sealed class PauseWatcher : IDisposable
         try
         {
             string who = "";
-            Rectangle? cover = fullscreenRule() ? FullscreenForeground(out who) : null;
+            bool full = fullscreenRule(), max = maximizedRule();
+            Rectangle? cover = full || max ? CoveringForeground(full, max, out who) : null;
             bool any = false;
             foreach (var w in walls().ToList())
             {
                 string? why = locked ? "session locked" : Manual ? "paused from tray" : null;
-                if (why == null && cover is { } r && r.Contains(w.Display.Bounds)) why = $"fullscreen window in front: {who}";
+                if (why == null && cover is { } r && r.Contains(w.Display.Bounds)) why = $"window in front: {who}";
                 if ((why != null) != w.Paused) { await w.SetPausedAsync(why != null, why ?? "nothing covers it"); any = true; }
             }
             if (any) changed();
@@ -63,7 +65,9 @@ internal sealed class PauseWatcher : IDisposable
         finally { busy = false; }
     }
 
-    static Rectangle? FullscreenForeground(out string who)
+    /// <summary>The area the foreground window hides: its own rectangle (fullscreen), or for a maximized window the
+    /// whole monitor it is maximized on (its rectangle is only the work area, without the taskbar).</summary>
+    static Rectangle? CoveringForeground(bool fullscreen, bool maximized, out string who)
     {
         who = "";
         var fg = GetForegroundWindow();
@@ -71,7 +75,17 @@ internal sealed class PauseWatcher : IDisposable
         var root = GetAncestor(fg, GA_ROOT);
         if (root != IntPtr.Zero) fg = root;
         var cls = Cls(fg);
-        if (ShellClasses.Contains(cls) || !IsWindowVisible(fg) || IsIconic(fg) || IsZoomed(fg) || IsCloaked(fg)) return null;
+        if (ShellClasses.Contains(cls) || !IsWindowVisible(fg) || IsIconic(fg) || IsCloaked(fg)) return null;
+        if (IsZoomed(fg))
+        {
+            if (!maximized) return null;
+            var mon = MonitorFromWindow(fg, MONITOR_DEFAULTTONULL);
+            var mi = new MONITORINFOEX { cbSize = Marshal.SizeOf<MONITORINFOEX>() };
+            if (mon == IntPtr.Zero || !GetMonitorInfo(mon, ref mi)) return null;
+            who = cls + " (maximized)";
+            return mi.rcMonitor.ToRectangle();
+        }
+        if (!fullscreen) return null;
         // See-through or click-through windows (capture and game overlays) don't hide the wallpaper.
         var ex = Ex(fg);
         if ((ex & WS_EX_TRANSPARENT) != 0 || ((ex & WS_EX_LAYERED) != 0 && (ex & WS_EX_TOOLWINDOW) != 0)) return null;

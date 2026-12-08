@@ -170,3 +170,8 @@ select {
 .switch input:checked + span::after { transform: translateX(16px); background: #fff; }
 .switch input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: #04111f; font-weight: 600; }
+
+/* ---------------------------------------------------------------- program settings (gear in the header) */
+.icon-btn.gear { width: 34px; height: 34px; display: grid; place-items: center; }
+.icon-btn.gear svg { width: 18px; height: 18px; fill: var(--muted); }
+.icon-btn.gear:hover svg { fill: var(--text); }

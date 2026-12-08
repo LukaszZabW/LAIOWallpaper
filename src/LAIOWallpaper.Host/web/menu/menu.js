@@ -269,6 +269,7 @@ for (const b of $("filters").querySelectorAll("button")) {
 }
 
 Settings.init({ call, toast });
+Program.init({ call, toast });
 
 (async () => {
   try { applyState(await call("state")); }

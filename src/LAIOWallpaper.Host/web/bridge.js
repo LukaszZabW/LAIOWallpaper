@@ -14,6 +14,8 @@
 // canvas never sees DOM events here (it sits under the page, pointer-events: none), so forward them with
 // pushPointer: cursor-driven effects (Jinx's tattoo glow, mouse parallax) follow the mouse across the whole page,
 // widgets included. Leaving the page (onto a window or another monitor) keeps the last position, like WE.
+// Program settings (cfg.quality, cfg.media): the scene's quality, and Now Playing ({t:"media"} messages from the host,
+// fed to the scene's media source; its buttons post {t:"media", cmd} back). The host accepts only those from this page.
 (() => {
   const cfg = /*LAIO_CONFIG*/null;
   if (!cfg || window !== window.top || location.origin !== cfg.origin) return;
@@ -38,7 +40,7 @@
   let wasPlaying = [];
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) wasPlaying = [...sounds, state.instance instanceof HTMLMediaElement && state.instance].filter(s => s && !s.paused);
-    else { for (const s of wasPlaying) if (s.paused) s.play().catch(() => {}); wasPlaying = []; }
+    else { for (const s of wasPlaying) if (s.paused) s.play().catch(() => {}); wasPlaying = []; media?.hello(); }
   });
   let pending = null;
   const target = () => state.instance && (state.instance.canvas || (state.instance instanceof HTMLVideoElement ? state.instance : null));
@@ -51,13 +53,33 @@
       if (d.props && Object.keys(d.props).length) inst.setProperties(d.props);
       if (typeof d.fps === "number") inst.setFps(d.fps);
       if (typeof d.volume === "number") inst.setVolume(d.volume / 100);
+      if (d.quality) inst.setQuality(d.quality);
     }
     if ("picture" in d && target()) target().style.filter = pictureFilter(d.picture);
   };
+  // Now Playing (when the host sends it: program setting "nowPlaying"): {t:"media", ...} from Windows' media sessions.
+  // Position is carried forward here while playing; the cover comes only when it changes. Media buttons in the scene
+  // go back to the host, which passes them to the player.
+  const mediaFeed = on => {
+    if (!on) return null;
+    const post = cmd => () => window.chrome?.webview?.postMessage({ t: "media", cmd });
+    const source = window.WebWallGL.createMediaSource({ hasMedia: true, state: 0 },
+      { play: post("play"), pause: post("pause"), playPause: post("playPause"), skipNext: post("skipNext"), skipPrevious: post("skipPrevious") });
+    let last = null;
+    const tick = () => { if (last && last.state === 1) source.set({ position: Math.min(last.duration || Infinity, last.position + (Date.now() - last.at) / 1000) }); };
+    setInterval(tick, 500);
+    return {
+      source,
+      update(d) { const { t, at, ...fields } = d; last = { state: d.state, position: d.position || 0, duration: d.duration || 0, at: at || Date.now() }; source.set(fields); tick(); },
+      hello: post("hello"),
+    };
+  };
+  let media = null; // created with the scene (WebWallGL is loaded then)
   window.chrome?.webview?.addEventListener("message", e => {
     const d = e.data;
     if (d && d.t === "audio") { spectrum.left.set(d.l); spectrum.right.set(d.r); state.audioMessages++; }
     else if (d && d.t === "settings") { state.settingsMessages = (state.settingsMessages || 0) + 1; applySettings(d); }
+    else if (d && d.t === "media" && media) { state.mediaMessages = (state.mediaMessages || 0) + 1; media.update(d); }
   });
   let mounting = null, mountEl = null;
   const feedPointer = (getInst, getEl) => {
@@ -97,20 +119,22 @@
       state.instance = v;
     } else {
       if (!window.WebWallGL) await loadScript(cfg.lib);
+      media = mediaFeed(!!cfg.media);
       state.instance = await window.WebWallGL.mount(el, {
         source: window.WebWallGL.httpSource(bg.src),
         renderDpr: 1,
         fps: bg.fps,
         localAssets: "lazy",
         audio: { snapshot: () => spectrum },
-        media: null,
+        media: media ? media.source : null,
+        quality: cfg.quality || undefined,
         volume: (bg.volume || 0) / 100,
         muted: !(bg.volume > 0), // scene sounds play only when volume > 0; setVolume() below sets the gain exactly
         properties: bg.properties || undefined,
         mountTimeoutMs: 90000,
       });
     }
-    if (bg.kind !== "video") state.instance.setVolume((bg.volume || 0) / 100);
+    if (bg.kind !== "video") { state.instance.setVolume((bg.volume || 0) / 100); media?.hello(); }
     state.status = "running";
     state.loadMs = Math.round(performance.now() - t0);
     if (bg.picture && target()) target().style.filter = pictureFilter(bg.picture);

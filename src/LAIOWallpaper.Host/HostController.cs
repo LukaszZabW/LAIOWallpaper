@@ -28,6 +28,7 @@ internal sealed class HostController : Form
     readonly System.Windows.Forms.Timer settingsSave = new() { Interval = 800 };
     readonly NotifyIcon tray = new();
     readonly Library library;
+    readonly NowPlaying nowPlaying;
     MenuWindow? menu;
     CoreWebView2Environment? env;
     Desktop.Layout? layout;
@@ -41,7 +42,10 @@ internal sealed class HostController : Form
         StartPosition = FormStartPosition.Manual; Location = new Point(-32000, -32000);
         Text = "LAIOWallpaper controller";
         input = new InputForwarder(() => walls, () => layout, icons);
-        pause = new PauseWatcher(() => walls, () => config.PauseWhenFullscreen, UpdateInputRegistration);
+        // this.config: the field, which "Reload config" and the menu replace or change, not the constructor argument.
+        pause = new PauseWatcher(() => walls, () => this.config.PauseWhenFullscreen, () => this.config.PauseWhenMaximized, UpdateInputRegistration);
+        nowPlaying = new NowPlaying(BroadcastMedia);
+        audio.SetDevice(config.Audio?.Device);
         displayDebounce.Tick += (_, _) => { displayDebounce.Stop(); _ = OnDisplaysChangedAsync(); };
         settingsSave.Tick += (_, _) => FlushSettings();
         audioTimer.Tick += (_, _) => PushAudio();
@@ -58,6 +62,7 @@ internal sealed class HostController : Form
             Log.Write("warning: Wallpaper Engine (wallpaper32.exe) is running; both will draw behind the icons. Quit it, or use monitors it leaves empty.");
         _ = Task.Run(library.Start); // first scan in the background; the menu gets the list when it's done
         await BuildAsync("startup");
+        if (config.NowPlaying) await nowPlaying.StartAsync();
         if (Program.OpenMenu) OpenMenu();
         watchdog.Tick += (_, _) => Check();
         watchdog.Start();
@@ -68,7 +73,9 @@ internal sealed class HostController : Form
 
     /// <summary>
     /// A wallpaper nobody clicks never gets a "user gesture", so Chromium's autoplay policy would pause any video or
-    /// scene sound the moment its volume goes above 0. Lift that policy. WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS (used
+    /// scene sound the moment its volume goes above 0. Lift that policy. And keep wallpapers out of Windows' media
+    /// sessions (HardwareMediaKeyHandling): a scene's looping rain would otherwise show up as "now playing", take over
+    /// the media keys, and be what Now Playing reports instead of the user's music. WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS (used
     /// for DevTools in tests) takes precedence over the options, so its value is merged in once and the variable
     /// cleared; the result is kept for later environments (a rebuild after the browser process dies).
     /// </summary>
@@ -77,7 +84,7 @@ internal sealed class HostController : Form
         if (browserArgs == null)
         {
             const string var = "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS";
-            browserArgs = ("--autoplay-policy=no-user-gesture-required " + Environment.GetEnvironmentVariable(var)).Trim();
+            browserArgs = ("--autoplay-policy=no-user-gesture-required --disable-features=HardwareMediaKeyHandling " + Environment.GetEnvironmentVariable(var)).Trim();
             Environment.SetEnvironmentVariable(var, null);
         }
         return new CoreWebView2EnvironmentOptions { AdditionalBrowserArguments = browserArgs };
@@ -111,6 +118,7 @@ internal sealed class HostController : Form
     async Task AddWallAsync(MonitorConfig cfg, Display d)
     {
         var w = new WallpaperWindow(cfg, d, config);
+        w.MediaRequest += OnMediaRequest;
         w.BrowserProcessDied += _ => BeginInvoke(async () => { Log.Write("browser process died; new environment"); env = null; menu?.Close(); await BuildAsync("browser process died"); });
         w.Show();
         Desktop.Attach(w.Handle, layout!, d.Bounds); // attach first, so the window never shows over the desktop
@@ -182,6 +190,23 @@ internal sealed class HostController : Form
             var w = walls.First(x => x.Config == cfg);
             if (w.Display.Bounds != d.Bounds) { Log.Write($"display moved: {w.Display} -> {d}"); w.UpdateDisplay(d, layout); }
         }
+    }
+
+    // ---------------------------------------------------------------- Now Playing
+
+    /// <summary>What is playing changed: tell every running page with a scene. Paused pages are skipped; they ask
+    /// again ("hello") when they are shown, and get the full state, cover included.</summary>
+    void BroadcastMedia(string json)
+    {
+        if (!config.NowPlaying) return;
+        foreach (var w in walls) if (w.NeedsAudio && !w.Paused) w.Post(json);
+    }
+
+    void OnMediaRequest(WallpaperWindow w, string cmd)
+    {
+        if (!config.NowPlaying) return;
+        if (cmd == "hello") w.Post(nowPlaying.Current);
+        else _ = nowPlaying.ControlAsync(cmd);
     }
 
     /// <summary>Mouse capture and audio capture run only while some unpaused wallpaper uses them.</summary>
@@ -256,6 +281,8 @@ internal sealed class HostController : Form
                 return;
             }
             Log.Write($"config reloaded: {config.Monitors.Count} monitor entr{(config.Monitors.Count == 1 ? "y" : "ies")}");
+            audio.SetDevice(config.Audio?.Device);
+            if (config.NowPlaying) await nowPlaying.StartAsync(); else if (nowPlaying.Running) nowPlaying.Stop();
             await BuildAsync("config reloaded");
         });
         menu.Items.Add(new ToolStripSeparator());
@@ -298,6 +325,8 @@ internal sealed class HostController : Form
             case "set": return await SetAsync(Arg("device"), Arg("path"), args);
             case "reset": return await ResetAsync(Arg("device"), Arg("path"));
             case "importwe": return await ImportWeAsync(Arg("device"), Arg("path"));
+            case "program": return ProgramDto();
+            case "setprogram": return await SetProgramAsync(args);
             default: throw new InvalidOperationException($"unknown command {cmd}");
         }
     }
@@ -417,7 +446,7 @@ internal sealed class HostController : Form
                 min = dd.Min, max = dd.Max, step = dd.Step, precision = dd.Precision, fraction = dd.Fraction,
                 options = dd.Options, condition = dd.Condition, editable = dd.Editable,
             }),
-            fps = t.Type == "scene" ? t.Fps ?? 30 : (int?)null,
+            fps = t.Type == "scene" ? config.FpsFor(t) : (int?)null,
             volume = t.Volume ?? 0,
             picture = new { brightness = t.Picture?.Brightness ?? 50, contrast = t.Picture?.Contrast ?? 50, saturation = t.Picture?.Saturation ?? 50, hue = t.Picture?.Hue ?? 50 },
             weAvailable = Settings.FromWallpaperEngine(config.WallpaperEngineDir, folder, schema) != null,
@@ -438,14 +467,14 @@ internal sealed class HostController : Form
         if (args.TryGetProperty("fps", out var fe) && fe.TryGetInt32(out var fps) && t.Type == "scene")
         {
             fps = Math.Clamp(fps, 5, 240);
-            t.Fps = fps == 30 ? null : fps;
+            t.Fps = fps == config.DefaultFps ? null : fps;
             msg["fps"] = fps;
         }
         if (args.TryGetProperty("volume", out var ve) && ve.TryGetInt32(out var vol))
         {
             vol = Math.Clamp(vol, 0, 100);
             t.Volume = vol == 0 ? null : vol;
-            msg["volume"] = vol;
+            msg["volume"] = config.VolumeFor(t); // scaled by the master volume, 0 while everything is muted
         }
         if (args.TryGetProperty("picture", out var pice) && pice.ValueKind == JsonValueKind.Object)
         {
@@ -463,7 +492,7 @@ internal sealed class HostController : Form
         var (d, t, wall, folder, schema) = SettingsTarget(device, path);
         t.Properties = null; t.Fps = null; t.Volume = null; t.Picture = null;
         var msg = new JsonObject { ["t"] = "settings", ["props"] = Settings.Defaults(schema), ["volume"] = 0, ["picture"] = null };
-        if (t.Type == "scene") msg["fps"] = 30;
+        if (t.Type == "scene") msg["fps"] = config.DefaultFps;
         if (wall != null) await wall.ApplySettingsAsync(msg.ToJsonString());
         settingsSave.Stop(); settingsSave.Start();
         Log.Write($"menu: {d.Model} settings reset");
@@ -478,6 +507,115 @@ internal sealed class HostController : Form
         var args = new JsonObject { ["props"] = we.Props, ["picture"] = JsonNode.Parse(JsonSerializer.Serialize(new { brightness = we.Picture?.Brightness ?? 50, saturation = we.Picture?.Saturation ?? 50, contrast = t.Picture?.Contrast ?? 50, hue = t.Picture?.Hue ?? 50 })) };
         Log.Write($"menu: {d.Model} settings copied from Wallpaper Engine ({we.Props.Count} value(s))");
         return await SetAsync(device, path, JsonSerializer.Deserialize<JsonElement>(args.ToJsonString()));
+    }
+
+    // ---------------------------------------------------------------- program settings
+
+    object ProgramDto()
+    {
+        string? title = null, artist = null; int state = 0;
+        try
+        {
+            using var doc = JsonDocument.Parse(nowPlaying.Current);
+            var r = doc.RootElement;
+            title = r.GetProperty("title").GetString(); artist = r.GetProperty("artist").GetString(); state = r.GetProperty("state").GetInt32();
+        }
+        catch { }
+        return new
+        {
+            defaultFps = config.DefaultFps,
+            quality = new
+            {
+                antiAliasing = config.Quality?.AntiAliasing ?? "off", particles = config.Quality?.Particles ?? "high", postProcessing = config.Quality?.PostProcessing ?? "high",
+            },
+            pauseWhenFullscreen = config.PauseWhenFullscreen,
+            pauseWhenMaximized = config.PauseWhenMaximized,
+            audio = new
+            {
+                muted = config.Audio?.Muted ?? false, volume = config.Audio?.Volume ?? 100, device = config.Audio?.Device,
+                devices = AudioSpectrum.Outputs().Select(o => new { id = o.Id, name = o.Name }),
+            },
+            nowPlaying = config.NowPlaying,
+            playing = config.NowPlaying && nowPlaying.Running && !string.IsNullOrEmpty(title) ? new { title, artist, state } : null,
+        };
+    }
+
+    /// <summary>The scene or video a wall shows (a web page's background), for program-wide changes.</summary>
+    static MonitorConfig? SoundTarget(WallpaperWindow w) => w.Config.Type == "web" ? w.Config.Background : w.Config;
+
+    /// <summary>
+    /// args: any of {defaultFps, quality: {antiAliasing, particles, postProcessing}, pauseWhenFullscreen,
+    /// pauseWhenMaximized, audio: {muted, volume, device ("" = default output)}, nowPlaying}. Each is checked, written
+    /// into the running config and applied to the running wallpapers; the file is saved shortly after.
+    /// </summary>
+    async Task<object?> SetProgramAsync(JsonElement a)
+    {
+        if (rebuilding) throw new InvalidOperationException("The host is rebuilding; try again in a moment.");
+        bool Has(string n, JsonValueKind k) => a.TryGetProperty(n, out var v) && (v.ValueKind == k || (k == JsonValueKind.True && v.ValueKind == JsonValueKind.False));
+        var changes = new List<string>();
+
+        if (a.TryGetProperty("defaultFps", out var fe) && fe.TryGetInt32(out var fps))
+        {
+            config.DefaultFps = Math.Clamp(fps, 5, 240);
+            foreach (var w in walls)
+                if (SoundTarget(w) is { Type: "scene", Fps: null }) await w.ApplySettingsAsync(new JsonObject { ["t"] = "settings", ["fps"] = config.DefaultFps }.ToJsonString());
+            changes.Add($"default fps {config.DefaultFps}");
+        }
+        if (a.TryGetProperty("quality", out var qe) && qe.ValueKind == JsonValueKind.Object)
+        {
+            string? Q(string n, string? cur) => qe.TryGetProperty(n, out var x) && x.ValueKind == JsonValueKind.String ? x.GetString() : cur;
+            var q = config.Quality;
+            var next = new QualityConfig { AntiAliasing = Q("antiAliasing", q?.AntiAliasing), Particles = Q("particles", q?.Particles), PostProcessing = Q("postProcessing", q?.PostProcessing) };
+            bool ok(string? v, string[] allowed) => v == null || allowed.Contains(v);
+            if (!ok(next.AntiAliasing, QualityConfig.AntiAliasingValues) || !ok(next.Particles, QualityConfig.LevelValues) || !ok(next.PostProcessing, QualityConfig.LevelValues))
+                throw new InvalidOperationException("That quality setting isn't one of the choices.");
+            config.Quality = QualityConfig.Clean(next);
+            var full = new JsonObject
+            {
+                ["antiAliasing"] = config.Quality?.AntiAliasing ?? "off", ["particles"] = config.Quality?.Particles ?? "high", ["postProcessing"] = config.Quality?.PostProcessing ?? "high",
+            };
+            foreach (var w in walls)
+                if (SoundTarget(w) is { Type: "scene" }) await w.ApplySettingsAsync(new JsonObject { ["t"] = "settings", ["quality"] = full.DeepClone() }.ToJsonString());
+            changes.Add($"quality {full.ToJsonString()}");
+        }
+        bool pauseChanged = false;
+        if (Has("pauseWhenFullscreen", JsonValueKind.True)) { config.PauseWhenFullscreen = a.GetProperty("pauseWhenFullscreen").GetBoolean(); pauseChanged = true; }
+        if (Has("pauseWhenMaximized", JsonValueKind.True)) { config.PauseWhenMaximized = a.GetProperty("pauseWhenMaximized").GetBoolean(); pauseChanged = true; }
+        if (pauseChanged) { changes.Add($"pause fullscreen={config.PauseWhenFullscreen} maximized={config.PauseWhenMaximized}"); await pause.EvaluateAsync(); }
+
+        if (a.TryGetProperty("audio", out var ae) && ae.ValueKind == JsonValueKind.Object)
+        {
+            var cur = config.Audio ?? new AudioConfig();
+            var next = new AudioConfig { Muted = cur.Muted, Volume = cur.Volume, Device = cur.Device };
+            if (ae.TryGetProperty("muted", out var m) && m.ValueKind is JsonValueKind.True or JsonValueKind.False) next.Muted = m.GetBoolean();
+            if (ae.TryGetProperty("volume", out var v) && v.TryGetInt32(out var vol)) next.Volume = Math.Clamp(vol, 0, 100);
+            bool deviceChanged = false;
+            if (ae.TryGetProperty("device", out var de) && de.ValueKind is JsonValueKind.String or JsonValueKind.Null)
+            {
+                var id = de.ValueKind == JsonValueKind.Null ? null : de.GetString();
+                if (string.IsNullOrEmpty(id)) id = null;
+                else if (!AudioSpectrum.Outputs().Any(o => o.Id == id)) throw new InvalidOperationException("That sound device isn't connected.");
+                deviceChanged = id != cur.Device;
+                next.Device = id;
+            }
+            config.Audio = AudioConfig.Clean(next);
+            if (deviceChanged) audio.SetDevice(config.Audio?.Device);
+            foreach (var w in walls)
+                if (SoundTarget(w) is { Type: "scene" or "video" } t)
+                    await w.ApplySettingsAsync(new JsonObject { ["t"] = "settings", ["volume"] = config.VolumeFor(t) }.ToJsonString());
+            changes.Add($"audio muted={config.Audio?.Muted ?? false} volume={config.Audio?.Volume ?? 100} device={(config.Audio?.Device == null ? "default" : "chosen")}");
+        }
+        if (Has("nowPlaying", JsonValueKind.True) && a.GetProperty("nowPlaying").GetBoolean() != config.NowPlaying)
+        {
+            config.NowPlaying = a.GetProperty("nowPlaying").GetBoolean();
+            if (config.NowPlaying) await nowPlaying.StartAsync(); else nowPlaying.Stop();
+            // Scenes take their media source when they load: reload the ones that have a scene.
+            foreach (var w in walls.Where(w => w.NeedsAudio).ToList()) { await w.RefreshBridgeAsync(); w.ReloadContent("Now Playing switched"); }
+            changes.Add($"now playing {(config.NowPlaying ? "on" : "off")}");
+        }
+        if (changes.Count > 0) Log.Write($"menu: program settings: {string.Join("; ", changes)}");
+        settingsSave.Stop(); settingsSave.Start();
+        return ProgramDto();
     }
 
     /// <summary>Writes pending settings changes now (timer, menu closed, host exiting, before "Reload config").</summary>
@@ -530,6 +668,7 @@ internal sealed class HostController : Form
         pause.Dispose();
         audioTimer.Stop();
         audio.Dispose();
+        nowPlaying.Dispose();
         menu?.Close();
         library.Dispose();
         DisposeWalls();
