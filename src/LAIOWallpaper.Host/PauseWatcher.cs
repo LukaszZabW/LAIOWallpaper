@@ -1,0 +1,88 @@
+using Microsoft.Win32;
+using static LAIOWallpaper.Host.Native;
+
+namespace LAIOWallpaper.Host;
+
+/// <summary>
+/// Decides, once a second, which wallpapers should be suspended:
+/// all of them while the session is locked or the user paused from the tray, and a single monitor while the
+/// foreground window covers that whole monitor (a fullscreen game or video). Maximized windows don't count,
+/// matching Wallpaper Engine's default ("maximized: keep running", "fullscreen: pause").
+/// WebView2 does no occlusion throttling for a window under Progman (spike 1), so without this a wallpaper keeps
+/// rendering behind a game.
+/// </summary>
+internal sealed class PauseWatcher : IDisposable
+{
+    static readonly HashSet<string> ShellClasses = new()
+    {
+        "Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd", "XamlExplorerHostIslandWindow",
+        "MultitaskingViewFrame", "ForegroundStaging", "Windows.UI.Core.CoreWindow",
+    };
+
+    readonly Func<IReadOnlyList<WallpaperWindow>> walls;
+    readonly Action changed;
+    readonly Func<bool> fullscreenRule;
+    readonly System.Windows.Forms.Timer timer = new() { Interval = 1000 };
+    bool locked, busy;
+    public bool Manual { get; set; }
+
+    public PauseWatcher(Func<IReadOnlyList<WallpaperWindow>> walls, Func<bool> fullscreenRule, Action changed)
+    {
+        this.walls = walls; this.fullscreenRule = fullscreenRule; this.changed = changed;
+        timer.Tick += async (_, _) => await EvaluateAsync();
+        SystemEvents.SessionSwitch += OnSessionSwitch;
+    }
+
+    public void Start() => timer.Start();
+
+    void OnSessionSwitch(object? s, SessionSwitchEventArgs e)
+    {
+        if (e.Reason is SessionSwitchReason.SessionLock or SessionSwitchReason.ConsoleDisconnect or SessionSwitchReason.RemoteDisconnect) locked = true;
+        else if (e.Reason is SessionSwitchReason.SessionUnlock or SessionSwitchReason.ConsoleConnect or SessionSwitchReason.RemoteConnect) locked = false;
+        Log.Write($"session: {e.Reason}");
+        _ = EvaluateAsync();
+    }
+
+    public async Task EvaluateAsync()
+    {
+        if (busy) return;
+        busy = true;
+        try
+        {
+            string who = "";
+            Rectangle? cover = fullscreenRule() ? FullscreenForeground(out who) : null;
+            bool any = false;
+            foreach (var w in walls().ToList())
+            {
+                string? why = locked ? "session locked" : Manual ? "paused from tray" : null;
+                if (why == null && cover is { } r && r.Contains(w.Display.Bounds)) why = $"fullscreen window in front: {who}";
+                if ((why != null) != w.Paused) { await w.SetPausedAsync(why != null, why ?? "nothing covers it"); any = true; }
+            }
+            if (any) changed();
+        }
+        finally { busy = false; }
+    }
+
+    static Rectangle? FullscreenForeground(out string who)
+    {
+        who = "";
+        var fg = GetForegroundWindow();
+        if (fg == IntPtr.Zero || Pid(fg) == Environment.ProcessId) return null;
+        var root = GetAncestor(fg, GA_ROOT);
+        if (root != IntPtr.Zero) fg = root;
+        var cls = Cls(fg);
+        if (ShellClasses.Contains(cls) || !IsWindowVisible(fg) || IsIconic(fg) || IsZoomed(fg) || IsCloaked(fg)) return null;
+        // See-through or click-through windows (capture and game overlays) don't hide the wallpaper.
+        var ex = Ex(fg);
+        if ((ex & WS_EX_TRANSPARENT) != 0 || ((ex & WS_EX_LAYERED) != 0 && (ex & WS_EX_TOOLWINDOW) != 0)) return null;
+        if (!GetWindowRect(fg, out var r)) return null;
+        who = cls;
+        return r.ToRectangle();
+    }
+
+    public void Dispose()
+    {
+        timer.Stop(); timer.Dispose();
+        SystemEvents.SessionSwitch -= OnSessionSwitch;
+    }
+}

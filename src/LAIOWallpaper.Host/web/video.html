@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>LAIOWallpaper: video</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  video { position: fixed; inset: 0; width: 100vw; height: 100vh; object-fit: cover; }
+  #error { position: fixed; right: 28px; bottom: 64px; font: 13px "Segoe UI", system-ui, sans-serif; color: rgba(255,255,255,0.4); }
+</style>
+</head>
+<body>
+<video id="v" autoplay loop muted playsinline disablepictureinpicture></video>
+<div id="error" hidden></div>
+<script>
+  // src is a file the host maps onto https://media.laiowallpaper.example/ for this monitor.
+  const v = document.getElementById("v");
+  const src = new URLSearchParams(location.search).get("src");
+  v.src = src;
+  v.addEventListener("error", () => {
+    const e = document.getElementById("error");
+    e.hidden = false;
+    e.textContent = "Can't play " + decodeURIComponent(src.split("/").pop()) + " (error " + (v.error && v.error.code) + ")";
+  });
+  // A decoder or GPU hiccup can leave the element stalled; nudge it if playback stops advancing.
+  let last = -1;
+  setInterval(() => {
+    if (!v.paused && v.currentTime === last && v.readyState < 3) { v.load(); v.play().catch(() => {}); }
+    last = v.currentTime;
+  }, 10000);
+</script>
+</body>
+</html>

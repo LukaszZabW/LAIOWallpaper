@@ -1,0 +1,88 @@
+using Microsoft.Win32;
+
+namespace LAIOWallpaper.Host;
+
+// LAIOWallpaper host. Arguments (all optional):
+//   --config <file>        default %APPDATA%\LAIOWallpaper\config.json
+//   --log <file>           default %LOCALAPPDATA%\LAIOWallpaper\logs\host.log
+//   --data <dir>           WebView2 user data, default %LOCALAPPDATA%\LAIOWallpaper\WebView2
+//   --devtools             allow DevTools (F12 is not reachable behind the icons; use edge://inspect)
+//   --diag                 log the desktop window layout and connected displays, then exit
+//   --install-startup      start with Windows (HKCU Run key), using the current arguments minus this one
+//   --uninstall-startup    remove that entry
+static class Program
+{
+    public static bool DevTools;
+    const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run", RunValue = "LAIOWallpaper";
+
+    [STAThread]
+    static int Main(string[] args)
+    {
+        ApplicationConfiguration.Initialize();
+        string appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+        string localData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        string Arg(string k, string d) { var i = Array.IndexOf(args, k); return i >= 0 && i + 1 < args.Length ? args[i + 1] : d; }
+        var configPath = Path.GetFullPath(Arg("--config", Path.Combine(appData, "LAIOWallpaper", "config.json")));
+        Log.Init(Path.GetFullPath(Arg("--log", Path.Combine(localData, "LAIOWallpaper", "logs", "host.log"))));
+        var dataDir = Path.GetFullPath(Arg("--data", Path.Combine(localData, "LAIOWallpaper", "WebView2")));
+        DevTools = args.Contains("--devtools");
+        Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+        Application.ThreadException += (_, e) => Log.Write($"unhandled UI exception: {e.Exception}");
+        AppDomain.CurrentDomain.UnhandledException += (_, e) => Log.Write($"fatal: {e.ExceptionObject}");
+        TaskScheduler.UnobservedTaskException += (_, e) => { Log.Write($"unobserved task exception: {e.Exception}"); e.SetObserved(); };
+
+        if (args.Contains("--diag"))
+        {
+            var layout = Desktop.Discover();
+            Log.Write(Desktop.Describe(layout));
+            foreach (var d in Displays.Enumerate()) Log.Write($"display {d} path={d.DevicePath}");
+            // Icon hit-test self-check: sample a 32 px grid over every monitor and count the distinct icons found.
+            using var icons = new IconHitTester();
+            icons.Reset(layout.ListView);
+            var found = new SortedSet<int>(); int probes = 0;
+            foreach (var d in Displays.Enumerate())
+                for (int y = d.Bounds.Top + 16; y < d.Bounds.Bottom; y += 32)
+                    for (int x = d.Bounds.Left + 16; x < d.Bounds.Right; x += 32)
+                    { probes++; var i = icons.IconAt(new Native.POINT { X = x, Y = y }); if (i >= 0) found.Add(i); }
+            Log.Write($"icon hit-test: {found.Count} distinct icon(s) under {probes} grid points: [{string.Join(",", found)}]");
+            return 0;
+        }
+        if (args.Contains("--install-startup") || args.Contains("--uninstall-startup"))
+            return Startup(args.Contains("--install-startup"), args.Where(a => a is not ("--install-startup" or "--uninstall-startup")).ToArray());
+
+        using var single = new Mutex(true, @"Local\LAIOWallpaper.Host", out bool first);
+        if (!first) { Log.Write("another instance is running; exiting"); return 1; }
+
+        HostConfig config;
+        try
+        {
+            if (!File.Exists(configPath))
+            {
+                MessageBox.Show($"No config file at\n{configPath}\n\nCopy config.example.json from the program folder there and edit it.",
+                    "LAIOWallpaper", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return 2;
+            }
+            config = HostConfig.Load(configPath);
+        }
+        catch (Exception ex)
+        {
+            Log.Write($"config error: {ex.Message}");
+            MessageBox.Show($"Config error in\n{configPath}\n\n{ex.Message}", "LAIOWallpaper", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            return 2;
+        }
+        Log.Write($"start; config {configPath}; {config.Monitors.Count} monitor entr{(config.Monitors.Count == 1 ? "y" : "ies")}");
+        Application.Run(new HostController(config, configPath, dataDir));
+        return 0;
+    }
+
+    static int Startup(bool install, string[] keepArgs)
+    {
+        using var key = Registry.CurrentUser.CreateSubKey(RunKey);
+        if (!install) { key.DeleteValue(RunValue, false); Log.Write("startup entry removed"); return 0; }
+        var exe = Environment.ProcessPath!;
+        var cmd = $"\"{exe}\"" + string.Concat(keepArgs.Select(a => " " + (a.Contains(' ') ? $"\"{a}\"" : a)));
+        key.SetValue(RunValue, cmd);
+        Log.Write($"startup entry set: {cmd}");
+        return 0;
+    }
+}

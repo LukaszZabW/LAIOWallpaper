@@ -1,0 +1,34 @@
+{
+  // Which monitor shows what. "match" is the monitor's model id from its device path
+  // (run LAIOWallpaper.exe --diag and look in the log), "primary", or a device name like "DISPLAY2".
+  // Monitors not listed keep the normal Windows wallpaper.
+  "monitors": [
+    {
+      "match": "primary",
+      "type": "web",
+      "url": "http://192.168.1.10:6060"
+      // "healthUrl": "http://192.168.1.10:6060/favicon.ico"   (default: {origin}/favicon.ico)
+    },
+    {
+      "match": "DISPLAY2",
+      "type": "video",
+      "path": "C:/Videos/wallpaper.mp4"
+    },
+    {
+      // A Wallpaper Engine scene: its folder (e.g. a Workshop item), project.json or scene.pkg.
+      "match": "DISPLAY3",
+      "type": "scene",
+      "path": "C:/Program Files (x86)/Steam/steamapps/workshop/content/431960/1269545194",
+      "properties": { "camerashake": false },
+      "fps": 30
+    }
+  ],
+  // Suspend a monitor's wallpaper while a fullscreen app (game, video player) is in front on it.
+  "pauseWhenFullscreen": true,
+  // Links a page may open outside the wallpaper. Everything else is blocked.
+  "openExternally": [ "spotify:", "https://open.spotify.com/" ],
+  // Only scenes need it: Wallpaper Engine's install folder, for its shared assets.
+  "wallpaperEngineDir": "C:/Program Files (x86)/Steam/steamapps/common/wallpaper_engine",
+  "probeIntervalSeconds": 5,
+  "probeFailuresBeforeDown": 3
+}

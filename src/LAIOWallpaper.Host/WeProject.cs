@@ -1,0 +1,101 @@
+using System.Text.Json;
+using Microsoft.Web.WebView2.Core;
+
+namespace LAIOWallpaper.Host;
+
+/// <summary>Resolves Wallpaper Engine project paths (folder, project.json or the content file itself).</summary>
+internal static class WeProject
+{
+    /// <summary>
+    /// Returns the project folder and the content file named in its project.json ("file"), and the project type.
+    /// A plain video file without a project is returned as its own folder and file, type "video".
+    /// </summary>
+    public static (string Folder, string? File, string Type) Resolve(string path)
+    {
+        var full = Path.GetFullPath(path);
+        string folder;
+        if (Directory.Exists(full)) folder = full;
+        else if (System.IO.File.Exists(full))
+        {
+            folder = Path.GetDirectoryName(full)!;
+            var name = Path.GetFileName(full).ToLowerInvariant();
+            if (name != "project.json" && !System.IO.File.Exists(Path.Combine(folder, "project.json")))
+                return (folder, full, "video"); // a loose video file
+        }
+        else throw new FileNotFoundException($"not found: {full}");
+
+        var project = Path.Combine(folder, "project.json");
+        if (!System.IO.File.Exists(project)) return (folder, null, "unknown");
+        using var doc = JsonDocument.Parse(System.IO.File.ReadAllText(project));
+        var root = doc.RootElement;
+        string type = root.TryGetProperty("type", out var t) ? (t.GetString() ?? "").ToLowerInvariant() : "unknown";
+        string? file = root.TryGetProperty("file", out var f) ? f.GetString() : null;
+        return (folder, file != null ? Path.Combine(folder, file) : null, type);
+    }
+}
+
+/// <summary>
+/// Serves Wallpaper Engine's shared "assets" tree to WebWallGL, which asks for it on the page's own origin:
+/// GET /api/local-assets (roots), /api/local-assets/we/materials/index.json (texture names),
+/// /api/local-assets/we/&lt;path&gt; (files). Only files inside the assets folder are served.
+/// </summary>
+internal static class LocalAssets
+{
+    static readonly Dictionary<string, byte[]> IndexCache = new(StringComparer.OrdinalIgnoreCase);
+
+    public static void Handle(CoreWebView2 core, CoreWebView2WebResourceRequestedEventArgs a, string weDir)
+    {
+        var uri = new Uri(a.Request.Uri);
+        var path = Uri.UnescapeDataString(uri.AbsolutePath);
+        var assets = Path.GetFullPath(Path.Combine(weDir, "assets"));
+        var env = core.Environment;
+        if (path == "/api/local-assets")
+        {
+            var ok = Directory.Exists(assets);
+            a.Response = Json(env, ok ? $"{{\"ok\":true,\"roots\":[{{\"id\":\"we\",\"dir\":{JsonSerializer.Serialize(assets)}}}]}}" : "{\"ok\":false,\"roots\":[]}");
+            return;
+        }
+        const string prefix = "/api/local-assets/we/";
+        if (!path.StartsWith(prefix, StringComparison.Ordinal)) { a.Response = env.CreateWebResourceResponse(null, 404, "Not Found", ""); return; }
+        var rel = path[prefix.Length..];
+        if (rel == "materials/index.json")
+        {
+            byte[] body;
+            lock (IndexCache)
+            {
+                if (!IndexCache.TryGetValue(assets, out body!))
+                {
+                    var mat = Path.Combine(assets, "materials");
+                    var names = Directory.Exists(mat)
+                        ? Directory.EnumerateFiles(mat, "*.tex", SearchOption.AllDirectories)
+                            .Select(f => Path.GetRelativePath(mat, f).Replace('\\', '/')[..^4]).ToList()
+                        : new List<string>();
+                    body = JsonSerializer.SerializeToUtf8Bytes(new { names });
+                    IndexCache[assets] = body;
+                }
+            }
+            a.Response = env.CreateWebResourceResponse(new MemoryStream(body), 200, "OK", "Content-Type: application/json");
+            return;
+        }
+        var file = Path.GetFullPath(Path.Combine(assets, rel));
+        if (!file.StartsWith(assets + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) || !System.IO.File.Exists(file))
+        {
+            a.Response = env.CreateWebResourceResponse(null, 404, "Not Found", "");
+            return;
+        }
+        var type = Path.GetExtension(file).ToLowerInvariant() switch
+        {
+            ".json" => "application/json",
+            ".png" => "image/png",
+            ".jpg" or ".jpeg" => "image/jpeg",
+            ".ttf" => "font/ttf",
+            ".otf" => "font/otf",
+            ".frag" or ".vert" or ".h" or ".glsl" => "text/plain",
+            _ => "application/octet-stream",
+        };
+        a.Response = env.CreateWebResourceResponse(new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read), 200, "OK", $"Content-Type: {type}");
+    }
+
+    static CoreWebView2WebResourceResponse Json(CoreWebView2Environment env, string json) =>
+        env.CreateWebResourceResponse(new MemoryStream(System.Text.Encoding.UTF8.GetBytes(json)), 200, "OK", "Content-Type: application/json");
+}

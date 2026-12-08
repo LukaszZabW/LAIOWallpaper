@@ -1,0 +1,295 @@
+using System.Diagnostics;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
+using static LAIOWallpaper.Host.Native;
+
+namespace LAIOWallpaper.Host;
+
+/// <summary>
+/// One monitor's wallpaper: a borderless form holding a WebView2, re-parented behind the desktop icons.
+/// "web" monitors show a remote page (Trakt Revampt) with an offline page while the server is unreachable;
+/// "video" monitors show a local video file through a local page;
+/// "scene" monitors render a Wallpaper Engine scene with WebWallGL (web/vendor/webwallgl) in a local page.
+/// </summary>
+internal sealed class WallpaperWindow : Form
+{
+    public const string AppHost = "host.laiowallpaper.example";
+    const string MediaHost = "media.laiowallpaper.example";
+    static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(3) };
+
+    public readonly MonitorConfig Config;
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)] public Display Display { get; private set; }
+    public readonly WebView2 View;
+    public bool ForwardsInput => Config.Input ?? Config.Type == "web";
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)] public bool Paused { get; private set; }
+
+    /// <summary>Raised when the shared browser process died; the controller must rebuild everything with a new environment.</summary>
+    public event Action<WallpaperWindow>? BrowserProcessDied;
+
+    readonly HostConfig host;
+    readonly Uri? target, health;
+    readonly System.Windows.Forms.Timer probeTimer = new();
+    bool targetShown, navigatingTarget, expectTargetStart, wasDown, probing, disposed;
+    ulong targetNavId; // NavigationId of the current load of the target, so a cancelled offline-page load isn't mistaken for it
+    int failures;
+    long lastExternalOpen;
+
+    public WallpaperWindow(MonitorConfig config, Display display, HostConfig hostConfig)
+    {
+        Config = config; Display = display; host = hostConfig;
+        FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; StartPosition = FormStartPosition.Manual;
+        Bounds = display.Bounds; BackColor = Color.Black; Text = $"LAIOWallpaper {display.Model}";
+        View = new WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.Black };
+        Controls.Add(View);
+        if (config.Type == "web")
+        {
+            target = new Uri(config.Url!);
+            health = config.HealthUrl != null ? new Uri(config.HealthUrl) : new Uri(target, "/favicon.ico");
+        }
+    }
+
+    protected override CreateParams CreateParams { get { var cp = base.CreateParams; cp.ExStyle |= (int)(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE); return cp; } }
+    protected override bool ShowWithoutActivation => true;
+
+    string Who => $"[{Display.Model}/{Config.Type}]";
+
+    public async Task InitAsync(CoreWebView2Environment env)
+    {
+        await View.EnsureCoreWebView2Async(env);
+        var core = View.CoreWebView2;
+        var s = core.Settings;
+        s.AreDefaultContextMenusEnabled = false;
+        s.AreDevToolsEnabled = Program.DevTools;
+        s.IsStatusBarEnabled = false;
+        s.IsZoomControlEnabled = false;
+        s.IsPinchZoomEnabled = false;
+        s.IsSwipeNavigationEnabled = false;
+        s.AreBrowserAcceleratorKeysEnabled = false;
+        s.IsGeneralAutofillEnabled = false;
+        s.IsPasswordAutosaveEnabled = false;
+        core.SetVirtualHostNameToFolderMapping(AppHost, Path.Combine(AppContext.BaseDirectory, "web"), CoreWebView2HostResourceAccessKind.DenyCors);
+
+        core.NavigationStarting += OnNavigationStarting;
+        core.NavigationCompleted += OnNavigationCompleted;
+        core.NewWindowRequested += (_, a) => { a.Handled = true; OpenExternally(a.Uri, "new window"); };
+        core.LaunchingExternalUriScheme += (_, a) => { a.Cancel = true; OpenExternally(a.Uri, "external scheme"); };
+        core.ProcessFailed += OnProcessFailed;
+
+        if (Config.Type == "video") ShowVideo();
+        else if (Config.Type == "scene")
+        {
+            // WebWallGL asks for WE's shared assets on the page's own origin (/api/local-assets/...).
+            core.AddWebResourceRequestedFilter($"https://{AppHost}/api/*", CoreWebView2WebResourceContext.All);
+            core.WebResourceRequested += (_, a) =>
+            {
+                try { LocalAssets.Handle(core, a, host.WallpaperEngineDir); }
+                catch (Exception ex) { Log.Write($"{Who} assets {a.Request.Uri}: {ex.Message}"); }
+            };
+            ShowScene();
+        }
+        else
+        {
+            ShowOffline();
+            probeTimer.Interval = host.ProbeIntervalSeconds * 1000;
+            probeTimer.Tick += async (_, _) => await ProbeAsync();
+            probeTimer.Start();
+            await ProbeAsync();
+        }
+    }
+
+    // ---------------------------------------------------------------- navigation
+
+    void ShowOffline()
+    {
+        targetShown = navigatingTarget = false;
+        View.CoreWebView2.Navigate($"https://{AppHost}/offline.html?server={Uri.EscapeDataString(target!.GetLeftPart(UriPartial.Authority))}");
+    }
+
+    void NavigateTarget(string why)
+    {
+        Log.Write($"{Who} loading {target} ({why})");
+        navigatingTarget = true; expectTargetStart = true; targetNavId = 0;
+        View.CoreWebView2.Navigate(target!.ToString());
+    }
+
+    void ShowVideo()
+    {
+        string file;
+        try
+        {
+            var p = WeProject.Resolve(Config.Path!);
+            file = p.File ?? throw new InvalidDataException("project.json names no file");
+            if (p.Type != "video") Log.Write($"{Who} {Config.Path} is a \"{p.Type}\" project, not a video");
+        }
+        catch (Exception ex) { Log.Write($"{Who} video: {ex.Message}"); return; }
+        if (!File.Exists(file)) Log.Write($"{Who} video file not found: {file}");
+        View.CoreWebView2.SetVirtualHostNameToFolderMapping(MediaHost, Path.GetDirectoryName(file)!, CoreWebView2HostResourceAccessKind.DenyCors);
+        var src = $"https://{MediaHost}/{Uri.EscapeDataString(Path.GetFileName(file))}";
+        View.CoreWebView2.Navigate($"https://{AppHost}/video.html?src={Uri.EscapeDataString(src)}");
+    }
+
+    void ShowScene()
+    {
+        (string Folder, string? File, string Type) p;
+        try { p = WeProject.Resolve(Config.Path!); }
+        catch (Exception ex) { Log.Write($"{Who} scene: {ex.Message}"); return; }
+        if (p.Type != "scene") Log.Write($"{Who} {p.Folder} is a \"{p.Type}\" project; trying it as a scene anyway");
+        // CORS allowed: WebWallGL fetches project.json and scene.pkg from this host, a different origin from the page.
+        View.CoreWebView2.SetVirtualHostNameToFolderMapping(MediaHost, p.Folder, CoreWebView2HostResourceAccessKind.Allow);
+        var q = $"src={Uri.EscapeDataString($"https://{MediaHost}/")}&fps={Config.Fps ?? 30}";
+        if (Config.Properties is { } props) q += $"&props={Uri.EscapeDataString(props.GetRawText())}";
+        Log.Write($"{Who} scene {p.Folder} ({Path.GetFileName(p.File ?? "?")})");
+        View.CoreWebView2.Navigate($"https://{AppHost}/scene.html?{q}");
+    }
+
+    /// <summary>Reload what this monitor should show (tray "Reload", renderer crash).</summary>
+    public void ReloadContent(string why)
+    {
+        if (View.CoreWebView2 == null) return;
+        Log.Write($"{Who} reload ({why})");
+        if (Config.Type == "video") ShowVideo();
+        else if (Config.Type == "scene") ShowScene();
+        else if (targetShown) NavigateTarget(why);
+        else { ShowOffline(); _ = ProbeAsync(); }
+    }
+
+    async Task ProbeAsync()
+    {
+        if (probing || disposed || Paused) return;
+        probing = true;
+        bool up;
+        try
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Get, health);
+            using var res = await Http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead);
+            up = (int)res.StatusCode < 500;
+        }
+        catch { up = false; }
+        finally { probing = false; }
+        if (disposed || View.CoreWebView2 == null) return;
+
+        if (up)
+        {
+            if (failures >= host.ProbeFailuresBeforeDown) Log.Write($"{Who} server reachable again");
+            failures = 0;
+            if (!targetShown && !navigatingTarget) NavigateTarget("server reachable");
+            else if (targetShown && wasDown) { wasDown = false; NavigateTarget("server came back; picking up a possible redeploy"); }
+        }
+        else
+        {
+            failures++;
+            if (failures == host.ProbeFailuresBeforeDown)
+            {
+                Log.Write($"{Who} server unreachable ({failures} probes); {(targetShown ? "keeping the current page, will reload when it is back" : "showing the offline page")}");
+                if (targetShown) wasDown = true;
+            }
+        }
+    }
+
+    void OnNavigationStarting(object? sender, CoreWebView2NavigationStartingEventArgs a)
+    {
+        if (!Uri.TryCreate(a.Uri, UriKind.Absolute, out var uri)) { a.Cancel = true; return; }
+        bool allowed = uri.Scheme == "about"
+            || (uri.Scheme == "https" && uri.Host is AppHost or MediaHost)
+            || (target != null && uri.GetLeftPart(UriPartial.Authority).Equals(target.GetLeftPart(UriPartial.Authority), StringComparison.OrdinalIgnoreCase));
+        if (allowed)
+        {
+            if (expectTargetStart && target != null && uri.GetLeftPart(UriPartial.Authority).Equals(target.GetLeftPart(UriPartial.Authority), StringComparison.OrdinalIgnoreCase))
+            { targetNavId = a.NavigationId; expectTargetStart = false; }
+            return;
+        }
+        a.Cancel = true;
+        OpenExternally(a.Uri, "navigation");
+    }
+
+    void OnNavigationCompleted(object? sender, CoreWebView2NavigationCompletedEventArgs a)
+    {
+        var url = View.CoreWebView2.Source;
+        if (Config.Type != "web" || !navigatingTarget || a.NavigationId != targetNavId)
+        {
+            if (!a.IsSuccess && a.WebErrorStatus is not (CoreWebView2WebErrorStatus.OperationCanceled or CoreWebView2WebErrorStatus.ConnectionAborted)) Log.Write($"{Who} navigation to {url} failed: {a.WebErrorStatus}");
+            return;
+        }
+        navigatingTarget = false;
+        if (a.IsSuccess) { targetShown = true; failures = 0; Log.Write($"{Who} showing {url}"); _ = LogViewportAsync(); }
+        else if (a.WebErrorStatus != CoreWebView2WebErrorStatus.OperationCanceled)
+        {
+            Log.Write($"{Who} could not load {target}: {a.WebErrorStatus}; offline page until the server answers");
+            ShowOffline();
+        }
+    }
+
+    async Task LogViewportAsync()
+    {
+        try
+        {
+            var r = await View.CoreWebView2.ExecuteScriptAsync("JSON.stringify({w:innerWidth,h:innerHeight,dpr:devicePixelRatio})");
+            Log.Write($"{Who} viewport {r}");
+        }
+        catch { }
+    }
+
+    void OnProcessFailed(object? sender, CoreWebView2ProcessFailedEventArgs a)
+    {
+        Log.Write($"{Who} process failed: {a.ProcessFailedKind} reason={a.Reason} exit={a.ExitCode}");
+        switch (a.ProcessFailedKind)
+        {
+            case CoreWebView2ProcessFailedKind.BrowserProcessExited:
+                BrowserProcessDied?.Invoke(this);
+                break;
+            case CoreWebView2ProcessFailedKind.RenderProcessExited:
+            case CoreWebView2ProcessFailedKind.RenderProcessUnresponsive:
+                BeginInvoke(() => ReloadContent($"renderer {a.ProcessFailedKind}"));
+                break;
+        }
+    }
+
+    void OpenExternally(string url, string how)
+    {
+        bool ok = host.OpenExternally.Any(p => url.StartsWith(p, StringComparison.OrdinalIgnoreCase));
+        // At most one launch per second, so a misbehaving page cannot spam apps or browser tabs.
+        var now = Environment.TickCount64;
+        if (ok && now - lastExternalOpen < 1000) { Log.Write($"{Who} {how}: {url} dropped (rate limit)"); return; }
+        Log.Write($"{Who} {how}: {url} {(ok ? "-> opened externally" : "-> blocked (not in openExternally)")}");
+        if (!ok) return;
+        lastExternalOpen = now;
+        try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); }
+        catch (Exception ex) { Log.Write($"{Who} could not open {url}: {ex.Message}"); }
+    }
+
+    // ---------------------------------------------------------------- pause, input, layout
+
+    public async Task SetPausedAsync(bool pause, string why)
+    {
+        if (pause == Paused || View.CoreWebView2 == null) return;
+        Paused = pause;
+        Log.Write($"{Who} {(pause ? "paused" : "resumed")} ({why})");
+        if (pause)
+        {
+            View.Visible = false; // TrySuspend requires the controller to be invisible
+            View.CoreWebView2.MemoryUsageTargetLevel = CoreWebView2MemoryUsageTargetLevel.Low;
+            try { var ok = await View.CoreWebView2.TrySuspendAsync(); if (!ok) Log.Write($"{Who} TrySuspend declined"); }
+            catch (Exception ex) { Log.Write($"{Who} TrySuspend failed: {ex.Message}"); }
+        }
+        else
+        {
+            View.CoreWebView2.MemoryUsageTargetLevel = CoreWebView2MemoryUsageTargetLevel.Normal;
+            View.CoreWebView2.Resume();
+            View.Visible = true;
+            if (Config.Type == "web") _ = ProbeAsync();
+        }
+    }
+
+    public void UpdateDisplay(Display d, Desktop.Layout layout)
+    {
+        Display = d;
+        Desktop.Position(Handle, layout, d.Bounds);
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        disposed = true;
+        if (disposing) { probeTimer.Stop(); probeTimer.Dispose(); }
+        base.Dispose(disposing);
+    }
+}

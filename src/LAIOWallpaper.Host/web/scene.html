@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>LAIOWallpaper: scene</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  #stage { position: fixed; inset: 0; }
+  #status { position: fixed; right: 28px; bottom: 64px; font: 13px "Segoe UI", system-ui, sans-serif; color: rgba(255,255,255,0.45); }
+</style>
+<script src="vendor/webwallgl/webwallgl.global.min.js"></script>
+</head>
+<body>
+<div id="stage"></div>
+<div id="status" hidden></div>
+<script>
+// Renders one Wallpaper Engine scene with WebWallGL. The host maps the project folder to `src` and answers
+// WebWallGL's /api/local-assets requests from WE's assets folder.
+// No audio spectrum and no Now Playing yet (both null, so nothing is simulated); that's M2's WASAPI feed.
+(async () => {
+  const q = new URLSearchParams(location.search);
+  const status = document.getElementById("status");
+  const show = msg => { status.hidden = false; status.textContent = msg; };
+  window.laioScene = { state: "loading" };
+  try {
+    const { mount, httpSource } = window.WebWallGL;
+    const t0 = performance.now();
+    const inst = await mount(document.getElementById("stage"), {
+      source: httpSource(q.get("src")),
+      renderDpr: 1,
+      fps: +(q.get("fps") || 30),
+      localAssets: "lazy",
+      audio: null,
+      media: null,
+      volume: 0,
+      properties: q.get("props") ? JSON.parse(q.get("props")) : undefined,
+      mountTimeoutMs: 90000,
+      onDiagnostic: d => { (window.laioScene.diag ||= []).push(d && (d.message || d.code || JSON.stringify(d)).toString().slice(0, 200)); },
+    });
+    window.laioScene = { ...window.laioScene, state: "running", loadMs: Math.round(performance.now() - t0), inst };
+  } catch (e) {
+    window.laioScene.state = "failed";
+    window.laioScene.error = String(e && e.message || e);
+    show("Can't render this scene: " + window.laioScene.error);
+  }
+})();
+</script>
+</body>
+</html>

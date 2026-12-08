@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>LAIOWallpaper: waiting for the server</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; cursor: default; user-select: none; }
+  #status {
+    position: fixed; right: 28px; bottom: 64px;
+    font: 13px/1.4 "Segoe UI", system-ui, sans-serif; color: rgba(255, 255, 255, 0.35);
+    letter-spacing: 0.02em;
+  }
+  #status b { font-weight: 600; color: rgba(255, 255, 255, 0.5); }
+</style>
+</head>
+<body>
+<div id="status">Waiting for <b id="server">the server</b>…</div>
+<script>
+  // The host shows this page until the server answers, then navigates to it. Nothing here talks to the network.
+  const server = new URLSearchParams(location.search).get("server");
+  if (server) document.getElementById("server").textContent = server.replace(/^https?:\/\//, "");
+</script>
+</body>
+</html>
