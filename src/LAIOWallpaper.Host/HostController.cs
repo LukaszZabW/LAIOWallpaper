@@ -29,6 +29,7 @@ internal sealed class HostController : Form
     readonly NotifyIcon tray = new();
     readonly Library library;
     readonly NowPlaying nowPlaying;
+    readonly OtherSound otherSound;
     MenuWindow? menu;
     CoreWebView2Environment? env;
     Desktop.Layout? layout;
@@ -45,6 +46,7 @@ internal sealed class HostController : Form
         // this.config: the field, which "Reload config" and the menu replace or change, not the constructor argument.
         pause = new PauseWatcher(() => walls, () => this.config.PauseWhenFullscreen, () => this.config.PauseWhenMaximized, UpdateInputRegistration);
         nowPlaying = new NowPlaying(BroadcastMedia);
+        otherSound = new OtherSound(OnOtherSound);
         audio.SetDevice(config.Audio?.Device);
         displayDebounce.Tick += (_, _) => { displayDebounce.Stop(); _ = OnDisplaysChangedAsync(); };
         settingsSave.Tick += (_, _) => FlushSettings();
@@ -64,7 +66,7 @@ internal sealed class HostController : Form
         await BuildAsync("startup");
         if (config.NowPlaying) await nowPlaying.StartAsync();
         if (Program.OpenMenu) OpenMenu();
-        watchdog.Tick += (_, _) => Check();
+        watchdog.Tick += (_, _) => { Check(); UpdateOtherSound(); };
         watchdog.Start();
         pause.Start();
     }
@@ -286,6 +288,7 @@ internal sealed class HostController : Form
             Log.Write($"config reloaded: {config.Monitors.Count} monitor entr{(config.Monitors.Count == 1 ? "y" : "ies")}");
             audio.SetDevice(config.Audio?.Device);
             if (config.NowPlaying) await nowPlaying.StartAsync(); else if (nowPlaying.Running) nowPlaying.Stop();
+            config.OtherSoundPlaying = otherSound.Playing != null; // the watcher follows the new config on the next tick
             await BuildAsync("config reloaded");
         });
         menu.Items.Add(new ToolStripSeparator());
@@ -552,6 +555,9 @@ internal sealed class HostController : Form
                 devices = AudioSpectrum.Outputs().Select(o => new { id = o.Id, name = o.Name }),
             },
             nowPlaying = config.NowPlaying,
+            muteWhenOtherSound = config.MuteWhenOtherSound,
+            otherSound = config.MuteWhenOtherSound ? otherSound.Playing : null,
+            otherSoundWatching = otherSound.Running,
             startup = Program.StartupState() is var st ? new { on = st.On, other = st.Other } : null,
             playing = config.NowPlaying && nowPlaying.Running && !string.IsNullOrEmpty(title) ? new { title, artist, state } : null,
         };
@@ -623,10 +629,16 @@ internal sealed class HostController : Form
             }
             config.Audio = AudioConfig.Clean(next);
             if (deviceChanged) audio.SetDevice(config.Audio?.Device);
-            foreach (var w in walls)
-                if (SoundTarget(w) is { Type: "scene" or "video" } t)
-                    await w.ApplySettingsAsync(new JsonObject { ["t"] = "settings", ["volume"] = config.VolumeFor(t) }.ToJsonString());
+            await ApplyVolumesAsync();
             changes.Add($"audio muted={config.Audio?.Muted ?? false} volume={config.Audio?.Volume ?? 100} device={(config.Audio?.Device == null ? "default" : "chosen")}");
+        }
+        if (Has("muteWhenOtherSound", JsonValueKind.True) && a.GetProperty("muteWhenOtherSound").GetBoolean() != config.MuteWhenOtherSound)
+        {
+            config.MuteWhenOtherSound = a.GetProperty("muteWhenOtherSound").GetBoolean();
+            UpdateOtherSound();
+            config.OtherSoundPlaying = otherSound.Playing != null;
+            await ApplyVolumesAsync();
+            changes.Add($"mute when other sound {(config.MuteWhenOtherSound ? "on" : "off")}");
         }
         if (Has("nowPlaying", JsonValueKind.True) && a.GetProperty("nowPlaying").GetBoolean() != config.NowPlaying)
         {
@@ -639,6 +651,36 @@ internal sealed class HostController : Form
         if (changes.Count > 0) Log.Write($"menu: program settings: {string.Join("; ", changes)}");
         settingsSave.Stop(); settingsSave.Start();
         return ProgramDto();
+    }
+
+    /// <summary>Sends every scene and video wallpaper the volume it should play at now.</summary>
+    async Task ApplyVolumesAsync()
+    {
+        foreach (var w in walls.ToList())
+            if (SoundTarget(w) is { Type: "scene" or "video" } t)
+                await w.ApplySettingsAsync(new JsonObject { ["t"] = "settings", ["volume"] = config.VolumeFor(t) }.ToJsonString());
+    }
+
+    /// <summary>Runs the other-sound watcher only while it can matter: the option is on and some wallpaper has sound
+    /// (its own volume, under a master volume that isn't muted or 0). Checked on every watchdog tick.</summary>
+    void UpdateOtherSound()
+    {
+        bool want = config.MuteWhenOtherSound && config.Audio is not { Muted: true } && (config.Audio?.Volume ?? 100) > 0
+            && walls.Any(w => SoundTarget(w) is { Type: "scene" or "video", Volume: > 0 });
+        if (want && !otherSound.Running) otherSound.Start();
+        else if (!want && otherSound.Running) otherSound.Stop();
+    }
+
+    /// <summary>Another program started or stopped making sound ("muteWhenOtherSound").</summary>
+    async void OnOtherSound(string? who)
+    {
+        if (closing) return;
+        bool was = config.OtherSoundPlaying;
+        config.OtherSoundPlaying = who != null;
+        if (!config.MuteWhenOtherSound || was == config.OtherSoundPlaying) return; // off, or only the name changed
+        // The name is a best guess: a program recording the output sounds exactly like what it records.
+        Log.Write(who != null ? $"other sound: heard (likely {who}); wallpapers muted" : "other sound: quiet; wallpapers' sound back");
+        try { await ApplyVolumesAsync(); } catch (Exception ex) { Log.Write($"other sound: {ex.Message}"); }
     }
 
     /// <summary>Writes pending settings changes now (timer, menu closed, host exiting, before "Reload config").</summary>
@@ -692,6 +734,7 @@ internal sealed class HostController : Form
         audioTimer.Stop();
         audio.Dispose();
         nowPlaying.Dispose();
+        otherSound.Dispose();
         menu?.Close();
         library.Dispose();
         DisposeWalls();

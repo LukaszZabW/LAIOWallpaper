@@ -109,6 +109,11 @@ internal sealed class HostConfig
     /// <summary>Sound for every wallpaper: a master mute and volume on top of each one's own, and the output device
     /// whose sound audio-reactive scenes follow.</summary>
     public AudioConfig? Audio { get; set; }
+    /// <summary>Silence the wallpapers while another program makes sound (Spotify, a video, a game), until it has been
+    /// quiet for 3 seconds. Audio visualisers still hear it.</summary>
+    public bool MuteWhenOtherSound { get; set; }
+    /// <summary>Set while another program is heard (not saved).</summary>
+    [JsonIgnore] public bool OtherSoundPlaying { get; set; }
     /// <summary>Tell scenes what is playing (title, artist, cover, position, from any app that reports it to Windows:
     /// Spotify, browsers, media players), for their music widgets and clocks; their buttons control that player.</summary>
     public bool NowPlaying { get; set; } = true;
@@ -126,9 +131,10 @@ internal sealed class HostConfig
     /// <summary>The frame rate a scene runs at: its own, or the program-wide default.</summary>
     public int FpsFor(MonitorConfig t) => t.Fps ?? DefaultFps;
 
-    /// <summary>The volume a wallpaper plays at (0-100): its own, scaled by the master volume, 0 while muted.</summary>
+    /// <summary>The volume a wallpaper plays at (0-100): its own, scaled by the master volume, 0 while muted (or while
+    /// another program is heard, with "muteWhenOtherSound").</summary>
     public int VolumeFor(MonitorConfig t) =>
-        Audio is { Muted: true } ? 0 : (int)Math.Round((t.Volume ?? 0) * (Audio?.Volume ?? 100) / 100.0);
+        Audio is { Muted: true } || (MuteWhenOtherSound && OtherSoundPlaying) ? 0 :(int)Math.Round((t.Volume ?? 0) * (Audio?.Volume ?? 100) / 100.0);
 
     static readonly JsonSerializerOptions Json = new()
     {

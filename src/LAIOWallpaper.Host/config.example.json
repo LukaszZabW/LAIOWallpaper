@@ -47,6 +47,8 @@
   // Sound for all wallpapers: mute, master volume (scales each one's own), and the output visualisers listen to
   // (a Windows endpoint id; leave it out for the default output).
   // "audio": { "muted": false, "volume": 80 },
+  // Silence the wallpapers while another program makes sound, until 3 s after it stops.
+  "muteWhenOtherSound": false,
   // Tell scenes what Spotify, a browser or a media player is playing (their music widgets and buttons).
   "nowPlaying": true,
   // Links a page may open outside the wallpaper. Everything else is blocked.

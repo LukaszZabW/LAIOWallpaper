@@ -36,6 +36,12 @@ const Program = (() => {
   }
 
   function status() {
+    const o = $("prOther");
+    if (o && data) {
+      o.hidden = !data.muteWhenOtherSound;
+      o.textContent = !data.otherSoundWatching ? "No wallpaper has sound right now, so there's nothing to mute."
+        : data.otherSound ? "Muted now: another app is playing." : "Nothing else is playing: wallpapers have their sound.";
+    }
     const s = $("prNow");
     if (!s || !data) return;
     if (!data.nowPlaying) s.textContent = "Off: scenes show no song.";
@@ -85,6 +91,10 @@ const Program = (() => {
     if (audio.device && !audio.devices.some(o => o.id === audio.device)) devices.push([audio.device, "A device that isn't connected"]);
     body.append(selectRow("Visualisers listen to", devices, audio.device || "", v => send({ audio: { device: v } }),
       "The output whose sound audio-reactive scenes follow."));
+    body.append(switchRow("Mute while other apps play sound", d.muteWhenOtherSound, v => send({ muteWhenOtherSound: v }),
+      "Spotify, a video, a game: wallpapers go quiet while anything else is heard, and come back 3 seconds after it stops. Visualisers still follow the music."));
+    body.append(el("div", "dr-note", ""));
+    body.lastChild.id = "prOther";
 
     body.append(el("div", "dr-sec", "Now Playing"));
     body.append(switchRow("Tell scenes what's playing", d.nowPlaying, v => send({ nowPlaying: v }),
@@ -119,10 +129,10 @@ const Program = (() => {
     $("drClose").addEventListener("click", close);
     document.addEventListener("keydown", e => { if (e.key === "Escape" && open_) close(); });
     document.addEventListener("laio-drawer", e => { if (e.detail !== "program") { open_ = false; queued = null; } });
-    // Keep the "playing" line current while the panel is open.
+    // Keep the "playing" and "muted now" lines current while the panel is open.
     setInterval(async () => {
       if (!open_ || inflight || queued) return;
-      try { const d = await host.call("program", {}); if (open_) { data.playing = d.playing; status(); } } catch { }
+      try { const d = await host.call("program", {}); if (open_) { data.playing = d.playing; data.otherSound = d.otherSound; data.otherSoundWatching = d.otherSoundWatching; status(); } } catch { }
     }, 3000);
   }
 
