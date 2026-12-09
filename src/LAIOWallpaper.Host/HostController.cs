@@ -75,7 +75,10 @@ internal sealed class HostController : Form
     /// A wallpaper nobody clicks never gets a "user gesture", so Chromium's autoplay policy would pause any video or
     /// scene sound the moment its volume goes above 0. Lift that policy. And keep wallpapers out of Windows' media
     /// sessions (HardwareMediaKeyHandling): a scene's looping rain would otherwise show up as "now playing", take over
-    /// the media keys, and be what Now Playing reports instead of the user's music. WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS (used
+    /// the media keys, and be what Now Playing reports instead of the user's music. And send colours to the screen as they
+    /// are (--force-color-profile=srgb), as Wallpaper Engine and the Windows desktop do: on a wide-gamut monitor Chromium
+    /// otherwise converts every colour into the monitor's profile, and a scene's pure red (Demon Core, Razer Vortex)
+    /// comes out orange next to the same scene in WE. WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS (used
     /// for DevTools in tests) takes precedence over the options, so its value is merged in once and the variable
     /// cleared; the result is kept for later environments (a rebuild after the browser process dies).
     /// </summary>
@@ -84,7 +87,7 @@ internal sealed class HostController : Form
         if (browserArgs == null)
         {
             const string var = "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS";
-            browserArgs = ("--autoplay-policy=no-user-gesture-required --disable-features=HardwareMediaKeyHandling " + Environment.GetEnvironmentVariable(var)).Trim();
+            browserArgs = ("--autoplay-policy=no-user-gesture-required --disable-features=HardwareMediaKeyHandling --force-color-profile=srgb " + Environment.GetEnvironmentVariable(var)).Trim();
             Environment.SetEnvironmentVariable(var, null);
         }
         return new CoreWebView2EnvironmentOptions { AdditionalBrowserArguments = browserArgs };
