@@ -149,13 +149,62 @@ WebWallGL's turbulence defaults for speed (0) and mask (1 1 1) were left as they
     Particle sheets are common in the library: fog1/fog3, fire1/fire2, smoke2, debris1, rain1, snow, leaves and
     lightning appear in dozens of scenes. Image layers' sprite sheets take a different path and are unchanged.
 
+### Perspective particles (2026-12-09)
+
+11. **Particle layers with `flags` bit 4 are drawn in perspective.** WE places such a particle at depth z (local z ×
+    the layer's z scale, plus its origin z) around the centre of the view, scaled by k = D / (D − z), position and
+    size alike. D = 0.9163 × half the visible view height, in scene units. In WebWallGL's particle matrix `e`, the
+    centre is (−e[12]/e[0], −e[13]/e[5]) and D = 0.9163/|e[5]|. A particle closer than 0.05 D to the eye is skipped
+    (WE still drew one at z = 0.95 D, k ≈ 20). Plain, trail/stretched and material-shader sprites all go through it,
+    and the draw counts now use the number of sprites written instead of the number alive.
+    - constructor: `this.worldSpace=(Ee(n.flags,0)&1)!==0` → `…,this.laioPersp=(Ee(n.flags,0)&4)!==0,this.laioSeq=…`
+    - layer sync: keeps the layer's z scale as `this.laioSZ`
+    - render: `B(x,y)` → `B(x,y,z)` returning null when too close; `S(size)` → `S(size,z)`
+
+    Measured in a WE test window with a test scene of five sprites at known depths plus a flat reference:
+    - 1920×1080 scene: D = 495, and every sprite's k matched it; 1053×700 scene in a 1936×1119 window: D = 281.
+    - Daenerys (1742314338) and Game of Thrones Dragons (1743070205): the ash and embers now spread and grow like WE's
+      instead of sitting as a small flat cluster. Ash uses a layer z scale of −8.46, which is why the scale is needed.
+    - Jinx rain: streak length p90 39 px against WE's 37.
+    - 59 library scenes use it (Jinx, River, Sealed, Freedom, Tsushima, the Witcher scenes, Neutron Star, …).
+
+### Particle textures as WE samples them (2026-12-09)
+
+12. **WE's frame grid.** WE's particle shader ignores the per-frame records. It takes the first frame's width and
+    height (in UV) and steps through a uniform grid: u = frac(frame × w), v = floor(frame × w) × h. WebWallGL used the
+    records, which disagree with it in 14 of WE's 52 built-in sheets: they wrap one frame early (leaves1–10, bubble1
+    and jellyfish1 list 5 to a row where 6 fit, rosepetals 4 where 5 fit, explosion1 11 where 12 fit). All but
+    explosion1 then run off the texture, and WebWallGL dropped those records and drew grids of small dots instead:
+    Tsushima's (3579005074) leaves. The other 38 sheets' records match the grid to the pixel.
+    - the `.tex` parser: when the records fail its bounds check and are all unrotated, one size and one image, they
+      are rebuilt on the grid instead of dropped
+    - `setTexture`: `texFrames` is always built on the grid (so explosion1 changes too; no library scene uses it)
+13. **`sequencemultiplier` repeats the animation.** WE feeds the shader life × sequencemultiplier, so a sheet loops
+    that many times per particle life. WebWallGL used it only to invent a seq × seq grid for textures without frames;
+    WE draws such a texture whole. `frameCount` is now 1 there and the invented grid is gone (this affects `beam_1`
+    with sequencemultiplier 2 in Dragons, Jill Valentine and The Last of Us 2). The library uses 2–30: the bird
+    sheets loop 10, 25 or 30 times per life, so a 25 s bird with 30 now flaps 1.2 times a second (measured: 16
+    frames in 0.85 s) instead of once in its whole life.
+14. **Two-channel (RG88) particle textures.** WE samples them as `rrrg`: white-ish colour from red, alpha from green.
+    The particle shader took the RG8 texture as is, so the sprite was orange (red + green) and opaque. 51 of WE's
+    particle textures are RG88 (beams, hoses, swirls, …). The texture's `rg88` and `albedoR8` flags now reach the
+    particle system (`setTexture` didn't get either), and `u_albedoR8` 2 means RG88.
+    - `vec3 albedoRgb = u_albedoR8 == 1 ? vec3(1.0) : t.rgb;` → `… : u_albedoR8 == 2 ? t.rrr : t.rgb;` (alpha: `t.g`)
+    - Dragons' vapor alone on black: WE a grey wisp; before an orange blocky ribbon; now grey like WE's. Our rope is
+      still made of visible straight pieces where WE's is smooth (`subdivision` 3 isn't applied).
+
+Checked against WE: Tsushima (single leaves now), Witcher 3 (1615231668), Harvest (2242785975), Jinx and Dragons.
+Jinx's fog alone, 12 s: no block jumps (WE none either), largest block change per frame 0.61 against WE's 0.54.
+
 ## Tried and dropped (measured against WE on Jinx, 1920×1080)
 
 - **Particle instance override `rate` as an emission multiplier** instead of WebWallGL's layer time scale. WE's editor
   calls it "Playback rate", and WE's gem flares change smoothly over time, which fits the time-scale reading.
-- **Perspective for particle layers with `flags` bit 4** (depth scaling around the view centre). WE's rain streaks
-  average 30 px, the same as unpatched WebWallGL; with the patch they averaged 43 px and fewer drops showed.
+- **A first, guessed perspective for `flags` bit 4** (depth scaling with an assumed eye distance) made Jinx's rain
+  streaks 43 px against WE's 30 and dropped. Item 11 replaces it with WE's measured eye distance.
 
 ## Still different on Jinx (causes not found)
 
-- Rain shows about 375 visible streaks a frame in WE against about 220 here, and WE's drops are brighter and bluer.
+- Rain shows about 375 visible streaks a frame in WE against about 220 here, and WE's drops are brighter and bluer
+  (total rain light about 2.4× ours, also after item 11).
+- One-shot emitters burst after a layer's `starttime` fast-forward instead of during it (Freedom's halos).
