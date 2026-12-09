@@ -106,6 +106,7 @@ internal sealed class WallpaperWindow : Form
                 }
                 catch (Exception ex) { Log.Write($"{Who} {a.Request.Uri}: {ex.Message}"); }
             };
+            UserImages.Serve(core, () => Config.Properties);
             ShowScene();
         }
         else
@@ -143,6 +144,7 @@ internal sealed class WallpaperWindow : Form
         else
         {
             ServeProject(core, p.Folder);
+            UserImages.Serve(core, () => Config.Background?.Properties);
             src = $"https://{MediaHost}/";
             core.AddWebResourceRequestedFilter($"{origin}/api/local-assets*", CoreWebView2WebResourceContext.All);
             core.WebResourceRequested += (_, a) =>
@@ -167,10 +169,18 @@ internal sealed class WallpaperWindow : Form
         {
             origin = bgOrigin,
             lib = $"https://{AppHost}/vendor/webwallgl/webwallgl.global.min.js",
-            background = new { kind = bg.Type, src = bgSrc, fps = host.FpsFor(bg), properties = bg.Properties, volume = host.VolumeFor(bg), picture = bg.Picture },
+            background = new { kind = bg.Type, src = bgSrc, fps = host.FpsFor(bg), properties = PageProperties(bg), volume = host.VolumeFor(bg), picture = bg.Picture },
             quality = host.Quality, media = host.NowPlaying,
         }, SettingsJson);
         return File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "web", "bridge.js")).Replace("/*LAIO_CONFIG*/null", cfg);
+    }
+
+    /// <summary>A scene's settings as its page gets them (chosen pictures as addresses, see <see cref="UserImages"/>).</summary>
+    static System.Text.Json.JsonElement? PageProperties(MonitorConfig c)
+    {
+        if (c.Type != "scene" || c.Properties == null) return c.Properties;
+        try { return UserImages.ForPage(c.Properties, WeProject.Resolve(c.Path!).Folder); }
+        catch { return c.Properties; }
     }
 
     static readonly System.Text.Json.JsonSerializerOptions SettingsJson = new()
@@ -316,7 +326,7 @@ internal sealed class WallpaperWindow : Form
         if (p.Type != "scene") Log.Write($"{Who} {p.Folder} is a \"{p.Type}\" project; trying it as a scene anyway");
         ServeProject(View.CoreWebView2, p.Folder);
         var q = $"src={Uri.EscapeDataString($"https://{MediaHost}/")}&fps={host.FpsFor(Config)}";
-        if (Config.Properties is { } props) q += $"&props={Uri.EscapeDataString(props.GetRawText())}";
+        if (UserImages.ForPage(Config.Properties, p.Folder) is { } props) q += $"&props={Uri.EscapeDataString(props.GetRawText())}";
         q += SettingsQuery() + ProgramQuery();
         Log.Write($"{Who} scene {p.Folder} ({Path.GetFileName(p.File ?? "?")})");
         View.CoreWebView2.Navigate($"https://{SceneHost}/scene.html?{q}");

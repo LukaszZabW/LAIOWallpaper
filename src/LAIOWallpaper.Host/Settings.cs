@@ -8,8 +8,8 @@ namespace LAIOWallpaper.Host;
 internal sealed record PropDef(string Key, string Type, string Text, JsonNode? Default, int Order,
     double? Min, double? Max, double? Step, int? Precision, bool Fraction, JsonArray? Options, string? Condition)
 {
-    /// <summary>Types the menu can edit. "group" and "text" are headings/notes; "file" and "scenetexture" can't be set yet.</summary>
-    public bool Editable => Type is "bool" or "color" or "slider" or "combo" or "textinput";
+    /// <summary>Types the menu can edit. "group" and "text" are headings/notes; "file" (web wallpapers) can't be set yet.</summary>
+    public bool Editable => Type is "bool" or "color" or "slider" or "combo" or "textinput" or "scenetexture";
 }
 
 /// <summary>
@@ -114,6 +114,14 @@ internal static class Settings
                 var s = Str(v);
                 return s == null ? null : s.Length > 2000 ? s[..2000] : s;
             }
+            case "scenetexture":
+            {
+                // A picture on this computer (stored as its full path, as Wallpaper Engine does), or "" for none.
+                var s = Str(v);
+                if (s == null) return null;
+                if (s.Length == 0) return "";
+                return UserImages.LocalPath(s) is { } p && File.Exists(p) ? p : null;
+            }
             default: return null;
         }
     }
@@ -121,6 +129,7 @@ internal static class Settings
     static bool SameAsDefault(PropDef d, JsonNode value)
     {
         var def = d.Default;
+        if (d.Type == "scenetexture") return (Str(value) ?? "") == (Str(def) ?? "");
         if (def == null) return false;
         if (d.Type == "color")
         {

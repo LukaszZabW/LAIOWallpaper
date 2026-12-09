@@ -236,6 +236,31 @@ const Settings = (() => {
         row.append(lab, input);
         break;
       }
+      case "scenetexture": {
+        // A picture of your own: Windows' file dialog (host "pickimage"); the setting keeps the picture's path.
+        row = el("div", "row");
+        const lab = el("label", null, label);
+        const box = el("div", "img-pick");
+        const name = el("span", "img-name");
+        const choose = el("button", "btn", "Choose…");
+        const clear = el("button", "btn", "Clear");
+        choose.id = "p_" + p.key; lab.htmlFor = choose.id;
+        const show = val => {
+          const file = String(val || "").split(/[\\/]/).pop();
+          name.textContent = file || "None"; name.title = val || ""; clear.hidden = !val;
+        };
+        choose.addEventListener("click", async () => {
+          let path = null;
+          try { path = await host.call("pickimage", { current: ctx.values[p.key] || "" }); }
+          catch (e) { host.toast(e.message || String(e), true); return; }
+          if (path) { show(path); set(path); }
+        });
+        clear.addEventListener("click", () => { show(""); set(""); });
+        show(v);
+        box.append(name, choose, clear);
+        row.append(lab, box);
+        break;
+      }
       default: {
         row = el("div", "row off");
         row.append(el("div", "lbl", label), el("span", "pill", "Can't change here yet"));

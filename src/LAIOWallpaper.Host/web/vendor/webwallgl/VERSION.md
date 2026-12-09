@@ -326,6 +326,27 @@ default text either, so that is unchanged and still unverified.
 Result on Pixels with nothing playing: "No audio playing." and no cover, as in WE (before: the cover and no text).
 Paused and playing were already the same as WE (title, artist, tinted cover, "Paused").
 
+### Pictures for image options (2026-12-09)
+
+The host's menu now sets WE's image options ("scenetexture"); the host gives the page each picture as an address on
+its own images host (see the host README). WebWallGL already loaded such a picture when the option changed, but:
+
+30. **A picture can come from a full https:// address.** User-file textures were fetched only relative to the
+    scene's own folder (`${M.key}/…`). An `https://` value is now used as it is; and an animated GIF's image is
+    loaded with `crossOrigin="anonymous"` so WebGL may upload it (the host sends `Access-Control-Allow-Origin: *`).
+    - `const R=`${M.key}/…`,C=` → `const R=/^https:\/\//i.test(P)?P:`${M.key}/…`,C=`;
+      `const W=new Image;W.decoding="async";` → `…W.crossOrigin="anonymous",W.decoding="async";`
+31. **Layers show the chosen picture.** The settings reach a scene just after its layers are built, so a layer whose
+    material names the option (`usertextures` slot 0) had already taken its own texture; the picture was loaded under
+    the option's name but nothing drew it. A layer now remembers its option (`laioUserTex`) and switches to the
+    picture when it loads, and back to its own texture when the option is cleared.
+    - first-slot `usertextures` entry → `P.laioUserTex={name:oe}`; in `ym`, after `Zn(b)`: set `textureName=b`
+      (remembering the old one), and on an empty value: restore it
+
+Results: Pixels' three custom images set at load and from the menu, a PNG and an animated GIF (its middle window
+tints it magenta by its own option), and cleared back to the scene's own animation. Retro Room's TV ("TV Screen" =
+Custom Square Res) shows a picture too; its slots are meant for videos, which WebWallGL can't load as user files.
+
 ## Tried and dropped (measured against WE on Jinx, 1920×1080)
 
 - **Particle instance override `rate` as an emission multiplier** instead of WebWallGL's layer time scale. WE's editor

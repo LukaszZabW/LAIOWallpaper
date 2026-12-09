@@ -154,6 +154,9 @@ select {
 .row .hint { grid-column: 1 / -1; color: var(--faint); font-size: 12px; margin-top: -2px; }
 .row.wide { grid-template-columns: 1fr; }
 .row.off { opacity: 0.55; }
+.img-pick { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.img-pick .img-name { max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--faint); }
+.img-pick .btn[hidden] { display: none; }
 .slider { display: flex; align-items: center; gap: 10px; grid-column: 1 / -1; }
 .slider input[type=range] { flex: 1; accent-color: var(--accent); }
 .slider output { min-width: 46px; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }

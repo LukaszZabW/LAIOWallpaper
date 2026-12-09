@@ -328,6 +328,7 @@ internal sealed class HostController : Form
             case "set": return await SetAsync(Arg("device"), Arg("path"), args);
             case "reset": return await ResetAsync(Arg("device"), Arg("path"));
             case "importwe": return await ImportWeAsync(Arg("device"), Arg("path"));
+            case "pickimage": return PickImage(Arg("current"));
             case "program": return ProgramDto();
             case "setprogram": return await SetProgramAsync(args);
             default: throw new InvalidOperationException($"unknown command {cmd}");
@@ -467,7 +468,7 @@ internal sealed class HostController : Form
         {
             var (stored, live) = Settings.Merge(schema, t.Properties, (JsonObject)JsonNode.Parse(pe.GetRawText())!);
             t.Properties = stored;
-            msg["props"] = live;
+            msg["props"] = UserImages.ForPage(live, UserImages.Keys(schema));
         }
         if (args.TryGetProperty("fps", out var fe) && fe.TryGetInt32(out var fps) && t.Type == "scene")
         {
@@ -490,6 +491,16 @@ internal sealed class HostController : Form
         if (wall != null) await wall.ApplySettingsAsync(msg.ToJsonString());
         settingsSave.Stop(); settingsSave.Start();
         return SettingsFor(device);
+    }
+
+    /// <summary>An image option's "Choose…": Windows' file dialog over the menu, starting where the current picture is.
+    /// The path it returns is checked again when the menu sets it.</summary>
+    string? PickImage(string current)
+    {
+        using var dlg = new OpenFileDialog { Title = "Choose a picture", Filter = UserImages.DialogFilter, CheckFileExists = true, RestoreDirectory = true };
+        var dir = Path.GetDirectoryName(UserImages.LocalPath(current) ?? "");
+        dlg.InitialDirectory = !string.IsNullOrEmpty(dir) && Directory.Exists(dir) ? dir : Environment.GetFolderPath(Environment.SpecialFolder.MyPictures);
+        return dlg.ShowDialog(menu) == DialogResult.OK ? dlg.FileName : null;
     }
 
     async Task<object?> ResetAsync(string device, string path)
