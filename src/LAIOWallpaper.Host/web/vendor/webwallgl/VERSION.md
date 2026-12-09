@@ -246,6 +246,16 @@ direction, lightmap, normals, ambient) to find each cause.
     plane: DNA Fragment's hexagons were edge-on slivers and Neon Sunset's 990 stars invisible. Positions are now
     projected on the CPU and drawn camera-facing in a square-unit screen space, size × f / w, with f the projection's
     focal term (`projection[5]`). DNA's hexagons look the same size as WE's over eight frames; Neon's stars show.
+23. **A project's own full-screen model covers the screen.** A model JSON with `"fullscreen": true` (Neon Sunset's
+    `models/cloudsbg.json`, the sky) has a shader that writes clip-space positions itself. WebWallGL only knew WE's
+    `models/util/fullscreenlayer` and `projectlayer`, so it drew this one as an ordinary image: its material ran in a
+    buffer of the editor size (1147 × 791) and the result was placed at the layer's origin, which in a 3D scene is
+    the camera's own position, so nothing showed. Such a layer is now marked when its model is read, its buffer is
+    the canvas size, and the result is drawn over the whole screen in the layer's place in the draw order.
+    - model loading: `R?.fullscreen&&!P.isPostProcess&&(P.laioFull=!0)`; in the layer draw `A.laioFull&&(te=ee,Pe=ge)`
+      and no size reduction; the composite matrix becomes `diag(2, 2, 1, 1)` for such a layer
+    - Neon's sky against WE: mean colour of three sky areas within 1 level, the horizon glow within 9. Neon Sunset is the
+      only project in the library with such a model.
 
 Checked after these: the 3D projects above, plus Attack on Titan, Daenerys, Dragons, Provence, Tyrion, Ricepod and
 the other loose default scenes (Beach, Deep Space, Dino Run, Eagle Flag, Razer Bedroom, Retro): no change beyond
@@ -268,8 +278,6 @@ only LDR-bloom scenes changed beyond frame-to-frame noise. No `scene.pkg` in the
 
 ## Still different in 3D scenes
 
-- Neon Sunset has no sky: its nebula is a model with `"fullscreen": true` whose shader works in clip space, and
-  WebWallGL gives such a model no size.
 - Fantastic Car's glass is darker than WE's, and Razer Vortex's red glow is a little tighter.
 - Two library scenes WE wouldn't open in a test window (Night Life 2196943201, Cyberpunk Girl 2235507313) changed
   with item 19 (mean brightness −3) and weren't compared.
