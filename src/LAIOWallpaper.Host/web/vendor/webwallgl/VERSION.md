@@ -196,6 +196,63 @@ WebWallGL's turbulence defaults for speed (0) and mask (1 1 1) were left as they
 Checked against WE: Tsushima (single leaves now), Witcher 3 (1615231668), Harvest (2242785975), Jinx and Dragons.
 Jinx's fog alone, 12 s: no block jumps (WE none either), largest block change per frame 0.61 against WE's 0.54.
 
+### 3D scenes, bloom and blend modes (2026-12-09)
+
+Compared with WE test-window captures of WE's own 3D projects (Arsenal, Fantastic Car, Demon Core, DNA Fragment,
+Neon Sunset, Razer Vortex, Ricepod) and Eren End (3077602738). Debug builds replaced single shader lines (light
+direction, lightmap, normals, ambient) to find each cause.
+
+15. **WebWallGL's rebuilt shader headers win over WE's.** Since the host serves WE's `assets` folder to loose projects,
+    WE's own `common_vertex.h` replaced WebWallGL's rebuilt one, and with it the upstream fix F37: HLSL fills
+    `mat3(t, b, n)` by rows, GLSL by columns, so `BuildTangentSpace` must be transposed. Without it the tangent-space
+    light direction lay in the surface, and Arsenal's floor and the guns' upper faces were black. A `.h` that WebWallGL
+    has rebuilt (`common*.h`) now comes from WebWallGL; other files still come from the project, then WE's assets.
+    Packaged scenes always used the rebuilt headers.
+    - `H=C?fr(C):KE[R]??…` → `H=R.endsWith(".h")&&KE[R]!=null?KE[R]:C?fr(C):KE[R]??…`
+16. **`ddy` points down the screen.** HLSL's `ddy` grows downwards, GLSL's `dFdy` upwards; the translation now negates
+    it. Neon Sunset's mountains (flat-shaded from screen derivatives) were blue where WE's are magenta.
+    - `nn(u,"ddy",v=>"dFdy("+v+")")` → `nn(u,"ddy",v=>"(-dFdy("+v+"))")`
+17. **`g_LightsColorRadius` carries colour × intensity**, as in WallpaperMachine and penguin-engine (WebWallGL: colour
+    alone). Demon Core's light has intensity 0.67.
+    - `Ca[O*4+ee]=pe` → `Ca[O*4+ee]=ge`
+18. **Models get the scene's ambient as it is.** WebWallGL multiplies `ambientcolor` by π (capped at 1) for every lit
+    draw. WE's generic model shaders don't: Demon Core's unlit side is exactly its ambient 0.30 in WE, and was 0.94 here,
+    so the core was flat bright red instead of dark red. Model draws now pass the raw ambient; 2D lit layers keep π.
+    - `function Yc(…,te)` gets a 13th parameter `mdl`; `Ec(!0,Ro)` → `mdl?Ro:Ec(!0,Ro)`; the model draw passes 1.
+19. **LDR bloom like WE's.** WE blurs the thresholded quarter-size image with a 13-tap gaussian (σ ≈ 2.3 taps,
+    taps 8 screen pixels apart: ±48 px). WebWallGL took ±8 nearly equal taps 12 px apart (±96 px), so glow spread twice
+    as far: Eren End's lit face became a white blob, and Demon Core's yellow background bled into the core. Non-HDR bloom
+    now uses 6 taps each side, 2 quarter-size texels apart, with gaussian weights (`u_Sigma` 2.33). WE's quarter-size
+    buffer is 8-bit, so the thresholded value × strength stops at 1; it now does here too. HDR bloom is unchanged.
+    - `lightMap = max(vec3(0.0), albedo * u_Strength);` → `lightMap = min(vec3(1.0), max(vec3(0.0), albedo * u_Strength));`
+    - Measured on a 16 px white dot on black (a test project, `bloomstrength` 1–10, `bloomthreshold` 0–0.75, 14
+      settings in WE). A simulation of WE's shaders with that clamp fits all 14 within 0.4 levels; without it WE's glow
+      stops growing above strength 2 and the simulation's doesn't. Our host gives the simulated values at its own
+      geometry (24 against 24.3 two pixels out). Before, the glow was flat to ±96 px instead of fading out by 48.
+    - Library LDR-bloom scenes moved toward WE's mean brightness: Snow (2084207616) 100.2 → 96.2 (WE 89.6), Eren End
+      57.1 → 51.4 (WE 52.9), Daenerys unchanged (99, WE 94).
+20. **Blend mode 6 is Lighten.** WebWallGL drew it as additive. WE's is `mix(A, max(A, B), opacity)`; WebWallGL's own
+    backdrop shader already has it, so a mode-6 layer drawn on its own now goes through that shader (inside a
+    composition it stays additive). Eren End's "eye small" layer (alpha 0.22) added a bright spot to the face.
+    - `Yd`: `!S1[e]` → `!S1[e]||e===6`
+21. **Reflections.** The mirrored render had no depth buffer, so a car's meshes covered each other in draw order and
+    only the wheels showed in Fantastic Car's floor. It now has one, leaves out the reflecting meshes themselves (a
+    layer only when all its meshes reflect; WebWallGL already skips reflecting meshes in that pass), and clips
+    at the mirror plane with an oblique near plane (WebGL has no clip planes): the depth row of the view-projection
+    becomes 0.02 × (0, −1, 0, 0) − its w row, so whatever lies above the floor after mirroring (the dome's base ring)
+    is cut away. The red car now shows in the floor as in WE.
+22. **Particles in 3D scenes face the camera.** In a perspective scene WebWallGL handed the particle shader the camera
+    matrix but positions with y flipped as in 2D and z dropped, and the shader laid sprites flat in the world's XY
+    plane: DNA Fragment's hexagons were edge-on slivers and Neon Sunset's 990 stars invisible. Positions are now
+    projected on the CPU and drawn camera-facing in a square-unit screen space, size × f / w, with f the projection's
+    focal term (`projection[5]`). DNA's hexagons look the same size as WE's over eight frames; Neon's stars show.
+
+Checked after these: the 3D projects above, plus Attack on Titan, Daenerys, Dragons, Provence, Tyrion, Ricepod and
+the other loose default scenes (Beach, Deep Space, Dino Run, Eagle Flag, Razer Bedroom, Retro): no change beyond
+noise except Shimmering Particles, which went from a rainbow of blobs to golden bokeh like WE's. Same build before
+and after, on the 23 library scenes with a mode-6 layer, LDR bloom or a light of intensity ≠ 1, plus Jinx and tv4a:
+only LDR-bloom scenes changed beyond frame-to-frame noise. No `scene.pkg` in the library carries a `.h`.
+
 ## Tried and dropped (measured against WE on Jinx, 1920×1080)
 
 - **Particle instance override `rate` as an emission multiplier** instead of WebWallGL's layer time scale. WE's editor
@@ -208,3 +265,12 @@ Jinx's fog alone, 12 s: no block jumps (WE none either), largest block change pe
 - Rain shows about 375 visible streaks a frame in WE against about 220 here, and WE's drops are brighter and bluer
   (total rain light about 2.4× ours, also after item 11).
 - One-shot emitters burst after a layer's `starttime` fast-forward instead of during it (Freedom's halos).
+
+## Still different in 3D scenes
+
+- Neon Sunset has no sky: its nebula is a model with `"fullscreen": true` whose shader works in clip space, and
+  WebWallGL gives such a model no size.
+- Fantastic Car's glass is darker than WE's, and Razer Vortex's red glow is a little tighter.
+- Two library scenes WE wouldn't open in a test window (Night Life 2196943201, Cyberpunk Girl 2235507313) changed
+  with item 19 (mean brightness −3) and weren't compared.
+- Shimmering Particles (a 2D scene) draws its bokeh circles about half WE's size.

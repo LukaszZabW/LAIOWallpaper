@@ -40,6 +40,8 @@ scenes, and four whose cause hasn't been traced.
    **Visible effect:** smaller than expected. Only Shimmering Particles changed. Its bokeh was all orange and is now
    multi-coloured, closer to the preview, though paler. The other loose scenes look the same as before, because
    WebWallGL's substitutes for these shaders were already close.
+   Later (2026-12-09), with WebWallGL's own shader headers back in front of WE's (VERSION.md item 15), it draws
+   golden bokeh again. That is what WE itself draws in a test window; the preview image is not what WE renders.
 2. **A preset's picture settings weren't applied.** "Eyes black" (3470413879) is a black-and-white preset of a colour
    scene. WE stores its look as `wec_*` picture values (saturation 0 and so on), and the menu ignored them when you
    picked the preset, so it rendered in colour. Picking a wallpaper also kept the previous wallpaper's picture and
@@ -56,7 +58,7 @@ Confirmed by eye against the previews after the fixes:
 | Arsenal (built-in) | The wooden floor is nearly black; only the pistol and bullets catch light | 3D model lighting |
 | Fantastic Car (built-in) | The paint is duller, with weaker reflections | 3D model reflections |
 | Audiophile (built-in) | No bars | Audio-driven: no sound was playing during the run, so this is inconclusive |
-| Shimmering Particles (built-in) | Pale pastel bokeh, against the preview's saturated pink and purple | Not traced |
+| Shimmering Particles (built-in) | Pale pastel bokeh, against the preview's saturated pink and purple | Fixed 2026-12-09: golden bokeh like WE's own render (the preview differs from WE); circles about half WE's size |
 | Retro (built-in) | A tan background with a dark vignette, against the preview's cream | Not traced. The stripes and halftone dots match |
 | Neon Sunset (built-in) | The mountains are solid blue, against the preview's magenta wireframe. The sun and the grid match | Not traced |
 | Demon Core (built-in) | The core is a flat, bright orange, against the preview's dark, shaded one | Not traced (3D model?) |
