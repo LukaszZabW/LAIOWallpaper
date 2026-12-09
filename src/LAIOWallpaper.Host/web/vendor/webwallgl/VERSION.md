@@ -314,6 +314,18 @@ London at −1 h and Sydney at +10 h on the next day. The only other library sce
 Stranded (2582757782); its text layer (black, 25%, shown only in its "Scene" mode 5) isn't visible here with its
 default text either, so that is unchanged and still unverified.
 
+### Media events, one per script (2026-12-09)
+
+29. **Each script gets its own copy of a media event.** WebWallGL converted an event once and handed the same object to
+    every script. Pixels' album cover script tests `if(event.state = MediaPlaybackEvent.PLAYBACK_PLAYING)` (one `=`), so
+    it wrote PLAYING into that object, and the scripts after it (the black cover hider, "No audio playing.") saw
+    PLAYING when nothing played: a magenta square (the untextured cover, tinted) and no text. WE gives each script its
+    own event. `Lg` no longer caches the copy in `Bg`.
+    - `let e=Bg.get(t);if(e)return e;e={...t};` → `let e={...t};`, and `return Bg.set(t,e),e}` → `return e}`
+
+Result on Pixels with nothing playing: "No audio playing." and no cover, as in WE (before: the cover and no text).
+Paused and playing were already the same as WE (title, artist, tinted cover, "Paused").
+
 ## Tried and dropped (measured against WE on Jinx, 1920×1080)
 
 - **Particle instance override `rate` as an emission multiplier** instead of WebWallGL's layer time scale. WE's editor
