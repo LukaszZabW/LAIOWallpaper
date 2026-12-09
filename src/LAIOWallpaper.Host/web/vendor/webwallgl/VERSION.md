@@ -263,6 +263,35 @@ noise except Shimmering Particles, which went from a rainbow of blobs to golden 
 and after, on the 23 library scenes with a mode-6 layer, LDR bloom or a light of intensity ≠ 1, plus Jinx and tv4a:
 only LDR-bloom scenes changed beyond frame-to-frame noise. No `scene.pkg` in the library carries a `.h`.
 
+### Sprite trails (rain) like WE's (2026-12-09)
+
+Measured on a one-emitter test project (black, 1920×1080), changing one setting at a time from a plain emitter to Jinx's
+rain, in WE's test window and here: streaks above 12/255, total light, colour and peak per streak, 6 frames each.
+
+24. **Trail length uses the texture's shape.** WE's shader makes a trail size × min(maxlength, speed × length) long
+    *times the texture's height/width*. WebWallGL left that ratio out, so with WE's 32 × 128 drop the streaks were half
+    as long: 60 px against WE's 118 on the plain emitter (the visible part is about 40% of the quad in both). Now 119.
+    - `U(_e[0],_e[1],Ze,We,je,…)` → `U(_e[0],_e[1],Ze+Math.PI,We,je*(this.texAspectY||1),…)` (`texAspectY` is half the
+      height/width ratio, the same scale the plain sprite uses)
+25. **The trail texture runs the other way.** WE's drop is brightest at its leading (lower) end and fades toward the
+    tail; ours was brightest near the top and faded downward. The trail quad is turned 180° (the `+Math.PI` above).
+26. **Particle textures are sampled with 4× anisotropic filtering.** The drop is squeezed 6× across and stretched
+    lengthwise, and plain mipmapping blurs it by the larger factor both ways: a wide, dim streak (peak 131 against WE's
+    178). WE's own drop texture has mipmaps too (6 levels), so this isn't "no mipmaps": without mipmaps ours was sharper
+    than WE (peak 221). 4× fits WE best: peak 179 against 178; with Jinx's tint and opacity the colour is equal
+    (13, 15, 30) and so is the peak (20). 16× is slightly sharper than WE. Only the particle texture gets it.
+    - `o.bindTexture(o.TEXTURE_2D,this.texture.glTex),` + `EXT_texture_filter_anisotropic`, `TEXTURE_MAX_ANISOTROPY` 4
+
+Results:
+- Jinx's three rain emitters alone (the earlier test project): 228 streaks a frame against WE's 209 (before: 74), light
+  2.0–2.4 a frame against WE's 2.2–2.5 apart from WE's spikes (before: 0.9–1.0), colour 13, 16, 31 against 14, 16, 32.
+  In the wallpaper itself the rain now looks like WE's.
+- Each step on the test project, now: plain, perspective, depth spread, 5–30% opacity, Jinx's tint and its overrides
+  all within run-to-run noise of WE. Light totals are noisy (a drop close to the camera can double a frame).
+- 42 library scenes use sprite trails (WE's ember, rain and starfield presets and a few of their own). Attack on Titan,
+  Mikasa Rain (2388252422), Neutron Star, Anime Samurai Girl, sjesta v2 and The Last of Us 2 against WE: Mikasa's rain
+  is closer to WE's (more visible streaks), the others look the same at full size.
+
 ## Tried and dropped (measured against WE on Jinx, 1920×1080)
 
 - **Particle instance override `rate` as an emission multiplier** instead of WebWallGL's layer time scale. WE's editor
@@ -272,8 +301,10 @@ only LDR-bloom scenes changed beyond frame-to-frame noise. No `scene.pkg` in the
 
 ## Still different on Jinx (causes not found)
 
-- Rain shows about 375 visible streaks a frame in WE against about 220 here, and WE's drops are brighter and bluer
-  (total rain light about 2.4× ours, also after item 11).
+- WE draws drops that pass very close to the camera up to about 1000 px long; WebWallGL drops a particle that close
+  (it is culled within 5% of the eye distance), so its longest streaks stop around 430 px.
+- Attack on Titan's large glowing embers may be rounder here than WE's short ovals (one frame; a shape measure over all
+  embers found no difference).
 - One-shot emitters burst after a layer's `starttime` fast-forward instead of during it (Freedom's halos).
 
 ## Still different in 3D scenes
