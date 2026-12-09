@@ -292,6 +292,28 @@ Results:
   Mikasa Rain (2388252422), Neutron Star, Anime Samurai Girl, sjesta v2 and The Last of Us 2 against WE: Mikasa's rain
   is closer to WE's (more visible streaks), the others look the same at full size.
 
+### Wallpaper options shown in text (2026-12-09)
+
+Found on Pixels (3122339805): its countdown dates (read by a script) followed the user's settings, but the countdown
+names and cities (text layers bound to an option) and the time differences (hidden text layers a script reads) kept
+the wallpaper's defaults, at load and when changed from the menu.
+
+27. **Text layers bound to an option take its value.** WebWallGL resolves `{"user": …}` bindings when it parses the
+    scene, from project.json's defaults; the user's values are applied after (`n1`, also for every later change), and
+    that pass refreshes visibility, colour, alpha, brightness, scale, radius and volume bindings but not text. It now
+    sets the layer's text too (and the text other scripts read with `getLayerText`).
+    - `const H=Hr(L.visible);H&&H in R&&(C.visibleSelf=` gets
+      `const LT=Hr(L.text);LT&&LT in R&&C.isText&&(C.text=String(L.text?.value??""),Do.set(C.name||"",C.text));` before it
+28. **A text option keeps the user's value even when its default looks like a number.** A binding takes the user's
+    value only when it has the same kind as the default; "+1" counted as a number and a text option's value as text, so
+    Pixels' time difference never changed. A `textinput` option's string value is always taken now.
+    - `return Od(t.value)===Lk(n)?n.value:t.value}` → `…===Lk(n)||n.type==="textinput"&&typeof n.value=="string"?n.value:t.value}`
+
+Results on Pixels: name, city and time difference set at load and changed live (as the menu does) all show, e.g.
+London at −1 h and Sydney at +10 h on the next day. The only other library scene with a text-bound option is
+Stranded (2582757782); its text layer (black, 25%, shown only in its "Scene" mode 5) isn't visible here with its
+default text either, so that is unchanged and still unverified.
+
 ## Tried and dropped (measured against WE on Jinx, 1920×1080)
 
 - **Particle instance override `rate` as an emission multiplier** instead of WebWallGL's layer time scale. WE's editor
