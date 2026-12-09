@@ -9,12 +9,15 @@ namespace LAIOWallpaper.Host;
 //   --devtools             allow DevTools (F12 is not reachable behind the icons; use edge://inspect)
 //   --menu                 open the Wallpapers menu at start
 //   --diag                 log the desktop window layout and connected displays, then exit
-//   --install-startup      start with Windows (HKCU Run key), using the current arguments minus this one
-//   --uninstall-startup    remove that entry
+//   --install-startup      start with Windows (HKCU Run key), keeping --config, --log and --data
+//   --uninstall-startup    remove that entry (both also in the menu: Program settings, "Start with Windows")
+//   --startup-key <key>    tests only: an HKCU key to use instead of the Run key
 static class Program
 {
     public static bool DevTools, OpenMenu;
-    const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run", RunValue = "LAIOWallpaper";
+    const string RunValue = "LAIOWallpaper";
+    static string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    static string[] Args = [];
 
     [STAThread]
     static int Main(string[] args)
@@ -26,6 +29,8 @@ static class Program
         var configPath = Path.GetFullPath(Arg("--config", Path.Combine(appData, "LAIOWallpaper", "config.json")));
         Log.Init(Path.GetFullPath(Arg("--log", Path.Combine(localData, "LAIOWallpaper", "logs", "host.log"))));
         var dataDir = Path.GetFullPath(Arg("--data", Path.Combine(localData, "LAIOWallpaper", "WebView2")));
+        Args = args;
+        if (Arg("--startup-key", "") is { Length: > 0 } sk) RunKey = sk;
         DevTools = args.Contains("--devtools");
         OpenMenu = args.Contains("--menu");
         Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
@@ -50,7 +55,10 @@ static class Program
             return 0;
         }
         if (args.Contains("--install-startup") || args.Contains("--uninstall-startup"))
-            return Startup(args.Contains("--install-startup"), args.Where(a => a is not ("--install-startup" or "--uninstall-startup")).ToArray());
+        {
+            SetStartup(args.Contains("--install-startup"));
+            return 0;
+        }
 
         // One instance per WebView2 data folder: the installed host (default folder) and a test run with its own
         // --data folder can run side by side, but two hosts never share a profile.
@@ -80,14 +88,27 @@ static class Program
         return 0;
     }
 
-    static int Startup(bool install, string[] keepArgs)
+    /// <summary>Start with Windows: the HKCU Run entry, set to this copy of the program with this run's --config, --log
+    /// and --data (so a test copy registers itself with its own files).</summary>
+    public static void SetStartup(bool on)
     {
         using var key = Registry.CurrentUser.CreateSubKey(RunKey);
-        if (!install) { key.DeleteValue(RunValue, false); Log.Write("startup entry removed"); return 0; }
-        var exe = Environment.ProcessPath!;
-        var cmd = $"\"{exe}\"" + string.Concat(keepArgs.Select(a => " " + (a.Contains(' ') ? $"\"{a}\"" : a)));
+        if (!on) { key.DeleteValue(RunValue, false); Log.Write("startup entry removed"); return; }
+        var keep = new List<string>();
+        for (int i = 0; i < Args.Length; i++)
+            if (Args[i] is "--config" or "--log" or "--data" && i + 1 < Args.Length) { keep.Add(Args[i]); keep.Add(Args[++i]); }
+        var cmd = $"\"{Environment.ProcessPath}\"" + string.Concat(keep.Select(a => " " + (a.Contains(' ') ? $"\"{a}\"" : a)));
         key.SetValue(RunValue, cmd);
         Log.Write($"startup entry set: {cmd}");
-        return 0;
+    }
+
+    /// <summary>Whether Windows starts this copy (On), or another copy (Other: that program's path), or nothing.</summary>
+    public static (bool On, string? Other) StartupState()
+    {
+        using var key = Registry.CurrentUser.OpenSubKey(RunKey);
+        if (key?.GetValue(RunValue) is not string cmd || cmd.Trim().Length == 0) return (false, null);
+        var c = cmd.Trim();
+        var exe = c.StartsWith('"') ? c[1..Math.Max(1, c.IndexOf('"', 1))] : c.Split(' ')[0];
+        return string.Equals(exe, Environment.ProcessPath, StringComparison.OrdinalIgnoreCase) ? (true, null) : (false, exe);
     }
 }

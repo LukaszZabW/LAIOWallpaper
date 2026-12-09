@@ -52,6 +52,12 @@ const Program = (() => {
     const body = $("drBody");
     body.replaceChildren();
 
+    body.append(el("div", "dr-sec", "Startup"));
+    const st = d.startup || { on: false };
+    body.append(switchRow("Start with Windows", st.on, v => send({ startup: v }),
+      st.other ? `Windows starts another copy now (${st.other}). Switching on starts this one instead.`
+        : "Shows your wallpapers when you sign in. Don't let Wallpaper Engine start too, or the two fight over the desktop."));
+
     body.append(el("div", "dr-sec", "Performance"));
     body.append(sliderRow("Frame rate", d.defaultFps, { min: 10, max: 144, step: 1, format: x => `${x} fps`,
       hint: "For scenes that don't have their own (each wallpaper's settings can still change it). Wallpaper Engine's default is 30." },

@@ -552,6 +552,7 @@ internal sealed class HostController : Form
                 devices = AudioSpectrum.Outputs().Select(o => new { id = o.Id, name = o.Name }),
             },
             nowPlaying = config.NowPlaying,
+            startup = Program.StartupState() is var st ? new { on = st.On, other = st.Other } : null,
             playing = config.NowPlaying && nowPlaying.Running && !string.IsNullOrEmpty(title) ? new { title, artist, state } : null,
         };
     }
@@ -593,6 +594,12 @@ internal sealed class HostController : Form
             foreach (var w in walls)
                 if (SoundTarget(w) is { Type: "scene" }) await w.ApplySettingsAsync(new JsonObject { ["t"] = "settings", ["quality"] = full.DeepClone() }.ToJsonString());
             changes.Add($"quality {full.ToJsonString()}");
+        }
+        if (Has("startup", JsonValueKind.True))
+        {
+            bool on = a.GetProperty("startup").GetBoolean();
+            Program.SetStartup(on);
+            changes.Add($"start with Windows {(on ? "on" : "off")}");
         }
         bool pauseChanged = false;
         if (Has("pauseWhenFullscreen", JsonValueKind.True)) { config.PauseWhenFullscreen = a.GetProperty("pauseWhenFullscreen").GetBoolean(); pauseChanged = true; }
