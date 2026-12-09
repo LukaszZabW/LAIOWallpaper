@@ -10,6 +10,9 @@ namespace LAIOWallpaper.Host;
 /// Sends {t:"media", hasMedia, state (0 stopped, 1 playing, 2 paused), title, artist, album, albumArtist, position,
 /// duration (seconds), at (when position was true, Unix ms), thumbnail? (a data: URL, only when the cover changed)}
 /// to scenes, whose music widgets and clocks read it through WebWallGL's media source.
+/// Which session: one that is playing (Windows' current one if it plays, else the one that started playing last), so a
+/// paused browser tab that Windows still calls current doesn't hide Spotify. With nothing playing it stays on the one it
+/// follows (a paused song stays shown), else takes Windows' current one.
 /// Runs only while on; events arrive on worker threads and are passed to the UI thread.
 /// </summary>
 internal sealed class NowPlaying : IDisposable
@@ -20,6 +23,10 @@ internal sealed class NowPlaying : IDisposable
     readonly Action<string> send;
     GlobalSystemMediaTransportControlsSessionManager? manager;
     GlobalSystemMediaTransportControlsSession? session;
+    /// <summary>Every session, watched for play/pause so the choice can follow it; when each was last seen starting to play.</summary>
+    readonly List<GlobalSystemMediaTransportControlsSession> watched = [];
+    readonly Dictionary<GlobalSystemMediaTransportControlsSession, long> startedPlaying = [];
+    long playTick;
     string? coverKey, cover;
     int version;
     readonly SemaphoreSlim refreshing = new(1, 1);
@@ -45,8 +52,9 @@ internal sealed class NowPlaying : IDisposable
             if (v != version) return; // stopped meanwhile
             manager = m;
             m.CurrentSessionChanged += OnSessionChanged;
+            m.SessionsChanged += OnSessionsChanged;
             Log.Write("now playing: on");
-            Attach(m.GetCurrentSession());
+            Choose(force: true);
         }
         catch (Exception ex) { Log.Write($"now playing: unavailable: {ex.Message}"); }
     }
@@ -54,8 +62,9 @@ internal sealed class NowPlaying : IDisposable
     public void Stop()
     {
         version++;
-        if (manager != null) manager.CurrentSessionChanged -= OnSessionChanged;
+        if (manager != null) { manager.CurrentSessionChanged -= OnSessionChanged; manager.SessionsChanged -= OnSessionsChanged; }
         manager = null;
+        Unwatch();
         Detach();
         coverKey = cover = null;
         Publish(Stopped(null), Stopped(null));
@@ -84,7 +93,70 @@ internal sealed class NowPlaying : IDisposable
     }
 
     void OnSessionChanged(GlobalSystemMediaTransportControlsSessionManager m, CurrentSessionChangedEventArgs _) =>
-        ui.Post(_ => { if (manager == m) Attach(m.GetCurrentSession()); }, null);
+        ui.Post(_ => { if (manager == m) Choose(); }, null);
+
+    void OnSessionsChanged(GlobalSystemMediaTransportControlsSessionManager m, SessionsChangedEventArgs _) =>
+        ui.Post(_ => { if (manager == m) Choose(); }, null);
+
+    void OnAnyPlayback(GlobalSystemMediaTransportControlsSession s, PlaybackInfoChangedEventArgs _) =>
+        ui.Post(_ => { if (manager != null) Choose(); }, null);
+
+    static bool IsPlaying(GlobalSystemMediaTransportControlsSession s)
+    {
+        try { return s.GetPlaybackInfo()?.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing; }
+        catch { return false; } // the app went away
+    }
+
+    /// <summary>Picks the session to follow (see the class comment) and keeps every session watched.</summary>
+    void Choose(bool force = false)
+    {
+        var m = manager;
+        if (m == null) return;
+        IReadOnlyList<GlobalSystemMediaTransportControlsSession> all;
+        GlobalSystemMediaTransportControlsSession? current;
+        try { all = m.GetSessions(); current = InList(all, m.GetCurrentSession()); }
+        catch (Exception ex) { Log.Write($"now playing: can't list sessions: {ex.Message}"); return; }
+
+        // Watch them all (session objects are the same while a session lives, so this matches by reference).
+        foreach (var s in watched.Where(w => !all.Contains(w)).ToList())
+        {
+            s.PlaybackInfoChanged -= OnAnyPlayback; watched.Remove(s); startedPlaying.Remove(s);
+        }
+        foreach (var s in all.Where(s => !watched.Contains(s)))
+        {
+            s.PlaybackInfoChanged += OnAnyPlayback; watched.Add(s);
+        }
+        foreach (var s in all)
+        {
+            bool playing = IsPlaying(s);
+            if (playing && !startedPlaying.ContainsKey(s)) startedPlaying[s] = ++playTick;
+            else if (!playing) startedPlaying.Remove(s);
+        }
+
+        GlobalSystemMediaTransportControlsSession? pick =
+            current != null && startedPlaying.ContainsKey(current) ? current
+            : startedPlaying.Count > 0 ? startedPlaying.MaxBy(kv => kv.Value).Key
+            : session != null && all.Contains(session) ? session
+            : current;
+        if (force || !ReferenceEquals(pick, session)) Attach(pick);
+    }
+
+    /// <summary>The list's object for Windows' current session. GetSessions gives the same objects each time, but
+    /// GetCurrentSession a new one, so match it by app (and by play state when an app has more than one session).</summary>
+    static GlobalSystemMediaTransportControlsSession? InList(IReadOnlyList<GlobalSystemMediaTransportControlsSession> all, GlobalSystemMediaTransportControlsSession? s)
+    {
+        if (s == null) return null;
+        var same = all.Where(x => x.SourceAppUserModelId == s.SourceAppUserModelId).ToList();
+        if (same.Count <= 1) return same.Count == 1 ? same[0] : s;
+        bool playing = IsPlaying(s);
+        return same.FirstOrDefault(x => IsPlaying(x) == playing) ?? same[0];
+    }
+
+    void Unwatch()
+    {
+        foreach (var s in watched) s.PlaybackInfoChanged -= OnAnyPlayback;
+        watched.Clear(); startedPlaying.Clear();
+    }
 
     void Attach(GlobalSystemMediaTransportControlsSession? s)
     {
@@ -95,7 +167,7 @@ internal sealed class NowPlaying : IDisposable
             s.MediaPropertiesChanged += OnChanged;
             s.PlaybackInfoChanged += OnChanged;
             s.TimelinePropertiesChanged += OnChanged;
-            Log.Write($"now playing: following {s.SourceAppUserModelId}");
+            Log.Write($"now playing: following {s.SourceAppUserModelId}{(IsPlaying(s) ? " (playing)" : "")}");
         }
         _ = RefreshAsync();
     }
@@ -194,5 +266,5 @@ internal sealed class NowPlaying : IDisposable
 
     static readonly JsonSerializerOptions Json = new() { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull };
 
-    public void Dispose() { version++; Detach(); manager = null; refreshing.Dispose(); }
+    public void Dispose() { version++; Unwatch(); Detach(); manager = null; refreshing.Dispose(); }
 }
