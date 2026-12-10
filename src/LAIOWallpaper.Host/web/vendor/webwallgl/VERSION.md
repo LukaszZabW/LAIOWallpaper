@@ -359,7 +359,29 @@ Custom Square Res) shows a picture too; its slots are meant for videos, which We
 Results (Stranded, Reflection = Custom Text; word pixels against the same frame without text): strength 0.25 went
 from 0.94 of the background to 0.82, 0.5 from 0.80 to 0.64 (expected 0.75 and 0.5; the water ripple moves the
 letters between captures); strength 1 unchanged. Pixels' widgets (opaque text) unchanged. Not matched: WE draws
-the word about 60 px (of 1080) lower than this, and its whole frame darker; both left for later.
+the word about 60 px (of 1080) lower than this, and its whole frame darker; the darker frame is item 33; the word's position is below.
+
+### Ambient light as the scene sets it (2026-12-10)
+
+33. **Lit layers took the ambient colour times π.** `Ec` scaled the scene's `ambientcolor` by π (capped at 1) for
+    lit image layers and their light shader, but WE's image and particle shaders (`genericimage2/3/4`,
+    `genericparticle`, `genericropeparticle`) all use `g_LightAmbientColor` as it is: `ambient * albedo`. A scene
+    with a dim ambient (Stranded 0.302, Mountains 0.3) came out near full brightness plus its lights. Models
+    already got the plain value. Scenes with ambient 1 (sjesta v2) are unchanged by the cap either way.
+    - `function Ec(t,e){…Math.min(1,Math.max(.001,Number(n[0])||0)*Math.PI),…}` → the same without `*Math.PI`
+
+Results: only three library scenes have lit layers (`LIGHTING: 1`). Stranded at 30 s, median brightness by ring from
+the centre outward, WE / before / after: centre 105 / 147 / 102, ring 0.5 25 / 47 / 25, corners 15 / 34 / 15; frame
+median 23.3 / 45.7 / 23.3. Mountains: frame mean 126 / 191 / 110; before, its sky and planet were washed out white,
+and now they're pink and visible as in WE. This also matches spike 3, where OWE got Stranded's lighting right and
+WebWallGL was "far too bright".
+
+Not matched, Stranded's custom text: WE's word is 51 px (of 1080) lower than ours and about 7% bigger. Its ink centre
+is at 487, ours at 436, and the layer's box centre is at 455 (origin y 1250, size 719, `verticalalign` center,
+padding 32, `pointsize` 150). WebWallGL puts the canvas "middle" baseline on the box centre, which puts the ink 0.06 em
+above it; WE's ink is 0.09 em below it. No rule tried (line box of ascent+descent, with or without line gap,
+baseline-based) gives WE's offset, and other alignments couldn't be tried without repacking the scene, so it's
+left as is.
 
 ## Tried and dropped (measured against WE on Jinx, 1920×1080)
 
