@@ -478,38 +478,49 @@ Results: Mountains, both renderers started together, mean difference over 12×9 
 - **sjesta v2:** the green light in the bottom-left now pulses in both renderers on the 4 s cycle; before, ours
   stayed green. The two starts were about 1 s apart, so the phases differ.
 - **Not matched, sjesta v2:** our bottom-left corner is redder than WE's even when the green light is low
-  (R 130–145 against 83–90). The cause is our light shafts, not the lights or bloom; see "Light shafts WE doesn't
-  draw" below.
+  (R 130–145 against 83–90). The cause is our light shafts, not the lights or bloom; see "Particle systems WE
+  doesn't draw" below.
 
-### Light shafts WE doesn't draw (2026-12-10, not matched)
+### Particle systems WE doesn't draw (2026-12-10, not matched)
 
-sjesta v2 (2894296965) has three light-shaft systems (`particles/presets/light_shafts_0/1.json`, the same files as
-WE's own `assets/presets/lightshafts`). They cause our red bottom-left corner. All tests below started WE's test
-window and our host together, on copies of the scene with sounds off:
+sjesta v2 (2894296965) has particle systems that we draw and WE doesn't. They cause our red bottom-left corner.
+All tests started WE's test window and our host together, on copies of the scene with sounds off.
 
-- **Without the shafts,** our corner drops from R 136–139 to 83–88, against WE's 84–90. Turning bloom or the lights
-  off leaves the gap.
-- **In WE, hiding the shafts changes nothing;** the frame changes by −2 to +1. Hiding the fog and candles does
-  change WE's frame (up to +44), so hiding objects works in these tests.
-- **Made unmissable** (instance alpha 1, colour white, rate ×10), the shafts add up to +136 in ours and nothing in WE.
-- **Spider-Man (2987520959):** the same holds; WE's difference is exactly 0, ours up to +13.
-- **WE's own preview scene** (`previewlightshafts0`, 256×256): WE does draw the shaft there.
-  - At 256×256 it draws one narrower beam with a hard edge, and ours draws 3 broad ones. Our live count, 3, is
-    rate 0.2 × mean lifetime 14 s.
-  - Scaled to 3840×2160, WE and ours match (region difference 3.8–4.3).
+**In sjesta**
+- Hiding each system on its own:
 
-So WE draws these presets in a plain scene but not in sjesta or Spider-Man. Ruled out:
+  | System | Change in WE's frame | Change in ours |
+  |---|---|---|
+  | Fog (`fog1`) | 0–2 | up to 29 |
+  | Light shafts (`light_shafts_0`, `light_shafts_1`) | −2 to +1 | up to 58 |
+
+  - Made unmissable (alpha 1, white, rate ×10), the shafts add up to +169 in ours and nothing in WE.
+  - Hiding the candles and magic pulse together with the fog changes WE's frame by up to +44, so WE draws those
+    two.
+- Without the shafts, our corner matches WE (R 83–88 against 84–90). Turning bloom or the lights off leaves the gap.
+- In Spider-Man (2987520959), WE's shafts don't show either: hiding them changes WE's frame by exactly 0, and ours by
+  up to +13.
+
+**Probes**, in WE's own `previewlightshafts0` scene scaled to 3840×2160:
+- **Position:** WE draws its preview shaft when the object sits at the top edge (y 2162). Moved to the centre or to
+  (188, 548), WE draws nothing and ours draws it. Scene settings (camerafade, near/far planes) made no difference;
+  an earlier run that suggested they did didn't repeat.
+- **Emitter type:** one fixed shaft particle from a `boxrandom` emitter draws the same in WE and ours, to the pixel.
+  The same particle from `sphererandom` doesn't show in WE at all.
+- **Speed keys:**
+  - A `sphererandom` system without `speedmin`/`speedmax` (with `colorrandom`) is never drawn by WE, from 0.5 s to
+    12 s. Its twin with explicit `speedmin`/`speedmax` 0 is drawn like ours from the first frame.
+  - A `sphererandom` emitter with directions `0 0 0` isn't drawn either.
+  - But speed keys aren't the rule. With `speedmin`/`speedmax` 0 added, sjesta's shaft presets still aren't drawn.
+    WE does draw sjesta's magic pulse and candles, which have no speed keys.
+
+No rule fits all of these, so nothing was changed: 288 emitters in the library are `sphererandom` without speed
+keys, and a wrong rule would hide particles everywhere. Also ruled out:
 - `starttime` (WE still drew nothing after 45 s)
-- the texture (RG88, red 255 everywhere, shape in green)
-- the preset files
-- scene size
-- a missing `renderer` (light_shafts_0 has one)
+- the shaft texture (RG88, drawn correctly from a box emitter)
+- the preset files, which are the same as WE's own
 
-WE's log shows no errors. 30 library scenes use these presets, so nothing is hidden or dimmed until WE's rule is
-known.
-
-Also seen and not investigated: hiding sjesta's fog changes WE's frame in the upper left (rows 2–4 of 9) and ours
-lower down (rows 3–8), so our fog may sit lower than WE's.
+WE's log shows no errors.
 
 ## Tried and dropped (measured against WE on Jinx, 1920×1080)
 
