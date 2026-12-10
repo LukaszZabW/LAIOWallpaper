@@ -376,12 +376,13 @@ median 23.3 / 45.7 / 23.3. Mountains: frame mean 126 / 191 / 110; before, its sk
 and now they're pink and visible as in WE. This also matches spike 3, where OWE got Stranded's lighting right and
 WebWallGL was "far too bright".
 
-Not matched, Stranded's custom text: WE's word is 51 px (of 1080) lower than ours and about 7% bigger. Its ink centre
+Not matched, Stranded's custom text: WE's word is 51 px (of 1080) lower than ours and slightly bigger (about 3%
+wider and 8% taller; WE's grab was 1936×1119, so this isn't a clean measurement). Its ink centre
 is at 487, ours at 436, and the layer's box centre is at 455 (origin y 1250, size 719, `verticalalign` center,
 padding 32, `pointsize` 150). WebWallGL puts the canvas "middle" baseline on the box centre, which puts the ink 0.06 em
-above it; WE's ink is 0.09 em below it. No rule tried (line box of ascent+descent, with or without line gap,
-baseline-based) gives WE's offset, and other alignments couldn't be tried without repacking the scene, so it's
-left as is.
+above it (19 px at 1080); WE's is 32 px below it. WE's placement rule wasn't found: estimates from Arial's metrics
+(a line box of ascent plus descent, with or without the line gap) put the ink near the box centre, not below it.
+Other alignments couldn't be compared without repacking the scene, so it's left as is.
 
 ### Videos for image options (2026-12-10)
 
