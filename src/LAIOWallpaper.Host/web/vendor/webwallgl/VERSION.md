@@ -478,49 +478,48 @@ Results: Mountains, both renderers started together, mean difference over 12×9 
 - **sjesta v2:** the green light in the bottom-left now pulses in both renderers on the 4 s cycle; before, ours
   stayed green. The two starts were about 1 s apart, so the phases differ.
 - **Not matched, sjesta v2:** our bottom-left corner is redder than WE's even when the green light is low
-  (R 130–145 against 83–90). The cause is our light shafts, not the lights or bloom; see "Particle systems WE
-  doesn't draw" below.
+  (R 130–145 against 83–90). It goes away when our light shafts are hidden. WE's test window dropped those
+  shafts, and that window turned out to drop particles on its own; see "Particles in WE's test window can't be
+  trusted" below.
 
-### Particle systems WE doesn't draw (2026-12-10, not matched)
+### Animations without keyframes (2026-12-10, rainbow skull 2361320655)
 
-sjesta v2 (2894296965) has particle systems that we draw and WE doesn't. They cause our red bottom-left corner.
-All tests started WE's test window and our host together, on copies of the scene with sounds off.
+39. **An animation with no keyframes keeps the saved value.** The skull's hue-shift `speed` carries an `animation`
+    block with options but no `c0` channel; WE uses its `value` (0.2) and cycles the hue at about 72°/s. Our
+    controller returned an empty list, so the speed was 0 and the hue stood still.
+    - Change: the controller's `applyTo` returns the base value when there are no channels.
+    - It's the only such animation in the library.
+    - Result, both renderers started together: WE's hue moves 360 → 67 → 139 → 197° across four pairs and ours
+      204 → 268 → 337 → 35°. That's the same rate; the 2 s phase gap is the start time. Before, ours stayed at 250°.
 
-**In sjesta**
-- Hiding each system on its own:
+### Particles in WE's test window can't be trusted (2026-12-10)
 
-  | System | Change in WE's frame | Change in ours |
-  |---|---|---|
-  | Fog (`fog1`) | 0–2 | up to 29 |
-  | Light shafts (`light_shafts_0`, `light_shafts_1`) | −2 to +1 | up to 58 |
+The particle findings from earlier on 2026-12-10 rested on single launches of WE's `-playInWindow` test window.
+Repeated launches show that this window drops particles itself, so those findings are withdrawn and the renderer is
+unchanged for them.
 
-  - Made unmissable (alpha 1, white, rate ×10), the shafts add up to +169 in ours and nothing in WE.
-  - Hiding the candles and magic pulse together with the fog changes WE's frame by up to +44, so WE draws those
-    two.
-- Without the shafts, our corner matches WE (R 83–88 against 84–90). Turning bloom or the lights off leaves the gap.
-- In Spider-Man (2987520959), WE's shafts don't show either: hiding them changes WE's frame by exactly 0, and ours by
-  up to +13.
+**Repeat test:** WE only, 8 launches each, every frame measured.
+- **Probe scene:** five `sphererandom` systems, 3840×2160, systems at the left, right and centre.
+  - The result held within a launch.
+  - In 2 launches every system was drawn. In 6, everything left of the scene's centre line was missing: both left
+    systems, and the left half of the centre one.
+  - Speed and colour keys didn't decide it. The earlier "no speed keys" probe sat on the left and its speed-0 twin on
+    the right.
+- **Attack on Titan (2900121895):** WE draws the leaves, which our first sweep frame had missed. Left-half movement in
+  WE was about 5,000 changed pixels in 5 launches and about 1,000 in 3; ours was 6,500–14,700 in every launch.
 
-**Probes**, in WE's own `previewlightshafts0` scene scaled to 3840×2160:
-- **Position:** WE draws its preview shaft when the object sits at the top edge (y 2162). Moved to the centre or to
-  (188, 548), WE draws nothing and ours draws it. Scene settings (camerafade, near/far planes) made no difference;
-  an earlier run that suggested they did didn't repeat.
-- **Emitter type:** one fixed shaft particle from a `boxrandom` emitter draws the same in WE and ours, to the pixel.
-  The same particle from `sphererandom` doesn't show in WE at all.
-- **Speed keys:**
-  - A `sphererandom` system without `speedmin`/`speedmax` (with `colorrandom`) is never drawn by WE, from 0.5 s to
-    12 s. Its twin with explicit `speedmin`/`speedmax` 0 is drawn like ours from the first frame.
-  - A `sphererandom` emitter with directions `0 0 0` isn't drawn either.
-  - But speed keys aren't the rule. With `speedmin`/`speedmax` 0 added, sjesta's shaft presets still aren't drawn.
-    WE does draw sjesta's magic pulse and candles, which have no speed keys.
+**Earlier findings now unreliable:**
+- sjesta v2 (2894296965): fog and light shafts missing in WE. This was the red bottom-left corner.
+- Spider-Man (2987520959): light shafts missing in WE.
+- WE's preview shaft "only at the top edge".
+- "Emitter type" and "speed keys" results.
 
-No rule fits all of these, so nothing was changed: 288 emitters in the library are `sphererandom` without speed
-keys, and a wrong rule would hide particles everywhere. Also ruled out:
-- `starttime` (WE still drew nothing after 45 s)
-- the shaft texture (RG88, drawn correctly from a box emitter)
-- the preset files, which are the same as WE's own
+**The authors' previews show these systems**: 千百度 (2297567710) shows its light shafts and Attack on Titan its
+leaves.
 
-WE's log shows no errors.
+**Not explained:** sjesta's candles and magic pulse (spritetrail and refract materials) were drawn on the left in
+every launch. Mikasa's ash (1858185932) was absent in WE in both launches, including from the original package.
+Nothing here was checked in WE's real wallpaper mode.
 
 ## Tried and dropped (measured against WE on Jinx, 1920×1080)
 
