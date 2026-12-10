@@ -453,6 +453,33 @@ Results:
     - **Still different:** horizontally WE sits 18 px further at depth 0.32, the same for every layer of a depth. That
       is the cursor term: WE's cursor was outside its test window and the x mapping used in the test is a guess.
 
+### Animated lights (2026-12-10, Mountains 2518584315)
+
+38. **A light's radius and intensity can be animated.** WebWallGL animated a light's colour but not its `radius` or
+    `intensity`: they stayed at the saved value. Mountains' centre light stayed at intensity 2 while WE fades it to
+    about 0, and two lights kept radius 930 while WE grows them to about 4000. So our centre was too bright and our
+    left side too dark.
+    - Changes:
+      - `radius` and `intensity` were added to the animated fields (`objectAnimations`).
+      - A light's `radius` writes to `lightRadius`, the field the light code reads (`G`).
+    - In the library, only Mountains and sjesta v2 animate these. No other object field is animated without
+      support.
+
+Results: Mountains, both renderers started together, mean difference over 12×9 regions inside the frame:
+
+| | Before | After |
+|---|---|---|
+| Region difference | 25.5–25.9 | 2.7–3.7 |
+| Mean RGB | 136/104/110 | 145/121/127 |
+| WE's mean RGB | 145/121/128 | 145/121/127 |
+
+- **Scene time matters.** WE's own frame darkens from 142 to 133 (red) over 35 s as the light colours animate. So these
+  comparisons only hold when both start together.
+- **sjesta v2:** the green light in the bottom-left now pulses in both renderers on the 4 s cycle; before, ours
+  stayed green. The two starts were about 1 s apart, so the phases differ.
+- **Not matched, sjesta v2:** our bottom-left corner is redder than WE's even when the green light is low
+  (R 130–145 against 83–90). That area has a static light and bloom, which this change doesn't touch.
+
 ## Tried and dropped (measured against WE on Jinx, 1920×1080)
 
 - **Particle instance override `rate` as an emission multiplier** instead of WebWallGL's layer time scale. WE's editor
