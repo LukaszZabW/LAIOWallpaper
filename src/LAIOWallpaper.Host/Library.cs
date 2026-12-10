@@ -24,8 +24,9 @@ internal sealed class Library : IDisposable
     static readonly string[] VideoExt = { ".mp4", ".webm", ".mkv", ".mov", ".avi", ".m4v" };
     static readonly JsonDocumentOptions JsonOpts = new() { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip };
 
-    readonly List<string> roots;
+    volatile List<string> roots;
     readonly List<FileSystemWatcher> watchers = new();
+    readonly object scanGate = new(); // a rescan and a change of folders never overlap
     readonly System.Threading.Timer debounce;
     volatile IReadOnlyList<LibraryItem> items = Array.Empty<LibraryItem>();
 
@@ -36,7 +37,7 @@ internal sealed class Library : IDisposable
 
     public Library(IEnumerable<string> roots)
     {
-        this.roots = roots.Select(r => Path.GetFullPath(r)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        this.roots = Clean(roots);
         debounce = new System.Threading.Timer(_ => Rescan(), null, Timeout.Infinite, Timeout.Infinite);
     }
 
@@ -48,9 +49,29 @@ internal sealed class Library : IDisposable
         Path.Combine(weDir, "projects", "defaultprojects"),
     };
 
+    static List<string> Clean(IEnumerable<string> roots) => roots.Select(r => Path.GetFullPath(r)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
+    /// <summary>The menu changed the folders: stop watching the old ones, rescan, watch the new ones. Keys change with
+    /// the folders' order, so the menu gets the new list (Changed).</summary>
+    public void SetRoots(IEnumerable<string> next)
+    {
+        lock (scanGate)
+        {
+            foreach (var w in watchers) w.Dispose();
+            watchers.Clear();
+            roots = Clean(next);
+            Log.Write($"library: folders now {string.Join(" | ", roots)}");
+        }
+        Start();
+    }
+
+    /// <summary>How many wallpapers the folder at this index holds (presets included).</summary>
+    public int CountIn(int rootIndex) => items.Count(i => i.Key.StartsWith(rootIndex + ":", StringComparison.Ordinal));
+
     public void Start()
     {
         Rescan();
+        lock (scanGate)
         foreach (var r in roots.Where(Directory.Exists))
         {
             try
@@ -94,6 +115,7 @@ internal sealed class Library : IDisposable
 
     void Rescan()
     {
+        lock (scanGate)
         try
         {
             var t0 = Environment.TickCount64;
@@ -124,7 +146,7 @@ internal sealed class Library : IDisposable
     static bool SameItem(LibraryItem a, LibraryItem b) =>
         a.Key == b.Key && a.Title == b.Title && a.Type == b.Type && a.PreviewFile == b.PreviewFile && a.Supported == b.Supported;
 
-    static string SourceName(string root)
+    public static string SourceName(string root)
     {
         var r = root.Replace('/', '\\').ToLowerInvariant();
         if (r.Contains(@"\workshop\")) return "Workshop";

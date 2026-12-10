@@ -151,7 +151,7 @@ select {
 .row { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 6px 12px; padding: 7px 0; border-bottom: 1px solid #1f262f; }
 .row[hidden] { display: none; }
 .row > label, .row > .lbl { min-width: 0; overflow-wrap: anywhere; }
-.row .hint { grid-column: 1 / -1; color: var(--faint); font-size: 12px; margin-top: -2px; }
+.row .hint { grid-column: 1 / -1; color: var(--faint); font-size: 12px; margin-top: -2px; overflow-wrap: anywhere; }
 .row.wide { grid-template-columns: 1fr; }
 .row.off { opacity: 0.55; }
 .img-pick { display: flex; align-items: center; gap: 6px; min-width: 0; }

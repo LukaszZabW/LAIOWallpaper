@@ -103,7 +103,52 @@ const Program = (() => {
     body.lastChild.id = "prNow";
     status();
 
+    body.append(el("div", "dr-sec", "Wallpaper folders"));
+    const lib = d.library || { custom: false, folders: [] };
+    const paths = lib.folders.map(f => f.path);
+    for (const f of lib.folders) {
+      const row = el("div", "row");
+      const lab = el("label", null, f.name);
+      const box = el("div", "img-pick");
+      const count = el("span", "img-name", !f.exists ? "Not found" : f.count === 1 ? "1 wallpaper" : `${f.count} wallpapers`);
+      box.append(count);
+      if (lib.folders.length > 1) {
+        const rm = el("button", "btn", "Remove");
+        rm.addEventListener("click", () => setFolders(paths.filter(p => p !== f.path)));
+        box.append(rm);
+      }
+      row.append(lab, box, el("div", "hint", f.path));
+      body.append(row);
+    }
+    const actions = el("div", "row");
+    const add = el("button", "btn", "Add folder…");
+    add.style.justifySelf = "start";
+    add.addEventListener("click", async () => {
+      let path = null;
+      try { path = await host.call("pickfolder", {}); } catch (e) { host.toast(e.message || String(e), true); return; }
+      if (path) setFolders([...paths, path]);
+    });
+    const box = el("div", "img-pick");
+    if (lib.custom) {
+      const reset = el("button", "btn", "Use Wallpaper Engine's");
+      reset.addEventListener("click", () => setFolders(null));
+      box.append(reset);
+    }
+    actions.append(add, box, el("div", "hint", "The menu lists every subfolder with a project.json, as Wallpaper Engine keeps them, and notices new ones by itself."));
+    body.append(actions);
+
     $("drFoot").replaceChildren();
+  }
+
+  /** Library folders change at once (not coalesced like a slider): the panel redraws with the new list and counts. */
+  async function setFolders(list) {
+    try {
+      const d = await host.call("setprogram", { libraryFolders: list });
+      if (!open_) return;
+      const scroll = $("drBody").scrollTop;
+      data = d; render();
+      $("drBody").scrollTop = scroll;
+    } catch (e) { host.toast(e.message || String(e), true); }
   }
 
   async function open(quiet) {

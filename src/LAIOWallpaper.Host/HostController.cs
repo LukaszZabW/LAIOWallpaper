@@ -289,6 +289,8 @@ internal sealed class HostController : Form
             audio.SetDevice(config.Audio?.Device);
             if (config.NowPlaying) await nowPlaying.StartAsync(); else if (nowPlaying.Running) nowPlaying.Stop();
             config.OtherSoundPlaying = otherSound.Playing != null; // the watcher follows the new config on the next tick
+            var roots = (config.LibraryFolders ?? Library.DefaultRoots(config.WallpaperEngineDir)).Select(Path.GetFullPath).ToList();
+            if (!roots.SequenceEqual(library.Roots, StringComparer.OrdinalIgnoreCase)) _ = Task.Run(() => library.SetRoots(roots));
             await BuildAsync("config reloaded");
         });
         menu.Items.Add(new ToolStripSeparator());
@@ -332,6 +334,7 @@ internal sealed class HostController : Form
             case "reset": return await ResetAsync(Arg("device"), Arg("path"));
             case "importwe": return await ImportWeAsync(Arg("device"), Arg("path"));
             case "pickimage": return PickImage(Arg("current"));
+            case "pickfolder": return PickFolder();
             case "program": return ProgramDto();
             case "setprogram": return await SetProgramAsync(args);
             default: throw new InvalidOperationException($"unknown command {cmd}");
@@ -506,6 +509,13 @@ internal sealed class HostController : Form
         return dlg.ShowDialog(menu) == DialogResult.OK ? dlg.FileName : null;
     }
 
+    /// <summary>Windows' folder dialog, for a library folder.</summary>
+    string? PickFolder()
+    {
+        using var dlg = new FolderBrowserDialog { Description = "Choose a folder of wallpapers (each in a subfolder with a project.json, as Wallpaper Engine keeps them)", UseDescriptionForTitle = true, ShowNewFolderButton = false };
+        return dlg.ShowDialog(menu) == DialogResult.OK ? dlg.SelectedPath : null;
+    }
+
     async Task<object?> ResetAsync(string device, string path)
     {
         var (d, t, wall, folder, schema) = SettingsTarget(device, path);
@@ -558,6 +568,11 @@ internal sealed class HostController : Form
             muteWhenOtherSound = config.MuteWhenOtherSound,
             otherSound = config.MuteWhenOtherSound ? otherSound.Playing : null,
             otherSoundWatching = otherSound.Running,
+            library = new
+            {
+                custom = config.LibraryFolders != null,
+                folders = library.Roots.Select((r, i) => new { path = r, name = Library.SourceName(r), exists = Directory.Exists(r), count = library.CountIn(i) }),
+            },
             startup = Program.StartupState() is var st ? new { on = st.On, other = st.Other } : null,
             playing = config.NowPlaying && nowPlaying.Running && !string.IsNullOrEmpty(title) ? new { title, artist, state } : null,
         };
@@ -647,6 +662,31 @@ internal sealed class HostController : Form
             // Scenes take their media source when they load: reload the ones that have a scene.
             foreach (var w in walls.Where(w => w.NeedsAudio).ToList()) { await w.RefreshBridgeAsync(); w.ReloadContent("Now Playing switched"); }
             changes.Add($"now playing {(config.NowPlaying ? "on" : "off")}");
+        }
+        if (a.TryGetProperty("libraryFolders", out var lf) && lf.ValueKind is JsonValueKind.Array or JsonValueKind.Null)
+        {
+            // null: Wallpaper Engine's folders. A list: those folders, in that order; a new one must exist (one already
+            // listed may be missing, e.g. an unplugged drive, and stays until removed).
+            var defaults = Library.DefaultRoots(config.WallpaperEngineDir).Select(Path.GetFullPath).ToList();
+            List<string> next;
+            if (lf.ValueKind == JsonValueKind.Null) next = defaults;
+            else
+            {
+                next = new();
+                foreach (var e in lf.EnumerateArray())
+                {
+                    var p = e.ValueKind == JsonValueKind.String ? e.GetString() : null;
+                    if (string.IsNullOrWhiteSpace(p) || !Path.IsPathFullyQualified(p)) throw new InvalidOperationException("That isn't a full folder path.");
+                    var full = Path.GetFullPath(p).TrimEnd('\\');
+                    if (full.Length == 2) full += "\\"; // "D:" -> "D:\"
+                    if (!Directory.Exists(full) && !library.Roots.Contains(full, StringComparer.OrdinalIgnoreCase))
+                        throw new InvalidOperationException($"There's no folder at {full}.");
+                    if (!next.Contains(full, StringComparer.OrdinalIgnoreCase)) next.Add(full);
+                }
+            }
+            config.LibraryFolders = next.SequenceEqual(defaults, StringComparer.OrdinalIgnoreCase) ? null : next;
+            await Task.Run(() => library.SetRoots(next));
+            changes.Add($"library folders {(config.LibraryFolders == null ? "Wallpaper Engine's" : string.Join(" | ", next))}");
         }
         if (changes.Count > 0) Log.Write($"menu: program settings: {string.Join("; ", changes)}");
         settingsSave.Stop(); settingsSave.Start();
