@@ -237,7 +237,7 @@ const Settings = (() => {
         break;
       }
       case "scenetexture": {
-        // A picture of your own: Windows' file dialog (host "pickimage"); the setting keeps the picture's path.
+        // A picture or video of your own: Windows' file dialog (host "pickimage"); the setting keeps the file's path.
         row = el("div", "row");
         const lab = el("label", null, label);
         const box = el("div", "img-pick");

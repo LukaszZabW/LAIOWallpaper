@@ -383,6 +383,22 @@ above it; WE's ink is 0.09 em below it. No rule tried (line box of ascent+descen
 baseline-based) gives WE's offset, and other alignments couldn't be tried without repacking the scene, so it's
 left as is.
 
+### Videos for image options (2026-12-10)
+
+34. **An image option can take a video.** User files (`Na`) loaded only pictures and GIFs, so a slot meant for a video
+    (Retro Room's "Custom Video", used through a blend effect's second texture) couldn't show one. A file ending in
+    .mp4, .webm, .m4v or .mov now plays in a hidden, muted, looping `<video>`. Each new frame
+    (`requestVideoFrameCallback`) is uploaded into the slot's own texture, saving and restoring the bound texture, so
+    any slot shows it: a layer's own texture or an effect's. Frames are scaled to at most 2048 px on the long side.
+    The video pauses and resumes with the scene (`videoPairs`), plays again when the page shows after being hidden
+    (a suspended page pauses its media), and is removed when the option changes (`videoCtl.stop`, which the option
+    change already calls) or the scene is disposed (`videoTextures`).
+    - in `Na`, before the GIF branch: `if(/\.(mp4|webm|m4v|mov)(\?|$)/i.test(P)){…return Q}`
+
+Results: Retro Room with TV Screen = Custom Square Res and a 1280×720 test clip: the clip plays inside the TV and
+moves from frame to frame. Clearing the option removes the video element and brings back the scene's own texture;
+setting it again plays it again. Pixels' PNG and animated GIF options load as before.
+
 ## Tried and dropped (measured against WE on Jinx, 1920×1080)
 
 - **Particle instance override `rate` as an emission multiplier** instead of WebWallGL's layer time scale. WE's editor

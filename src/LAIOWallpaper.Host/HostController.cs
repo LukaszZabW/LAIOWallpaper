@@ -503,7 +503,7 @@ internal sealed class HostController : Form
     /// The path it returns is checked again when the menu sets it.</summary>
     string? PickImage(string current)
     {
-        using var dlg = new OpenFileDialog { Title = "Choose a picture", Filter = UserImages.DialogFilter, CheckFileExists = true, RestoreDirectory = true };
+        using var dlg = new OpenFileDialog { Title = "Choose a picture or video", Filter = UserImages.DialogFilter, CheckFileExists = true, RestoreDirectory = true };
         var dir = Path.GetDirectoryName(UserImages.LocalPath(current) ?? "");
         dlg.InitialDirectory = !string.IsNullOrEmpty(dir) && Directory.Exists(dir) ? dir : Environment.GetFolderPath(Environment.SpecialFolder.MyPictures);
         return dlg.ShowDialog(menu) == DialogResult.OK ? dlg.FileName : null;
