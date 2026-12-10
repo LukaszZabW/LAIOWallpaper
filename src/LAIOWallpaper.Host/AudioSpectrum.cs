@@ -8,15 +8,28 @@ namespace LAIOWallpaper.Host;
 /// What the speakers play, as 64 frequency bands per channel (0..1), the shape Wallpaper Engine's audio-reactive
 /// scenes expect and WebWallGL's AudioSource takes. WASAPI loopback capture of the chosen output device (or the
 /// default one, followed when it changes; a chosen device that is gone falls back to the default);
-/// a 2048-point FFT per channel; bands log-spaced from 40 Hz to 16 kHz; -60..-10 dBFS mapped to 0..1;
-/// instant attack and a short decay so bars fall smoothly. Silence (WASAPI sends nothing) decays to zero.
+/// a 2048-point FFT per channel. Bands and levels follow Wallpaper Engine's, as measured against it on the same music
+/// (see <see cref="BandCentreHz"/> and <see cref="Level"/>): one 23.4 Hz bin per band up to band 29, then wider bands
+/// up to about 14 kHz; 60 dB from 0 to 1, the high bands boosted. No smoothing between updates (WE's bars jump
+/// as much up as down from frame to frame). Silence (WASAPI sends nothing) decays to zero.
 /// Runs only while some wallpaper needs it.
 /// </summary>
 internal sealed class AudioSpectrum : IDisposable
 {
     public const int Bands = 64;
     const int N = 2048, M = 11; // FFT size, log2(N)
-    const float MinHz = 40, MaxHz = 16000, FloorDb = -60, CeilDb = -10, Decay = 0.82f;
+    const float Decay = 0.82f;
+
+    /// <summary>Centre of band <paramref name="b"/> (0..63) in Hz. Measured: the FFT bin of 2048 at 48 kHz whose level
+    /// tracks WE's band best was band + 1 up to band 29 and 4.774e-5 x band^3.95 above (band 40: bin ~100, 2.3 kHz;
+    /// band 63: bin ~610, 14 kHz).</summary>
+    static double BandCentreHz(double b) => 48000.0 / 2048 * (b <= 0 ? b + 1 : Math.Max(b + 1, 4.774e-5 * Math.Pow(b, 3.95)));
+
+    /// <summary>A band's 0..1 value from its peak level (dB, a full-scale sine = 0): 0 at -65 dB, 1 at -5 dB, both
+    /// 1.15 dB lower for each band above 29 (-104 dB to -44 dB at band 63), which boosts the treble. Fitted side by side with WE on
+    /// the same music: first by matching each band's spread of values to its spread of levels, then so that each group of
+    /// 8 bands has about WE's average (WE's bars still swing further).</summary>
+    static float Level(int b, double db) => (float)Math.Clamp((db - (-65 - 1.15 * Math.Max(0, b - 29))) / 60, 0, 1);
 
     readonly object gate = new();
     readonly float[][] ring = { new float[N], new float[N] };
@@ -159,18 +172,16 @@ internal sealed class AudioSpectrum : IDisposable
                 double hzPerBin = (double)sampleRate / N;
                 for (int i = 0; i < Bands; i++)
                 {
-                    double lo = MinHz * Math.Pow(MaxHz / MinHz, (double)i / Bands), hi = MinHz * Math.Pow(MaxHz / MinHz, (double)(i + 1) / Bands);
-                    // Bins whose centre lies in [lo, hi); a band narrower than a bin (the low end: a bin is ~23 Hz)
-                    // takes the bin nearest its centre, so it is never read from a bin below the band.
-                    int k0 = (int)Math.Ceiling(lo / hzPerBin), k1 = (int)Math.Ceiling(hi / hzPerBin) - 1;
-                    if (k1 < k0) k0 = k1 = (int)Math.Round(Math.Sqrt(lo * hi) / hzPerBin);
+                    // The bins between this band's centre and its neighbours' (midpoints); a narrow band takes the bin
+                    // nearest its centre.
+                    double lo = (BandCentreHz(i - 1) + BandCentreHz(i)) / 2, hi = (BandCentreHz(i) + BandCentreHz(i + 1)) / 2;
+                    int k0 = (int)Math.Ceiling(lo / hzPerBin), k1 = (int)Math.Floor(hi / hzPerBin);
+                    if (k1 < k0) k0 = k1 = (int)Math.Round(BandCentreHz(i) / hzPerBin);
                     k0 = Math.Clamp(k0, 1, N / 2 - 1); k1 = Math.Clamp(k1, k0, N / 2 - 1);
                     double peak = 0;
                     for (int k = k0; k <= k1; k++) peak = Math.Max(peak, Math.Sqrt(fft[k].X * fft[k].X + fft[k].Y * fft[k].Y));
                     double amp = peak * 4; // 1/N scaling * 2 (one-sided) / 0.5 (Hann gain) -> sine amplitude
-                    double db = 20 * Math.Log10(amp + 1e-12);
-                    float v = (float)Math.Clamp((db - FloorDb) / (CeilDb - FloorDb), 0, 1);
-                    b[i] = Math.Max(v, b[i] * Decay);
+                    b[i] = Level(i, 20 * Math.Log10(amp + 1e-12));
                 }
             }
             return ((float[])bands[0].Clone(), (float[])bands[1].Clone());

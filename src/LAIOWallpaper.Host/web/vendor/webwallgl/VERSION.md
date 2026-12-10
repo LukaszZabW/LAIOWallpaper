@@ -400,6 +400,41 @@ Results: Retro Room with TV Screen = Custom Square Res and a 1280×720 test clip
 moves from frame to frame. Clearing the option removes the video element and brings back the scene's own texture;
 setting it again plays it again. Pixels' PNG and animated GIF options load as before.
 
+### Audio as WE gives it, and particle control points (2026-12-10, Spider-Man: Across the Spider-Verse, 2987520959)
+
+35. **The host's spectrum is used as it comes.** The host's 64 bands (`audioBridge`, pump in `Yn`) went through an
+    automatic gain (`rm().gainFor`: the loudest band raised toward 0.92, up to 12×) and the 16 and 32 bands were the
+    averages of groups of 64. WE's 16 and 32 bands are the maximum of each group (measured: probe bars for 32 and 64
+    bands drawn side by side in WE agreed to 0.002 on average), and WE has no such gain: a gain fitted on one half of
+    a 30 s recording predicted the other half's levels (within 7% per band). The host now matches WE's levels itself
+    (see the host's `AudioSpectrum`), so the gain would only distort them.
+    - in `Yn`'s pump: `const G=R.gainFor(L.left,L.right,H,W);` → `const G=1;`
+    - its group helper `P`: `G+=H[Q];L[W]=G/(ae-ie)` → `G=Math.max(G,H[Q]);L[W]=G`
+    (WebWallGL's own system-audio path `Y3` and the simulated stream are unchanged; the host doesn't use them.)
+
+36. **Control points: worldspace, instance positions, and a limited reach.** Three things a particle system's control
+    points do in WE that WebWallGL didn't:
+    - `flags` bit 2 (WE's "Worldspace") places the point in the scene, not relative to the system: `_cpPos` converts
+      it with `worldToLocal`.
+    - A layer's `instanceoverride` `controlpointN` sets that point's position (it was stored and never read).
+    - A `controlpointattract` with no `threshold` acted on every particle, however far. WE's own assets write
+      9999, 20000 or 99999 when they want that, so an unset one isn't unlimited; it is now 500. That is the
+      distance at which Spider-Man's birds behave as in WE (linux-wallpaperengine uses 1000, halved to 500).
+    - `controlpoint` maps add `worldSpace:(Ee(s.flags,0)&2)!==0`; `_cpPos` reads `this._ov["controlpoint"+e]`;
+      the attract default `Ee(a.threshold,0)` → `Ee(a.threshold,500)`.
+
+Results:
+- Spider-Man's birds (three repelling points at the ledge's height, worldspace, positioned by the layer) were thrown
+  20,000 units off screen; now the flock crosses the bottom of the screen left to right. In 70 pairs of frames grabbed
+  from WE and from here at the same time, it is in the same place in each pair.
+- Audio, with the host's new levels: the probe's 64 bars here and in WE, grabbed together on the same music, now
+  correlate 0.62 per bar and frame (before: −0.04). Each group of 8 bands has about WE's average (low 0.32 / WE 0.27,
+  top 0.54 / 0.41).
+- Spider-Man's colour split (the bass of the 16 bands, `smoothstep(0.5, 1)`) is on in 43% of frames here and 46% in
+  WE, from 87% against WE's 77%. It now flicks with the kick drum, as in WE, instead of staying on.
+- Still different: WE's bars swing 1.3 to 2.2 times as far from frame to frame. A wider swing took the averages below
+  WE's, and the averages were kept.
+
 ## Tried and dropped (measured against WE on Jinx, 1920×1080)
 
 - **Particle instance override `rate` as an emission multiplier** instead of WebWallGL's layer time scale. WE's editor
