@@ -492,6 +492,30 @@ Results: Mountains, both renderers started together, mean difference over 12×9 
     - Result, both renderers started together: WE's hue moves 360 → 67 → 139 → 197° across four pairs and ours
       204 → 268 → 337 → 35°. That's the same rate; the 2 s phase gap is the start time. Before, ours stayed at 250°.
 
+### Cloud speed from the compiled declaration (2026-12-10, Shiganshina 2408570055)
+
+40. **A setting declared in both shader stages takes its default from the declaration that's compiled.** WE's
+    clouds effect declares `g_CloudSpeeds` twice:
+    - in the vertex shader as a `vec2`, default `0.01 -0.02` (used when `PERSPECTIVE` is 0);
+    - in the fragment shader as a `vec4`, default `0.01 0.01 -0.02 -0.02`, inside the `#if PERSPECTIVE` branch.
+
+    Our annotation reader ignores `#if`, so the fragment default won, and the vec2 got `0.01 0.01`. The second
+    cloud layer drifted at +0.01 instead of −0.02.
+    - Change: `wwMergeAnn` merges both stages' annotations. When both declare the same setting on the same uniform
+      with different types, it keeps the one whose type matches the compiled uniform.
+    - Scope: across WE's assets and the library, only the clouds shader (both of its versions) declares a setting
+      this way. Nine library scenes rely on the default speed.
+    - How it was found: with the clouds frozen (speed `0 0`) ours matched WE (difference 0.2). The gap was all
+      drift. A test effect that paints `g_Time` showed both clocks run from the start, about 1.7 s apart.
+
+| Scene, both started together | Before | After |
+|---|---|---|
+| Shiganshina (2408570055) | 8.1 | 3.3 |
+| Mikasa (2299870684) | 7.1 | 2.8 |
+| Cloudy forest (1269545194) | 4.2 | 4.3 (gap is something else, not investigated) |
+
+The rest after the fix is the 1.7 s start gap.
+
 ### Particles in WE's test window can't be trusted (2026-12-10)
 
 The particle findings from earlier on 2026-12-10 rested on single launches of WE's `-playInWindow` test window.
