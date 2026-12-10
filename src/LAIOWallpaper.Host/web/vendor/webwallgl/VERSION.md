@@ -512,9 +512,14 @@ Results: Mountains, both renderers started together, mean difference over 12×9 
 |---|---|---|
 | Shiganshina (2408570055) | 8.1 | 3.3 |
 | Mikasa (2299870684) | 7.1 | 2.8 |
-| Cloudy forest (1269545194) | 4.2 | 4.3 (gap is something else, not investigated) |
+| Cloudy forest (1269545194) | 4.2 | 4.3 (sets its own speed; the gap is start time only, see below) |
 
 The rest after the fix is the 1.7 s start gap.
+
+**Cloudy forest (2026-12-11):** one image and the older clouds shader with an explicit speed (`0.02 -0.02`), so the
+default above doesn't apply. Frozen (speed `0 0`) it matches WE (0.4). Over a 12-pair sequence, every WE frame
+matches our frame about 2.5 pairs (≈2.2 s) later at 1.0–1.3, the same lag from start to end. A speed difference would
+make that lag drift. Nothing to change.
 
 ### Particles in WE's test window can't be trusted (2026-12-10)
 
@@ -544,6 +549,14 @@ leaves.
 **Not explained:** sjesta's candles and magic pulse (spritetrail and refract materials) were drawn on the left in
 every launch. Mikasa's ash (1858185932) was absent in WE in both launches, including from the original package.
 Nothing here was checked in WE's real wallpaper mode.
+
+**Snow (2084207616, 2026-12-11):** with each system on its own, the whole gap (3.4–4.6) is the two `Fog` systems
+(wind-blur, sprite trails 1500–2400 units wide, alpha 0.02, emitters off-screen left at x −1157 and −797). Everything
+else, water effects included, is within 0.2. WE drew no fog in 5 launches; ours adds up to 17 levels in bands along
+the top and bottom. A black test project with one copy of that system, run in several directions, showed WE's light
+stopping at the centre column (or drawn left of it in one launch), the same half-screen drop as above. No direction
+rule held up, so sprite trails are unchanged. The author's preview is brighter than WE's frame where ours adds the
+fog (top right 99 against 94, ours 106), which suggests WE draws it outside the test window. Not settled.
 
 ## Tried and dropped (measured against WE on Jinx, 1920×1080)
 
