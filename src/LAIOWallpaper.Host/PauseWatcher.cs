@@ -9,6 +9,7 @@ namespace LAIOWallpaper.Host;
 /// all of them while the session is locked or the user paused from the tray, and a single monitor while the
 /// foreground window covers that whole monitor (a fullscreen game or video). Maximized windows count only when
 /// "pauseWhenMaximized" is on: Wallpaper Engine's default is "maximized: keep running", "fullscreen: pause".
+/// With "pauseWhenOtherAppFocused", every monitor pauses while any app (not the desktop or the shell) has the focus.
 /// WebView2 does no occlusion throttling for a window under Progman (spike 1), so without this a wallpaper keeps
 /// rendering behind a game.
 /// </summary>
@@ -22,14 +23,14 @@ internal sealed class PauseWatcher : IDisposable
 
     readonly Func<IReadOnlyList<WallpaperWindow>> walls;
     readonly Action changed;
-    readonly Func<bool> fullscreenRule, maximizedRule;
+    readonly Func<bool> fullscreenRule, maximizedRule, focusRule;
     readonly System.Windows.Forms.Timer timer = new() { Interval = 1000 };
     bool locked, busy;
     public bool Manual { get; set; }
 
-    public PauseWatcher(Func<IReadOnlyList<WallpaperWindow>> walls, Func<bool> fullscreenRule, Func<bool> maximizedRule, Action changed)
+    public PauseWatcher(Func<IReadOnlyList<WallpaperWindow>> walls, Func<bool> fullscreenRule, Func<bool> maximizedRule, Func<bool> focusRule, Action changed)
     {
-        this.walls = walls; this.fullscreenRule = fullscreenRule; this.maximizedRule = maximizedRule; this.changed = changed;
+        this.walls = walls; this.fullscreenRule = fullscreenRule; this.maximizedRule = maximizedRule; this.focusRule = focusRule; this.changed = changed;
         timer.Tick += async (_, _) => await EvaluateAsync();
         SystemEvents.SessionSwitch += OnSessionSwitch;
     }
@@ -53,10 +54,11 @@ internal sealed class PauseWatcher : IDisposable
             string who = "";
             bool full = fullscreenRule(), max = maximizedRule();
             Rectangle? cover = full || max ? CoveringForeground(full, max, out who) : null;
+            string? focused = focusRule() && ForegroundApp() is { } app ? $"app in focus: {Cls(app)}" : null;
             bool any = false;
             foreach (var w in walls().ToList())
             {
-                string? why = locked ? "session locked" : Manual ? "paused from tray" : null;
+                string? why = locked ? "session locked" : Manual ? "paused from tray" : focused;
                 if (why == null && cover is { } r && r.Contains(w.Display.Bounds)) why = $"window in front: {who}";
                 if ((why != null) != w.Paused) { await w.SetPausedAsync(why != null, why ?? "nothing covers it"); any = true; }
             }
@@ -70,12 +72,8 @@ internal sealed class PauseWatcher : IDisposable
     static Rectangle? CoveringForeground(bool fullscreen, bool maximized, out string who)
     {
         who = "";
-        var fg = GetForegroundWindow();
-        if (fg == IntPtr.Zero || Pid(fg) == Environment.ProcessId) return null;
-        var root = GetAncestor(fg, GA_ROOT);
-        if (root != IntPtr.Zero) fg = root;
+        if (ForegroundApp() is not { } fg) return null;
         var cls = Cls(fg);
-        if (ShellClasses.Contains(cls) || !IsWindowVisible(fg) || IsIconic(fg) || IsCloaked(fg)) return null;
         if (IsZoomed(fg))
         {
             if (!maximized) return null;
@@ -92,6 +90,18 @@ internal sealed class PauseWatcher : IDisposable
         if (!GetWindowRect(fg, out var r)) return null;
         who = cls;
         return r.ToRectangle();
+    }
+
+    /// <summary>The foreground window's top-level window when it belongs to an app: not ours, not the desktop or the
+    /// shell (taskbar, Start, Task View), and visible. Null otherwise, also for the moment between two windows.</summary>
+    static IntPtr? ForegroundApp()
+    {
+        var fg = GetForegroundWindow();
+        if (fg == IntPtr.Zero || Pid(fg) == Environment.ProcessId) return null;
+        var root = GetAncestor(fg, GA_ROOT);
+        if (root != IntPtr.Zero) fg = root;
+        if (ShellClasses.Contains(Cls(fg)) || !IsWindowVisible(fg) || IsIconic(fg) || IsCloaked(fg)) return null;
+        return fg;
     }
 
     public void Dispose()

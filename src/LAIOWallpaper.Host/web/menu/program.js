@@ -80,6 +80,8 @@ const Program = (() => {
       "Games and fullscreen video: the monitor they cover stops drawing."));
     body.append(switchRow("Pause behind maximized windows", d.pauseWhenMaximized, v => send({ pauseWhenMaximized: v }),
       "Off keeps wallpapers running, as Wallpaper Engine does by default."));
+    body.append(switchRow("Pause while another app is focused", d.pauseWhenOtherAppFocused, v => send({ pauseWhenOtherAppFocused: v }),
+      "Every monitor stops drawing until you click the desktop or the taskbar. This menu doesn't count."));
     body.append(el("div", "dr-note", "Everything also pauses while the PC is locked, and from the tray icon."));
 
     body.append(el("div", "dr-sec", "Sound"));

@@ -102,6 +102,9 @@ internal sealed class HostConfig
     /// <summary>Also suspend it while the foreground window is maximized on that monitor (Wallpaper Engine's
     /// "maximized: pause"). Off by default, like WE.</summary>
     public bool PauseWhenMaximized { get; set; }
+    /// <summary>Suspend every wallpaper while another app has the focus, i.e. anything but the desktop, the taskbar,
+    /// Start or this program's own windows (Wallpaper Engine's "other application focused: pause"). Off by default.</summary>
+    public bool PauseWhenOtherAppFocused { get; set; }
     /// <summary>Frame-rate cap for scenes that don't set their own "fps" (Wallpaper Engine's default is 30).</summary>
     public int DefaultFps { get; set; } = 30;
     /// <summary>Scene rendering quality for every scene (WebWallGL's). Left out = its defaults.</summary>

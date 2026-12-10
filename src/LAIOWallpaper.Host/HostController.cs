@@ -44,7 +44,7 @@ internal sealed class HostController : Form
         Text = "LAIOWallpaper controller";
         input = new InputForwarder(() => walls, () => layout, icons);
         // this.config: the field, which "Reload config" and the menu replace or change, not the constructor argument.
-        pause = new PauseWatcher(() => walls, () => this.config.PauseWhenFullscreen, () => this.config.PauseWhenMaximized, UpdateInputRegistration);
+        pause = new PauseWatcher(() => walls, () => this.config.PauseWhenFullscreen, () => this.config.PauseWhenMaximized, () => this.config.PauseWhenOtherAppFocused, UpdateInputRegistration);
         nowPlaying = new NowPlaying(BroadcastMedia);
         otherSound = new OtherSound(OnOtherSound);
         audio.SetDevice(config.Audio?.Device);
@@ -559,6 +559,7 @@ internal sealed class HostController : Form
             },
             pauseWhenFullscreen = config.PauseWhenFullscreen,
             pauseWhenMaximized = config.PauseWhenMaximized,
+            pauseWhenOtherAppFocused = config.PauseWhenOtherAppFocused,
             audio = new
             {
                 muted = config.Audio?.Muted ?? false, volume = config.Audio?.Volume ?? 100, device = config.Audio?.Device,
@@ -583,7 +584,7 @@ internal sealed class HostController : Form
 
     /// <summary>
     /// args: any of {defaultFps, quality: {antiAliasing, particles, postProcessing}, pauseWhenFullscreen,
-    /// pauseWhenMaximized, audio: {muted, volume, device ("" = default output)}, nowPlaying}. Each is checked, written
+    /// pauseWhenMaximized, pauseWhenOtherAppFocused, audio: {muted, volume, device ("" = default output)}, nowPlaying}. Each is checked, written
     /// into the running config and applied to the running wallpapers; the file is saved shortly after.
     /// </summary>
     async Task<object?> SetProgramAsync(JsonElement a)
@@ -625,7 +626,8 @@ internal sealed class HostController : Form
         bool pauseChanged = false;
         if (Has("pauseWhenFullscreen", JsonValueKind.True)) { config.PauseWhenFullscreen = a.GetProperty("pauseWhenFullscreen").GetBoolean(); pauseChanged = true; }
         if (Has("pauseWhenMaximized", JsonValueKind.True)) { config.PauseWhenMaximized = a.GetProperty("pauseWhenMaximized").GetBoolean(); pauseChanged = true; }
-        if (pauseChanged) { changes.Add($"pause fullscreen={config.PauseWhenFullscreen} maximized={config.PauseWhenMaximized}"); await pause.EvaluateAsync(); }
+        if (Has("pauseWhenOtherAppFocused", JsonValueKind.True)) { config.PauseWhenOtherAppFocused = a.GetProperty("pauseWhenOtherAppFocused").GetBoolean(); pauseChanged = true; }
+        if (pauseChanged) { changes.Add($"pause fullscreen={config.PauseWhenFullscreen} maximized={config.PauseWhenMaximized} focus={config.PauseWhenOtherAppFocused}"); await pause.EvaluateAsync(); }
 
         if (a.TryGetProperty("audio", out var ae) && ae.ValueKind == JsonValueKind.Object)
         {

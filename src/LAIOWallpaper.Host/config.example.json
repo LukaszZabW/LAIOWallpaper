@@ -39,6 +39,8 @@
   "pauseWhenFullscreen": true,
   // ...and, if true, while a maximized window is in front on it (Wallpaper Engine's default is to keep running).
   "pauseWhenMaximized": false,
+  // ...and, if true, everywhere while another app has the focus (anything but the desktop, taskbar or this menu).
+  "pauseWhenOtherAppFocused": false,
   // The rest of these are easiest to set from the gear in the Wallpapers menu.
   // Frame-rate cap for scenes without their own "fps".
   "defaultFps": 30,
