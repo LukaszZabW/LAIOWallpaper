@@ -435,6 +435,24 @@ Results:
 - Still different: WE's bars swing 1.3 to 2.2 times as far from frame to frame. A wider swing took the averages below
   WE's, and the averages were kept.
 
+37. **Mouse parallax moves each layer by its distance from the centre, in every scene.** WebWallGL had two formulas.
+    "legacy" shifts every layer of a depth by the same amount, and that amount is zero with the cursor in the middle.
+    "mirage" shifts a layer by (its anchor − the scene centre + the cursor term) × depth × amount, so layers far from
+    the centre move even with the cursor centred. Only one workshop scene used mirage; now every scene does
+    (`Sv`), unless a scene sets `parallaxFormula` itself.
+    - **Found on** Spider-Man's audio bars. WE draws two bar groups hanging under the ledge, and we hid them behind
+      it. With parallax off, both renders lined up within 1 px.
+    - **Measured** with a probe scene: circles at depths 0.32, 0.12, 1.0 and 0 at different distances from the
+      centre, and audio bar layers at 0.32. WE's cursor was copied into our page.
+      - With legacy, circles at the same depth were 66 px apart from each other (−39.8 to +25.7) against WE.
+      - With mirage, every layer of a depth is off by the same amount; vertically that is 0.0 to 0.1 px.
+      - Bar layers move exactly like image layers at the same depth.
+    - **Library check.** On five parallax scenes from the library (Friends, Mountains, Freedom, Mikasa, House of the
+      Dragon), mirage was as close to WE as legacy or closer every time (mean difference 26.7/26.6, 27.9/28.2,
+      14.6/15.3, 15.1/15.5, 12.6/12.7).
+    - **Still different:** horizontally WE sits 18 px further at depth 0.32, the same for every layer of a depth. That
+      is the cursor term: WE's cursor was outside its test window and the x mapping used in the test is a guess.
+
 ## Tried and dropped (measured against WE on Jinx, 1920×1080)
 
 - **Particle instance override `rate` as an emission multiplier** instead of WebWallGL's layer time scale. WE's editor
