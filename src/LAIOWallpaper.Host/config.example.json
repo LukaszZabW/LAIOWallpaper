@@ -33,8 +33,21 @@
       "volume": 20,
       // Picture adjustments, each 0-100 with 50 = unchanged. The menu's Settings panel sets all of these.
       "picture": { "brightness": 45, "saturation": 60 }
+      // A scene or video monitor can play a playlist (one of "playlists" below): the fields above are then the
+      // wallpaper it shows now, and the playlist changes them on its timer.
+      // "playlist": "Evenings"
     }
   ],
+  // Playlists (the menu's "Playlists" filter makes and edits them, or imports Wallpaper Engine's). Each wallpaper
+  // keeps its own settings. "minutes" between changes; "order" "shuffle" (never the same one twice in a row) or
+  // "inOrder"; "countWhilePaused" lets the timer run while the monitor is paused; "fade" goes through black.
+  // "playlists": [
+  //   { "name": "Evenings", "minutes": 60, "order": "shuffle", "countWhilePaused": false, "fade": true,
+  //     "items": [
+  //       { "type": "scene", "path": "C:/Program Files (x86)/Steam/steamapps/workshop/content/431960/1269545194", "volume": 20 },
+  //       { "type": "video", "path": "C:/Videos/wallpaper.mp4" }
+  //     ] }
+  // ],
   // Suspend a monitor's wallpaper while a fullscreen app (game, video player) is in front on it.
   "pauseWhenFullscreen": true,
   // ...and, if true, while a maximized window is in front on it (Wallpaper Engine's default is to keep running).

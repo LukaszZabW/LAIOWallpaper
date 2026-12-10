@@ -18,6 +18,7 @@
     <button data-type="scene">Scenes</button>
     <button data-type="video">Videos</button>
     <button data-type="preset">Presets</button>
+    <button data-type="playlists">Playlists</button>
   </div>
   <select id="sort" aria-label="Sort">
     <option value="new">Newest first</option>
@@ -35,10 +36,18 @@
 
 <div class="bar">
   <span id="count" class="count"></span>
+  <button class="btn" id="selectBtn" title="Pick wallpapers for a playlist">Select</button>
   <label class="toggle"><input type="checkbox" id="unsupported"> Show ones that can't play yet <span id="unsupportedCount"></span></label>
 </div>
 
 <main id="grid" class="grid" aria-live="polite"></main>
+<div id="selbar" class="selbar" hidden>
+  <span id="selCount"></span>
+  <label class="sel-to">Add to <select id="selTarget" aria-label="Playlist"></select></label>
+  <input id="selName" type="text" maxlength="60" aria-label="New playlist name" hidden>
+  <button class="btn primary" id="selAdd">Add</button>
+  <button class="btn" id="selCancel">Cancel</button>
+</div>
 <aside id="drawer" class="drawer" aria-label="Wallpaper settings" hidden>
   <header class="dr-head">
     <div class="dr-titles"><div class="dr-kicker" id="drKicker">Settings</div><h2 id="drTitle"></h2></div>
@@ -51,6 +60,7 @@
 
 <script src="settings.js"></script>
 <script src="program.js"></script>
+<script src="playlists.js"></script>
 <script src="menu.js"></script>
 </body>
 </html>

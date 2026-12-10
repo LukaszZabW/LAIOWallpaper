@@ -38,6 +38,8 @@
     if (document.hidden) wasPlaying = !v.paused;
     else if (wasPlaying && v.paused) v.play().catch(() => {});
   });
+  // First frame showing (or the video failed): a playlist change fades this page in now (WallpaperWindow.FadeIn).
+  for (const ev of ["playing", "error"]) v.addEventListener(ev, () => dispatchEvent(new Event("laio-ready")), { once: true });
   v.addEventListener("error", () => {
     const e = document.getElementById("error");
     e.hidden = false;

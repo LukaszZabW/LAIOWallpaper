@@ -129,10 +129,13 @@
     if (q.get("pic") && inst.canvas) inst.canvas.style.filter = pictureFilter(JSON.parse(q.get("pic")));
     if (pending) { const p = pending; pending = null; applySettings(p); }
     media?.hello(); // the host answers with what is playing now
+    // First frame drawn: a playlist change fades this page in now (WallpaperWindow.FadeIn).
+    requestAnimationFrame(() => requestAnimationFrame(() => dispatchEvent(new Event("laio-ready"))));
   } catch (e) {
     window.laioScene.state = "failed";
     window.laioScene.error = String(e && e.message || e);
     show("Can't render this scene: " + window.laioScene.error);
+    dispatchEvent(new Event("laio-ready"));
   }
 })();
 </script>

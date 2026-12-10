@@ -1,6 +1,7 @@
 // LAIOWallpaper: Wallpapers menu. Talks to the host over window.chrome.webview:
 //   call(cmd, args) -> {id, cmd, args}; the host answers {id, ok, result | error}.
-//   The host also pushes {event: "library", data} when the library folders change.
+//   The host also pushes {event: "library", data} when the library folders change, and {event: "state", data}
+//   when a playlist changes a monitor's wallpaper.
 // Titles, tags and notes come from Workshop authors: they only ever go into textContent, never into HTML.
 "use strict";
 
@@ -29,6 +30,10 @@ const S = {
   applying: null,     // key being applied
   known: null,        // library keys seen when the menu opened
   fresh: new Set(),   // keys that appeared while the menu is open
+  playlists: [],
+  stateAt: 0,         // when the monitors' state arrived (playlist countdowns run from it)
+  selecting: false,   // picking wallpapers for a playlist
+  picked: [],         // their keys, in the order picked
 };
 
 const TYPE_LABEL = { scene: "Scene", video: "Video", preset: "Preset", web: "Web", unknown: "Unknown" };
@@ -47,6 +52,10 @@ if (webview) {
       m.ok ? p.resolve(m.result) : p.reject(new Error(m.error || "failed"));
     } else if (m && m.event === "library") {
       setLibrary(m.data, true);
+      render();
+    } else if (m && m.event === "state") {
+      applyState(m.data);
+      followDrawer();
       render();
     } else if (m && m.event === "error") {
       toast(String(m.data), true);
@@ -67,6 +76,8 @@ function setLibrary(items, live) {
 
 function applyState(st) {
   S.monitors = st.monitors;
+  S.playlists = st.playlists || [];
+  S.stateAt = Date.now();
   setLibrary(st.library, false);
   if (!S.sel || !S.monitors.some(m => m.device === S.sel)) S.sel = (S.monitors.find(m => m.primary) || S.monitors[0] || {}).device;
 }
@@ -82,6 +93,8 @@ function render() {
   renderMonitors();
   renderDetail();
   renderGrid();
+  renderSelectBar();
+  Playlists.refresh();
 }
 
 function renderMonitors() {
@@ -135,6 +148,29 @@ function renderDetail() {
       btn.addEventListener("click", () => run(() => call("clear", { device: m.device, what: "background" }), "Background removed"));
       line.append(btn);
     } else line.append(el("span", null, "with its own background"));
+  } else if (m.entry.playlist) {
+    const pl = m.entry.playlist;
+    line.append(el("span", null, "Playlist"), el("b", null, pl.name));
+    const next = el("button", "btn", "Next");
+    next.addEventListener("click", () => run(() => call("playlistnext", { device: m.device }), "Next wallpaper"));
+    const plSet = el("button", "btn", "Playlist settings");
+    plSet.addEventListener("click", () => Playlists.open(pl.name));
+    const stop = el("button", "btn danger", "Stop playlist");
+    stop.addEventListener("click", () => run(() => call("playliststop", { device: m.device }), "The playlist stopped; this wallpaper stays"));
+    line.append(next, plSet, stop);
+    d.append(line);
+    const now = el("div", "d-line");
+    now.append(el("span", null, "Now:"), el("b", null, (it && it.title) || "(not in the library)"),
+      el("span", "d-sub", `(${pl.position > 0 ? pl.position : "?"} of ${pl.count})`));
+    const left = el("span", "d-sub pl-left");
+    left.dataset.until = String(S.stateAt + pl.nextIn * 1000);
+    left.dataset.waiting = pl.waiting ? "1" : "";
+    now.append(left, el("span", "d-sub", `· ${pl.order === "inOrder" ? "in order" : "shuffled"}`));
+    now.append(settingsButton(m));
+    d.append(now);
+    tickCountdown();
+    d.append(el("div", "d-hint", "Click a wallpaper to show it instead (the playlist stops), or a playlist to play that one."));
+    return;
   } else {
     line.append(el("span", null, TYPE_LABEL[m.entry.type] || m.entry.type), el("b", null, (it && it.title) || "(not in the library)"));
     line.append(settingsButton(m));
@@ -148,6 +184,16 @@ function renderDetail() {
     : "Click a wallpaper to show it on this monitor."));
 }
 
+// "next in 42 min", counted down locally between state updates.
+function tickCountdown() {
+  for (const s of document.querySelectorAll(".pl-left")) {
+    if (s.dataset.waiting) { s.textContent = "· waits while paused"; continue; }
+    const secs = Math.max(0, Math.round((+s.dataset.until - Date.now()) / 1000));
+    s.textContent = "· next in " + (secs < 60 ? `${secs} s` : secs < 5400 ? `${Math.round(secs / 60)} min` : `${Math.round(secs / 3600 * 10) / 10} h`);
+  }
+}
+setInterval(tickCountdown, 1000);
+
 function settingsButton(m) {
   const b = el("button", "btn primary", "Settings");
   b.addEventListener("click", () => Settings.open(m.device));
@@ -155,7 +201,8 @@ function settingsButton(m) {
 }
 
 function matches(i) {
-  if (S.type !== "all" && i.type !== S.type) return false;
+  if (S.type !== "all" && S.type !== "playlists" && i.type !== S.type) return false;
+  if (S.selecting && !["scene", "video", "preset"].includes(i.type)) return false;
   if (!S.q) return true;
   const hay = (i.title + " " + i.tags.join(" ") + " " + (TYPE_LABEL[i.type] || "") + " " + i.source).toLowerCase();
   return S.q.split(/\s+/).every(w => hay.includes(w));
@@ -164,6 +211,13 @@ function matches(i) {
 function renderGrid() {
   const grid = $("grid");
   const m = selected();
+  if (S.type === "playlists" && !S.selecting) {
+    const n = S.playlists.length;
+    $("count").textContent = n ? `${n} playlist${n === 1 ? "" : "s"}` : "No playlists yet";
+    $("unsupportedCount").textContent = "";
+    grid.replaceChildren(Playlists.cards());
+    return;
+  }
   const cur = currentItem(m);
   const all = S.library.filter(matches);
   const usable = all.filter(i => i.supported);
@@ -185,7 +239,9 @@ function renderGrid() {
   for (const i of shown) {
     const t = el("button", "tile");
     t.dataset.key = i.key;
-    if (cur && cur.key === i.key) t.classList.add("current");
+    if (cur && cur.key === i.key && !S.selecting) t.classList.add("current");
+    const pickedAt = S.selecting ? S.picked.indexOf(i.key) : -1;
+    if (pickedAt >= 0) t.classList.add("picked");
     if (S.applying === i.key) t.classList.add("applying");
     if (!i.supported) { t.disabled = true; t.title = i.note || "Can't play yet"; }
 
@@ -197,6 +253,7 @@ function renderGrid() {
       thumb.append(img);
     } else thumb.append(el("div", "ph", (i.title[0] || "?").toUpperCase()));
     const badges = el("div", "badges");
+    if (pickedAt >= 0) badges.append(el("span", "badge now", `✓ ${pickedAt + 1}`));
     badges.append(el("span", "badge", TYPE_LABEL[i.type] || i.type));
     if (cur && cur.key === i.key) badges.append(el("span", "badge now", "On this monitor"));
     if (S.fresh.has(i.key) || now - i.added < 2 * DAY) badges.append(el("span", "badge new", "New"));
@@ -207,7 +264,7 @@ function renderGrid() {
     meta.append(el("div", "title", i.title));
     meta.append(el("div", "sub", i.supported ? [i.source, ...(i.type === "preset" && i.note ? [i.note] : i.tags.slice(0, 2))].join(" · ") : i.note || "Can't play yet"));
     t.append(meta);
-    if (i.supported) t.addEventListener("click", () => assign(i));
+    if (i.supported) t.addEventListener("click", () => S.selecting ? pick(i) : assign(i));
     frag.append(t);
   }
   if (!shown.length) frag.append(el("div", "empty", S.library.length ? "Nothing matches." : "Reading the wallpaper library…"));
@@ -233,15 +290,78 @@ async function run(fn, done) {
   try {
     applyState(await fn());
     toast(done);
-    // The monitor's wallpaper may have changed under an open settings drawer: reopen it for what's there now.
-    if (Settings.device) {
-      const m = S.monitors.find(x => x.device === Settings.device);
-      if (m && currentItem(m)) Settings.open(m.device, true); else Settings.close();
-    }
+    followDrawer();
   } catch (e) {
     toast(e.message || String(e), true);
   }
   render();
+}
+
+// The monitor's wallpaper may have changed under an open settings drawer: reopen it for what's there now.
+function followDrawer() {
+  if (!Settings.device) return;
+  const m = S.monitors.find(x => x.device === Settings.device);
+  if (m && currentItem(m)) Settings.open(m.device, true); else Settings.close();
+}
+
+// ---------------------------------------------------------------- picking wallpapers for a playlist
+
+function startSelect() {
+  S.selecting = true; S.picked = [];
+  if (S.type === "playlists") setType("all");
+  toast("Click wallpapers to pick them, then add them to a playlist");
+  render();
+}
+
+function endSelect() { S.selecting = false; S.picked = []; render(); }
+
+function pick(i) {
+  const at = S.picked.indexOf(i.key);
+  if (at >= 0) S.picked.splice(at, 1); else S.picked.push(i.key);
+  renderGrid(); renderSelectBar();
+}
+
+function renderSelectBar() {
+  const bar = $("selbar");
+  bar.hidden = !S.selecting;
+  $("selectBtn").hidden = S.selecting;
+  if (!S.selecting) return;
+  const n = S.picked.length;
+  $("selCount").textContent = n ? `${n} wallpaper${n === 1 ? "" : "s"} picked` : "Pick wallpapers to add";
+  const sel = $("selTarget");
+  const keep = sel.value;
+  sel.replaceChildren();
+  for (const p of S.playlists) { const o = el("option", null, p.name); o.value = "pl:" + p.name; sel.append(o); }
+  const o = el("option", null, "New playlist…"); o.value = "new"; sel.append(o);
+  if ([...sel.options].some(x => x.value === keep)) sel.value = keep;
+  $("selName").hidden = sel.value !== "new";
+  if (!$("selName").value) $("selName").value = nextName();
+  $("selAdd").disabled = !n;
+}
+
+function nextName() {
+  for (let k = S.playlists.length + 1; ; k++) { const n = `Playlist ${k}`; if (!S.playlists.some(p => p.name.toLowerCase() === n.toLowerCase())) return n; }
+}
+
+async function addPicked() {
+  const sel = $("selTarget").value;
+  const name = sel === "new" ? $("selName").value.trim() : sel.slice(3);
+  if (!name) { toast("Give the playlist a name.", true); return; }
+  if (sel === "new" && S.playlists.some(p => p.name.toLowerCase() === name.toLowerCase())) { toast(`There's already a playlist called "${name}".`, true); return; }
+  try {
+    const r = await call("playlistadd", { name, keys: S.picked, device: S.sel });
+    applyState(r.state);
+    toast(`${r.created ? "Made" : "Added to"} "${name}": ${r.added} wallpaper${r.added === 1 ? "" : "s"}` + (r.skipped ? `, ${r.skipped} already in it or can't go in a playlist` : ""));
+    S.selecting = false; S.picked = []; $("selName").value = "";
+    setType("playlists");
+    Playlists.open(name);
+  } catch (e) { toast(e.message || String(e), true); }
+  render();
+}
+
+function setType(t) {
+  S.type = t;
+  for (const x of $("filters").querySelectorAll("button")) x.classList.toggle("on", x.dataset.type === t);
 }
 
 let toastTimer = 0;
@@ -261,15 +381,17 @@ $("q").addEventListener("keydown", e => { if (e.key === "Escape") { e.target.val
 $("sort").addEventListener("change", e => { S.sort = e.target.value; renderGrid(); });
 $("unsupported").addEventListener("change", e => { S.showUnsupported = e.target.checked; renderGrid(); });
 for (const b of $("filters").querySelectorAll("button")) {
-  b.addEventListener("click", () => {
-    S.type = b.dataset.type;
-    for (const x of $("filters").querySelectorAll("button")) x.classList.toggle("on", x === b);
-    renderGrid();
-  });
+  b.addEventListener("click", () => { setType(b.dataset.type); renderGrid(); });
 }
+$("selectBtn").addEventListener("click", startSelect);
+$("selCancel").addEventListener("click", endSelect);
+$("selAdd").addEventListener("click", addPicked);
+$("selTarget").addEventListener("change", renderSelectBar);
+document.addEventListener("keydown", e => { if (e.key === "Escape" && S.selecting && $("drawer").hidden) endSelect(); });
 
 Settings.init({ call, toast });
 Program.init({ call, toast });
+Playlists.init({ call, toast, apply: applyState, render, selected, preview, startSelect, state: () => S });
 
 (async () => {
   try { applyState(await call("state")); }

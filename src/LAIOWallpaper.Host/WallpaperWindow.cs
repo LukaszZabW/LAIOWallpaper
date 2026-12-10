@@ -90,6 +90,12 @@ internal sealed class WallpaperWindow : Form
         core.LaunchingExternalUriScheme += (_, a) => { a.Cancel = true; OpenExternally(a.Uri, "external scheme"); };
         core.ProcessFailed += OnProcessFailed;
         core.WebMessageReceived += OnWebMessage;
+        if (FadeIn)
+            fadeScriptId = await core.AddScriptToExecuteOnDocumentCreatedAsync(
+                "addEventListener('laio-ready',()=>window.chrome.webview.postMessage({t:'ready'}),{once:true});" +
+                // This runs before <html> exists: hide it as soon as it's inserted, before the first paint.
+                "(()=>{const h=()=>{const e=document.documentElement;if(e)e.style.opacity='0';return !!e;};" +
+                "if(!h())new MutationObserver((_,o)=>{if(h())o.disconnect();}).observe(document,{childList:true});})();");
 
         if (Config.Type == "video") ShowVideo();
         else if (Config.Type == "scene")
@@ -221,6 +227,9 @@ internal sealed class WallpaperWindow : Form
     /// </summary>
     void OnWebMessage(object? sender, CoreWebView2WebMessageReceivedEventArgs a)
     {
+        if (FadeIn && !ready.Task.IsCompleted && a.WebMessageAsJson == "{\"t\":\"ready\"}"
+            && ((a.Source ?? "").StartsWith($"https://{SceneHost}/", StringComparison.OrdinalIgnoreCase) || (a.Source ?? "").StartsWith($"https://{AppHost}/", StringComparison.OrdinalIgnoreCase)))
+        { ready.TrySetResult(); return; }
         if (!NeedsAudio) return;
         string src = a.Source ?? "";
         bool trusted = src.StartsWith($"https://{SceneHost}/", StringComparison.OrdinalIgnoreCase)
@@ -445,6 +454,45 @@ internal sealed class WallpaperWindow : Form
         lastExternalOpen = now;
         try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); }
         catch (Exception ex) { Log.Write($"{Who} could not open {url}: {ex.Message}"); }
+    }
+
+    // ---------------------------------------------------------------- playlist changes
+
+    /// <summary>When set before <see cref="InitAsync"/> (a playlist changing wallpapers): the page stays black until
+    /// it reports its first frame (the "laio-ready" event of scene.html and video.html, see <see cref="Ready"/>), and
+    /// <see cref="FadeInAsync"/> then shows it.</summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)] public bool FadeIn { get; init; }
+    readonly TaskCompletionSource ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    string? fadeScriptId;
+    /// <summary>Completes when the page has drawn (or failed to): only with <see cref="FadeIn"/>.</summary>
+    public Task Ready => ready.Task;
+
+    /// <summary>Fades the page in, and drops the start-black script so later reloads (a crash, the tray) show normally.</summary>
+    public async Task FadeInAsync(int ms)
+    {
+        if (!IsAlive() || View.CoreWebView2 == null) return;
+        var core = View.CoreWebView2;
+        try
+        {
+            if (fadeScriptId != null) { core.RemoveScriptToExecuteOnDocumentCreated(fadeScriptId); fadeScriptId = null; }
+            await core.ExecuteScriptAsync($"(()=>{{const h=document.documentElement;h.animate([{{opacity:0}},{{opacity:1}}],{{duration:{ms}}});h.style.opacity='';}})();0");
+        }
+        catch (Exception ex) { Log.Write($"{Who} fade in: {ex.Message}"); }
+    }
+
+    /// <summary>Fades the page out to the window's black background and silences it, for a playlist change. The
+    /// window stays (black) until the caller disposes it, so nothing behind it shows in between.</summary>
+    public async Task FadeOutAsync(int ms)
+    {
+        if (!IsAlive() || View.CoreWebView2 == null || Paused) return;
+        var core = View.CoreWebView2;
+        try
+        {
+            core.PostWebMessageAsJson("{\"t\":\"settings\",\"volume\":0}");
+            await core.ExecuteScriptAsync($"document.documentElement.animate([{{opacity:1}},{{opacity:0}}],{{duration:{ms},fill:'forwards'}});0");
+            await Task.Delay(ms + 50);
+        }
+        catch (Exception ex) { Log.Write($"{Who} fade out: {ex.Message}"); }
     }
 
     // ---------------------------------------------------------------- pause, input, layout

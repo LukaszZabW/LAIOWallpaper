@@ -42,6 +42,48 @@ internal sealed class MonitorConfig
     public MonitorConfig? Background { get; set; }
     /// <summary>Forward mouse input to the page. Defaults to true for "web" and "scene" (cursor effects, parallax), false for "video".</summary>
     public bool? Input { get; set; }
+    /// <summary>"scene" or "video" monitors: the playlist this monitor plays (a name in the config's "playlists"). The
+    /// fields above are then the wallpaper it shows now; the playlist changes them on its timer.</summary>
+    public string? Playlist { get; set; }
+}
+
+/// <summary>Wallpapers a monitor rotates through, like Wallpaper Engine's playlists.</summary>
+internal sealed class PlaylistConfig
+{
+    public string Name { get; set; } = "";
+    /// <summary>Each wallpaper with its own settings (copied from the monitor when it was added, and kept up to date
+    /// while it plays).</summary>
+    public List<PlaylistItem> Items { get; set; } = new();
+    /// <summary>Change every this many minutes (fractions allowed in the file; the menu offers whole minutes).</summary>
+    public double Minutes { get; set; } = 60;
+    /// <summary>"shuffle" (random, never the same one twice in a row) or "inOrder".</summary>
+    public string Order { get; set; } = "shuffle";
+    /// <summary>Let the timer run while the monitor is paused (Wallpaper Engine's "update on pause"). The change then
+    /// happens when it resumes.</summary>
+    public bool CountWhilePaused { get; set; }
+    /// <summary>Fade to black and back when it changes.</summary>
+    public bool Fade { get; set; } = true;
+
+    public const double MinMinutes = 0.1;
+    public void Clean()
+    {
+        Name = (Name ?? "").Trim();
+        Minutes = double.IsFinite(Minutes) ? Math.Clamp(Minutes, MinMinutes, 7 * 24 * 60) : 60;
+        Order = Order == "inOrder" ? "inOrder" : "shuffle";
+        Items ??= new();
+        Items.RemoveAll(i => i == null || string.IsNullOrWhiteSpace(i.Path) || i.Type is not ("scene" or "video"));
+    }
+}
+
+/// <summary>One wallpaper in a playlist: what a monitor entry needs to show it.</summary>
+internal sealed class PlaylistItem
+{
+    public string Type { get; set; } = "scene";
+    public string Path { get; set; } = "";
+    public JsonElement? Properties { get; set; }
+    public int? Fps { get; set; }
+    public int? Volume { get; set; }
+    public PictureConfig? Picture { get; set; }
 }
 
 /// <summary>Picture adjustments, each 0-100 with 50 = unchanged (Wallpaper Engine's scale). Drawn as a CSS filter:
@@ -127,6 +169,10 @@ internal sealed class HostConfig
     /// <summary>Folders the Wallpapers menu lists (each subfolder with a project.json is one wallpaper). Default: Wallpaper
     /// Engine's Workshop downloads, then its projects\myprojects and projects\defaultprojects.</summary>
     public List<string>? LibraryFolders { get; set; }
+    /// <summary>Playlists a scene or video monitor can play ("playlist" in its entry). Left out when there are none.</summary>
+    public List<PlaylistConfig>? Playlists { get; set; }
+    public PlaylistConfig? FindPlaylist(string? name) =>
+        name == null ? null : Playlists?.FirstOrDefault(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase));
     public int ProbeIntervalSeconds { get; set; } = 5;
     /// <summary>Consecutive failed probes before the server counts as down (and the page is reloaded once it is back).</summary>
     public int ProbeFailuresBeforeDown { get; set; } = 3;
@@ -165,6 +211,14 @@ internal sealed class HostConfig
                 if (b.Type is not ("scene" or "video") || string.IsNullOrWhiteSpace(b.Path)) throw new InvalidDataException($"monitor '{m.Match}': background needs type \"scene\" or \"video\" and a path");
             }
         }
+        if (cfg.Playlists != null)
+        {
+            foreach (var p in cfg.Playlists) p.Clean();
+            cfg.Playlists.RemoveAll(p => p.Name.Length == 0);
+            if (cfg.Playlists.Count == 0) cfg.Playlists = null;
+        }
+        foreach (var m in cfg.Monitors)
+            if (m.Playlist != null && (m.Type == "web" || cfg.FindPlaylist(m.Playlist) == null)) m.Playlist = null; // only scene/video monitors, only existing playlists
         cfg.DefaultFps = Math.Clamp(cfg.DefaultFps, 5, 240);
         cfg.Quality = QualityConfig.Clean(cfg.Quality);
         cfg.Audio = AudioConfig.Clean(cfg.Audio);
