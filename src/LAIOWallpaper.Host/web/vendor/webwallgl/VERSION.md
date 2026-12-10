@@ -347,6 +347,20 @@ Results: Pixels' three custom images set at load and from the menu, a PNG and an
 tints it magenta by its own option), and cleared back to the scene's own animation. Retro Room's TV ("TV Screen" =
 Custom Square Res) shows a picture too; its slots are meant for videos, which WebWallGL can't load as user files.
 
+### Text opacity applied once (2026-12-10)
+
+32. **A text layer's opacity counted twice.** The text was drawn into its image with the layer's alpha
+    (`drawTextLayer(…, {alpha: J.alpha})`), and that image was then drawn with the layer's alpha again, so 0.25 came
+    out as 0.06. Stranded's "Custom Text" (black, alpha bound to Reflection Strength, 0.25 by default) darkened the
+    water by 5% instead of 25% and couldn't be seen; WE shows a clear dark word. The image is now drawn opaque and the
+    layer's alpha applied once (a shadow keeps its 0.75 of it).
+    - `Zt.drawTextLayer(ve,zn,{font:_C,color:J.textColor,alpha:J.alpha,` → `…alpha:1,`
+
+Results (Stranded, Reflection = Custom Text; word pixels against the same frame without text): strength 0.25 went
+from 0.94 of the background to 0.82, 0.5 from 0.80 to 0.64 (expected 0.75 and 0.5; the water ripple moves the
+letters between captures); strength 1 unchanged. Pixels' widgets (opaque text) unchanged. Not matched: WE draws
+the word about 60 px (of 1080) lower than this, and its whole frame darker; both left for later.
+
 ## Tried and dropped (measured against WE on Jinx, 1920×1080)
 
 - **Particle instance override `rate` as an emission multiplier** instead of WebWallGL's layer time scale. WE's editor
