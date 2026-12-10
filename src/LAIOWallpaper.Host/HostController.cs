@@ -64,8 +64,6 @@ internal sealed class HostController : Form
             Log.Write("warning: Wallpaper Engine (wallpaper32.exe) is running; both will draw behind the icons. Quit it, or use monitors it leaves empty.");
         _ = Task.Run(library.Start); // first scan in the background; the menu gets the list when it's done
         await BuildAsync("startup");
-        if (RunMarker.PreviousShort is { } last)
-            tray.ShowBalloonTip(15000, "LAIOWallpaper didn't close properly last time", last, ToolTipIcon.Warning);
         if (config.NowPlaying) await nowPlaying.StartAsync();
         if (Program.OpenMenu) OpenMenu();
         watchdog.Tick += (_, _) => { Check(); UpdateOtherSound(); };

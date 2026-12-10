@@ -65,7 +65,6 @@ static class Program
         var instance = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(dataDir.ToLowerInvariant())))[..12];
         using var single = new Mutex(true, $@"Local\LAIOWallpaper.Host.{instance}", out bool first);
         if (!first) { Log.Write("another instance is running; exiting"); return 1; }
-        RunMarker.Begin(Path.GetDirectoryName(Log.File)!);
 
         HostConfig config;
         try
@@ -74,7 +73,6 @@ static class Program
             {
                 MessageBox.Show($"No config file at\n{configPath}\n\nCopy config.example.json from the program folder there and edit it.",
                     "LAIOWallpaper", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                RunMarker.End();
                 return 2;
             }
             config = HostConfig.Load(configPath);
@@ -83,12 +81,10 @@ static class Program
         {
             Log.Write($"config error: {ex.Message}");
             MessageBox.Show($"Config error in\n{configPath}\n\n{ex.Message}", "LAIOWallpaper", MessageBoxButtons.OK, MessageBoxIcon.Error);
-            RunMarker.End();
             return 2;
         }
         Log.Write($"start; config {configPath}; {config.Monitors.Count} monitor entr{(config.Monitors.Count == 1 ? "y" : "ies")}");
         Application.Run(new HostController(config, configPath, dataDir));
-        RunMarker.End();
         return 0;
     }
 
