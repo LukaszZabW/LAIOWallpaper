@@ -231,6 +231,7 @@
     if (age < 0) return a;
     const pop = Math.max(m.bang ? 0.38 : 0, m.rep > 1 ? 0.12 * m.rep : 0, m.again > 1 ? 0.08 * m.again : 0);
     if (pop) { const e = clamp01(age / 320); a.sc = (a.sc ?? 1) * (1 + pop * (1 - e) * (1 - e)); }
+    if (m.bang && !a.glow) { a.glow = "tint"; a.halo = Math.max(a.halo || 0, it.px * 0.3); }
     if (m.bang && age < 240) { const k = it.px * 0.045 * (1 - age / 240); a.dx = (a.dx || 0) + k * noise(ms, 35, it.word || 0); a.dy = (a.dy || 0) + k * noise(ms, 35, (it.word || 0) + 7); }
     if (m.ask) a.rot = (a.rot || 0) + 7 * DEG * Math.sin(age / 260) * Math.max(0, 1 - age / 1600);
     return a;
@@ -1155,6 +1156,11 @@
       // font in italic, so it keeps the room it was given.
       const ownQ = (o.family && o.family()) || S.keepFont;
       const QUOTE = ownQ ? { font: fam, weight: `italic ${weight}`.trim(), k: 1 } : { font: SERIF, weight: "italic bold", k: 1.08 };
+      // A word with "!" is shouted: a wide, black sans (against the usual tall, narrow Impact), 15% bigger, leaning
+      // back 5°, with a glow of the tint (markLook); with a font of the area's or the style's own, that font at its
+      // heaviest. A word in quotes keeps its spoken font and still gets the size, the lean and the glow.
+      const BANG = ownQ ? { font: fam, weight: "900", k: 1.15 } : { font: `"Segoe UI Black", "Arial Black", sans-serif`, weight: "900", k: 1.15 };
+      const lookOf = i => (toks[i].quote ? QUOTE : toks[i].bang ? BANG : null);
       // When each word comes in: line by line, when it is sung where the host knows (a line's "d": ms after its start,
       // per word, from LRCLIB; "e": when its last word ends), otherwise at the song's own pace (paceOf), by length,
       // leaving the last word on screen 350 ms or so (at least half the line's time goes to words coming in).
@@ -1239,8 +1245,8 @@
         // "stairs" (rows step right up to the widest), "mirror" (the other way).
         placeRows(rows, base, align) {
           // Each word's size: a "big" keyword gets room to grow, a word in brackets is smaller.
-          const grow = i => (keywordOf(words[i])?.effect === "big" ? BIG : 1), size = i => (toks[i].aside ? ASIDE : 1) * (toks[i].quote ? QUOTE.k : 1);
-          const wOf = (i, px) => (toks[i].quote ? width(words[i], px * size(i), QUOTE.font, QUOTE.weight) : width(words[i], px * size(i))) * grow(i);
+          const grow = i => (keywordOf(words[i])?.effect === "big" ? BIG : 1), size = i => (toks[i].aside ? ASIDE : 1) * (toks[i].quote ? QUOTE.k : 1) * (toks[i].bang ? BANG.k : 1);
+          const wOf = (i, px) => { const q = lookOf(i); return (q ? width(words[i], px * size(i), q.font, q.weight) : width(words[i], px * size(i))) * grow(i); };
           for (const r of rows) {
             r.px = base * r.f;
             r.w = width(" ", r.px) * (r.to - r.from - 1);
@@ -1257,7 +1263,7 @@
             for (let i = r.from; i < r.to; i++) {
               const ww = wOf(i, r.px);
               items.push({ word: i, text: words[i], cx: x + ww / 2, cy: y - r.px * 0.35, px: r.px * size(i), w: ww, row: k, sized: true,
-                ...(toks[i].quote ? { font: QUOTE.font, weight: QUOTE.weight, quoted: true } : {}) });
+                ...(lookOf(i) ? { font: lookOf(i).font, weight: lookOf(i).weight, quoted: toks[i].quote } : {}) });
               x += ww + space;
             }
           });
@@ -1278,6 +1284,7 @@
           it.mk = tk;
           if (tk.aside && !it.sized) it.px *= ASIDE;
           if (tk.quote && (!it.quoted || it.font !== QUOTE.font) && !/italic/.test(it.weight ?? weight)) it.weight = `italic ${it.weight ?? weight}`.trim();
+          if (tk.bang) it.rot = (it.rot ?? 0) - 5 * DEG;
         }
         it.t ??= times[it.word] ?? t0; it.rot ??= 0; it.font ??= fam;
         if (holds[it.word] && one && it.t === holds[it.word].t) it.hold = holds[it.word];
