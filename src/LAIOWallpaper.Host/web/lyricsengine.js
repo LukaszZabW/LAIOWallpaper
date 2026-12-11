@@ -1,7 +1,7 @@
 // LAIOWallpaper moving lyrics: an engine and the styles it draws with (docs/lyrics-styles.md has the contract).
 //
 // The engine does what every style needs, once: it finds the line playing, times its words (Spotify gives only when
-// each line starts, so words come in at singing pace), seeds the line's choices from the song and line number (a
+// each line starts, so words come in at the pace the song is sung, worked out from all its lines), seeds the line's choices from the song and line number (a
 // reload shows the same), picks the line's colours, measures every word's ink through its whole animation and scales
 // the block to stay inside the layer, and draws. A style only lays the words out and says how each one moves and
 // looks at a given moment.
@@ -218,7 +218,28 @@
     const use = names.length ? names : Object.keys(styles);
     const meas = document.createElement("canvas").getContext("2d");
     meas.textAlign = "center"; meas.textBaseline = "middle";
-    let cur = null, key = "";
+    let cur = null, key = "", paceKey = "", pace = 0;
+
+    // How fast a song is sung, in ms per letter (a word counts its letters + 2, for the gap between words). Spotify
+    // gives only when each line starts; a line with no pause after it is sung through most of the time until the
+    // next, so the song's pace shows in its tighter lines: 85% of the 35th percentile of (time to the next line /
+    // letters), between 30 and 140 ms. Lines followed by a pause (a break, a long note) don't stretch: their words
+    // still come at that pace. Fewer than 4 lines: 47 ms (about 0.28 s a word).
+    const weightOf = x => x.length + 2;
+    function paceOf(song) {
+      const lines = song.lines, k = `${song.title}\0${song.artist}\0${lines.length}\0${lines[0].t}`;
+      if (k === paceKey) return pace;
+      const rates = [];
+      for (let i = 0; i + 1 < lines.length; i++) {
+        const ws = String(lines[i].w || "").replace(/♪/g, "").split(/\s+/).filter(Boolean);
+        const gap = lines[i + 1].t - lines[i].t;
+        if (ws.length && gap > 0) rates.push(gap / ws.reduce((a, x) => a + weightOf(x), 0));
+      }
+      rates.sort((a, b) => a - b);
+      paceKey = k;
+      pace = rates.length < 4 ? 47 : Math.min(140, Math.max(30, rates[Math.floor(rates.length * 0.35)] * 0.85));
+      return pace;
+    }
 
     const fontOf = (px, fam, weight) => `${weight ? weight + " " : ""}${px}px ${fam}`;
     const styleOf = (song, at) => {
@@ -238,9 +259,9 @@
       const rnd = random(hash(`${song.title}\0${song.artist}\0${at}`)), pick = a => a[Math.floor(rnd() * a.length)];
       const words = text.toLocaleUpperCase().split(/\s+/).filter(Boolean);
       const width = (s, px, f) => { meas.font = fontOf(px, f || fam, weight); return meas.measureText(s).width; };
-      // When each word comes in: about 0.28 s a word, by length, within 85% of the line's time.
-      const weightOf = x => x.length + 2, all = words.reduce((a, x) => a + weightOf(x), 0) || 1;
-      const span = Math.min(Math.max(300, (t1 - t0) * 0.85), 280 * words.length + 200);
+      // When each word comes in: at the song's own pace (paceOf), by length, within 90% of the line's time.
+      const all = words.reduce((a, x) => a + weightOf(x), 0) || 1;
+      const span = Math.max(Math.min(300, (t1 - t0) * 0.9), Math.min(all * paceOf(song), (t1 - t0) * 0.9));
       const times = []; let done = 0;
       for (const x of words) { times.push(t0 + span * done / all); done += weightOf(x); }
       const c0 = Math.floor(rnd() * colors.length);
@@ -384,10 +405,10 @@
 
     return {
       draw,
-      // The line playing's layout, for tests: { style, t0, t1, words: [t...], reach: [x, y] from the centre, fit }.
+      // The line playing's layout, for tests: { style, pace, t0, t1, times: [t...], reach: [x, y], fit, center }.
       info(W, H) {
         const st = current(W, H);
-        return st && { style: st.name, t0: st.t0, t1: st.t1, times: st.items.map(it => it.t), reach: st.reach, fit: st.fit, center: [W / 2 + st.jx, H / 2 + st.jy] };
+        return st && { style: st.name, pace, t0: st.t0, t1: st.t1, times: st.items.map(it => it.t), reach: st.reach, fit: st.fit, center: [W / 2 + st.jx, H / 2 + st.jy] };
       },
     };
   }

@@ -36,8 +36,11 @@ same song always looks the same.
 A style is an object in `styles` in `lyricsengine.js`. The engine does the shared work, so a style never has to
 handle timing, colours or fitting:
 
-- **Timing.** Spotify gives only when each line starts. The engine spreads the words at singing pace (about 0.28 s a
-  word, weighted by length, within 85% of the time to the next line) and gives every word a start time.
+- **Timing.** Spotify gives only when each line starts. The engine works out how fast each song is sung from all its
+  lines: the time to the next line per letter, taken from the song's tighter lines, since a line followed by a pause
+  doesn't show the pace. It then brings each word in at that pace, weighted by length and within 90% of the time to the
+  next line, and gives every word a start time. A slow song spreads its words out; a line before a break still finishes
+  on time instead of stretching over the break.
 - **Colours.** Each line gets `main`, `accent` and `flash` colours, sometimes swapped halfway through a long line.
 - **Fit.** The engine samples every word's look through its animation (and the block's motion), measures the real ink,
   and scales the line to stay inside the safe area (6% in from each edge). Effects such as the scene's colour split
