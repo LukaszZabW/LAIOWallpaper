@@ -72,6 +72,7 @@ export function update(value) {
     return (Array.isArray(list) ? list : []).filter(w => w && KINDS.includes(w.widget)).slice(0, 8).map(w => ({
       widget: w.widget,
       x: num(w.x, 0.5, 0, 1), y: num(w.y, 0.5, 0, 1), size: num(w.size, 32, 4, 400), width: num(w.width, 0.6, 0.05, 1),
+      height: typeof w.height === "number" ? num(w.height, 0.3, 0.05, 1) : null, // lyricsPop: the box's height (0-1 of the scene)
       rows: Math.round(num(w.rows, w.widget.startsWith("lyrics") ? 2 : 1, 1, 4)),
       align: ["left", "center", "right"].includes(w.align) ? w.align : "center",
       valign: ["top", "center", "bottom"].includes(w.valign) ? w.valign : "center",
@@ -94,8 +95,9 @@ export function update(value) {
     }));
   }
 
-  // Adds the widget layers to a parsed scene.json (in place). Returns notes for the diagnostics.
-  function patchScene(scene, widgets) {
+  // Adds the widget layers to a parsed scene.json (in place), then the text zones' (scenezones.js). Returns notes for
+  // the diagnostics.
+  function patchScene(scene, widgets, zones = []) {
     const objects = scene.objects || (scene.objects = []);
     const ortho = scene.general?.orthogonalprojection || { width: 1920, height: 1080 };
     const W = +ortho.width || 1920, H = +ortho.height || 1080;
@@ -112,7 +114,7 @@ export function update(value) {
       const alpha = w.alpha ?? (pop ? 1 : typeof base.alpha === "number" ? base.alpha : 1);
       // A point is about 3.4 scene pixels high in WebWallGL; rows of 1.3 lines' height each, plus room for effects. The
       // box is centred on the anchor, so text that hangs from it (or stands on it) needs twice the height.
-      const boxH = pop ? w.size * 3.4 * 4.6 : w.size * 3.4 * 1.3 * w.rows * (w.valign === "center" ? 1 : 2) + w.size * 2;
+      const boxH = pop ? (w.height ? w.height * H : w.size * 3.4 * 4.6) : w.size * 3.4 * 1.3 * w.rows * (w.valign === "center" ? 1 : 2) + w.size * 2;
       const o = Object.assign(base, {
         id: ++id, name: `LAIO ${w.widget}`, visible: true,
         // WE's scene space: origin at the bottom left, y up. The origin is the text's anchor: "top" text hangs from it.
@@ -153,6 +155,15 @@ export function update(value) {
       notes.push(`${w.widget}: ${tpl ? `styled like "${tpl.name}"` : "no text layer to copy"}, ${at < objects.length - 1 ? `before "${objects[at + 1].name}"` : "on top"}`
         + (w.effectsFrom ? `, effects of "${w.effectsFrom}": ${w.align !== "center" ? "not with left/right alignment" : o.effects ? o.effects.length : "none found"}` : ""));
     });
+    if (window.LaioSceneZones) {
+      const tpl = () => {
+        const b = texts[0] ? JSON.parse(JSON.stringify(texts[0])) : { font: "systemfont_segoeui", brightness: 1 };
+        for (const k of ["parent", "attachment", "instance", "effects", "animationlayers", "config", "dependencies"]) delete b[k];
+        for (const k of Object.keys(b)) b[k] = plain(b[k]);
+        return b;
+      };
+      notes.push(...window.LaioSceneZones.patch(scene, zones, tpl, () => ++id));
+    }
     return notes;
   }
 
@@ -180,13 +191,14 @@ export function update(value) {
   }
 
   // A WebWallGL source whose scene.json (loose or in scene.pkg) has the widget layers added.
+  // With no widgets or zones the scene is only read (scenezones.js notes its layers for the text editor).
   function wrapSource(source, list, report) {
-    const widgets = clean(list);
-    if (!widgets.length) return source;
+    const widgets = clean(list), zones = window.LaioSceneZones ? window.LaioSceneZones.clean(list) : [];
     const edit = bytes => {
       try {
         const scene = JSON.parse(new TextDecoder().decode(bytes));
-        report(patchScene(scene, widgets));
+        report(patchScene(scene, widgets, zones));
+        if (!widgets.length && !zones.length) return null;
         return new TextEncoder().encode(JSON.stringify(scene));
       } catch (e) { report([`scene.json not changed: ${e && e.message || e}`]); return null; }
     };

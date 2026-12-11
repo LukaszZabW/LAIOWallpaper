@@ -1,0 +1,295 @@
+// LAIOWallpaper text zones: areas of a scene where the song's title, artist or lyrics are drawn, set in the
+// Wallpapers menu's text editor.
+//
+// A zone is one entry of the wallpaper's "sceneWidgets" list with widget "zone":
+//   show: "lyrics", "title", "artist" or "song" (title · artist)
+//   x, y: the zone's centre, 0-1 across and down the scene; w, h: its size, 0-1 of the scene; angle: degrees,
+//     counter-clockwise
+//   behind: a scene layer the zone sits behind (that layer and everything after it draw over it); default on top
+//   effectsFrom: a scene layer whose effects the zone gets too (e.g. a music-driven colour split)
+//   font: an installed font ("Impact") or a scene font file ("fonts/Lazer84.ttf"); size: the biggest point size
+//     (about 3.4 scene px a point; text shrinks to fit the zone); color: a CSS colour (title, artist, song);
+//     align: "left", "center", "right"; upper: capitals; shadow: true/false
+//   lyrics: styles, mix, colors, lead, as for "lyricsPop" (lyricsengine.js). With several lyrics zones each line
+//     picks one (by a seed from the song and line), so lines move around the scene.
+//
+// Every zone is drawn by this page on a canvas layer the size of the scene (a WebWallGL patch: a text layer with
+// "laiocanvas" is drawn by window.__laioCanvas[name]). Zones with the same behind and effectsFrom share one layer, so
+// a zone can move, resize, turn or change look while the scene runs ({t:"zones"} from the host); only a new depth,
+// effect source or font file needs the scene loaded again.
+(() => {
+  const DEG = Math.PI / 180;
+  const SHOWS = ["lyrics", "title", "artist", "song"];
+  const FADE = 350;
+  const num = (v, d, lo, hi) => (typeof v === "number" && isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d);
+  const str = (v, re) => (typeof v === "string" && (!re || re.test(v)) ? v : null);
+  const FONT_RE = /^(fonts\/[^\\:]+\.(ttf|otf)|[A-Za-z0-9][A-Za-z0-9 -]{0,40})$/;
+  const COLOR_RE = /^#[0-9a-f]{3,8}$/i;
+  const isFile = f => !!f && /\.(ttf|otf)$/i.test(f);
+
+  function clean(list) {
+    return (Array.isArray(list) ? list : []).filter(z => z && z.widget === "zone" && SHOWS.includes(z.show)).slice(0, 12).map(z => ({
+      widget: "zone", show: z.show,
+      x: num(z.x, 0.5, 0, 1), y: num(z.y, 0.5, 0, 1), w: num(z.w, 0.4, 0.02, 1), h: num(z.h, 0.2, 0.02, 1),
+      angle: num(z.angle, 0, -180, 180),
+      behind: str(z.behind), effectsFrom: str(z.effectsFrom),
+      font: str(z.font, FONT_RE), size: num(z.size, z.show === "lyrics" ? 56 : 32, 4, 400),
+      color: str(z.color, COLOR_RE), align: ["left", "center", "right"].includes(z.align) ? z.align : "center",
+      upper: z.upper === true, shadow: z.shadow !== false,
+      styles: (Array.isArray(z.styles) ? z.styles : []).filter(n => typeof n === "string" && window.LaioLyrics?.styles[n]).slice(0, 16),
+      mix: z.mix === "song" ? "song" : "line",
+      colors: (Array.isArray(z.colors) ? z.colors : []).filter(c => typeof c === "string" && COLOR_RE.test(c)).slice(0, 8),
+      lead: num(z.lead, 250, -2000, 2000),
+    }));
+  }
+
+  const groupKey = z => `${z.behind || ""}\0${z.effectsFrom || ""}`;
+
+  // What patch() found and made, for attach() and the editor: the scene's size, its layers, the zone layers (one per
+  // behind/effectsFrom pair) and the font files the page has.
+  const scene = { W: 1920, H: 1080, layers: [], fonts: [], groups: [], loaded: new Set() };
+
+  // Notes the scene's layers (always, for the editor), then adds the zone layers to a parsed scene.json (in place).
+  // tpl(): a text layer object to start from; nextId(): a fresh object id. Returns notes for the diagnostics.
+  function patch(sc, zones, tpl, nextId) {
+    const objects = sc.objects || (sc.objects = []);
+    const ortho = sc.general?.orthogonalprojection || { width: 1920, height: 1080 };
+    scene.W = +ortho.width || 1920; scene.H = +ortho.height || 1080;
+    scene.layers = objects.filter(o => o && typeof o.name === "string" && !o.name.startsWith("LAIO "))
+      .map(o => ({ name: o.name, effects: Array.isArray(o.effects) ? o.effects.length : 0, text: o.text != null }));
+    scene.fonts = [...new Set(objects.map(o => o && typeof o.font === "string" ? o.font : null).filter(isFile))];
+    scene.groups = []; scene.loaded = new Set(scene.fonts);
+    if (!zones.length) return [];
+    const notes = [];
+    for (const z of zones) {
+      const k = groupKey(z);
+      let g = scene.groups.find(x => x.key === k);
+      if (!g) scene.groups.push(g = { key: k, behind: z.behind, effectsFrom: z.effectsFrom, font: null });
+      if (!g.font && isFile(z.font)) g.font = z.font;
+    }
+    const layer = (name, canvas, font, w, h) => Object.assign(tpl(), {
+      id: nextId(), name, visible: true, laiocanvas: canvas, text: { value: " " }, alpha: 1, color: "1 1 1", castshadow: false,
+      origin: `${(scene.W / 2).toFixed(3)} ${(scene.H / 2).toFixed(3)} 0`, scale: "1 1 1", angles: "0 0 0", size: `${w} ${h}`,
+      horizontalalign: "center", verticalalign: "center", padding: 0, limitwidth: false, limitrows: false, pointsize: 32,
+    }, font ? { font } : {});
+    scene.groups.forEach((g, i) => {
+      // A font file on the layer: WebWallGL loads it for the page, and this page draws with it.
+      const o = layer(`LAIO zones ${i}`, `laio_z${i}`, g.font, scene.W, scene.H);
+      if (g.font) scene.loaded.add(g.font);
+      const from = g.effectsFrom && objects.find(x => x && x.name === g.effectsFrom);
+      if (from && Array.isArray(from.effects) && from.effects.length) {
+        o.effects = JSON.parse(JSON.stringify(from.effects));
+        for (const e of o.effects) { e.id = nextId(); for (const ps of e.passes || []) ps.id = nextId(); }
+      }
+      let at = g.behind ? objects.findIndex(x => x && x.name === g.behind) : -1;
+      if (at < 0) at = objects.length;
+      objects.splice(at, 0, o);
+      notes.push(`zones ${i}: ${at < objects.length - 1 ? `before "${objects[at + 1].name}"` : "on top"}, effects of "${g.effectsFrom || ""}": ${o.effects ? o.effects.length : 0}`);
+    });
+    // Other font files: a tiny layer each, so WebWallGL loads them too.
+    for (const f of new Set(zones.map(z => z.font).filter(isFile))) {
+      if (scene.loaded.has(f)) continue;
+      objects.push(layer(`LAIO font ${scene.loaded.size}`, "laio_none", f, 2, 2));
+      scene.loaded.add(f);
+    }
+    return notes;
+  }
+
+  // A zone's font as a CSS family (a font file: the family WebWallGL gave it, once loaded), or null.
+  function family(font) {
+    if (!font) return null;
+    if (!isFile(font)) return `"${font}"`;
+    const tail = "_" + font.split("/").pop().replace(/[^a-zA-Z0-9]/g, "_");
+    for (const f of document.fonts) if (f.family.replace(/"/g, "").endsWith(tail)) return `"${f.family.replace(/"/g, "")}"`;
+    return null;
+  }
+
+  const hash = s => { let h = 2166136261; for (let k = 0; k < s.length; k++) h = Math.imul(h ^ s.charCodeAt(k), 16777619); return h >>> 0; };
+
+  // Made-up lyrics for the editor's preview, so zones can be placed with no music playing.
+  const DEMO_TEXT = ["this is where your lyrics go", "every line", "picks a zone and a style", "oh",
+    "longer lines shrink to fit inside the zone they land in", "hey", "drag the zones around", "yeah yeah yeah"];
+  const demoSong = () => {
+    const lines = []; let t = 600;
+    for (let i = 0; i < 24; i++) { lines.push({ t, w: DEMO_TEXT[i % DEMO_TEXT.length] }); t += [2200, 1400, 2600, 1200, 3400, 1100, 2000, 1800][i % 8]; }
+    return { playing: true, title: "Song Title", artist: "Artist Name", sync: "LINE_SYNCED", lines, progressMs: 0 };
+  };
+
+  // Draws the zones and keeps them current. Returns { update(song), set(list, opts), editor(cmd, args), state() }.
+  function attach(inst, list) {
+    let zones = clean(list);
+    if (!scene.groups.length && !zones.length) return null;
+    let song = null, anchor = 0, demo = null, editing = false, hidden = false, dirty = true;
+    const layers = scene.groups.map((g, i) => {
+      const L = { frame: 0, group: i, draw: (ctx, W, H) => drawGroup(i, ctx, W, H) };
+      (window.__laioCanvas ??= {})[`laio_z${i}`] = L;
+      return L;
+    });
+    const cur = () => (demo ? demo.song : song);
+    const pos = z => {
+      const s = cur();
+      if (!s) return 0;
+      if (demo) return (performance.now() - demo.at) % (s.lines[s.lines.length - 1].t + 3000) + z.lead;
+      return s.progressMs + (performance.now() - anchor) + z.lead;
+    };
+    // Per zone: its group (layer), a lyrics renderer or the text it shows (and the one fading out).
+    let state = [];
+    function build() {
+      const old = state;
+      state = zones.map((z, i) => {
+        let g = scene.groups.findIndex(x => x.key === groupKey(z));
+        const missing = g < 0;
+        if (missing) g = 0; // no layer at that depth until the scene loads again: shown on the first one meanwhile
+        const prev = old[i];
+        const same = prev && prev.z.show === z.show && JSON.stringify([prev.z.font, prev.z.size, prev.z.styles, prev.z.mix, prev.z.colors])
+          === JSON.stringify([z.font, z.size, z.styles, z.mix, z.colors]);
+        const st = { z, g, missing, shown: prev?.shown ?? "", from: prev?.from ?? "", at: prev?.at ?? 0 };
+        if (z.show === "lyrics") st.r = same && prev.r ? prev.r : window.LaioLyrics.renderer(
+          { size: z.size, family: () => family(z.font), colors: z.colors, styles: z.styles, mix: z.mix }, cur, () => pos(z));
+        return st;
+      });
+      dirty = true;
+    }
+    build();
+
+    // Which lyrics zone shows the line playing: one by a seed from the song and line number.
+    function lyricZone() {
+      const s = cur();
+      const lz = state.filter(st => st.r);
+      if (!s || !s.playing || s.sync !== "LINE_SYNCED" || !s.lines?.length || !lz.length) return null;
+      if (lz.length === 1) return lz[0];
+      const at = window.LaioLyrics.lineAt(s.lines, pos(lz[0].z));
+      return lz[hash(`${s.title}\0${s.artist}\0${at}`) % lz.length];
+    }
+    const textOf = z => {
+      const s = cur();
+      if (!s || !s.playing) return "";
+      const t = z.show === "title" ? s.title || "" : z.show === "artist" ? s.artist || "" : [s.title, s.artist].filter(Boolean).join("  ·  ");
+      return z.upper ? t.toLocaleUpperCase() : t;
+    };
+
+    const meas = document.createElement("canvas").getContext("2d");
+    // One line of text fitted to the zone: as big as `size` allows, smaller to fit the width and height (down to a
+    // third), then cut with "…".
+    function fitText(z, text, zw, zh, fam) {
+      let px = Math.min(z.size * 3.4, zh * 0.78);
+      meas.font = `${px}px ${fam}`;
+      let w = meas.measureText(text).width;
+      if (w > zw * 0.96) { const k = Math.max(1 / 3, zw * 0.96 / w); px *= k; meas.font = `${px}px ${fam}`; w = meas.measureText(text).width; }
+      let t = text;
+      while (w > zw * 0.96 && t.length > 1) { t = t.slice(0, -1); w = meas.measureText(t.trimEnd() + "…").width; }
+      return { px, text: t === text ? t : t.trimEnd() + "…" };
+    }
+    function drawText(ctx, st, zw, zh, now) {
+      const z = st.z, fam = family(z.font) || `"Segoe UI", sans-serif`;
+      const e = Math.min(1, (now - st.at) / FADE);
+      const one = (text, alpha) => {
+        if (!text || alpha <= 0) return;
+        const f = fitText(z, text, zw, zh, fam);
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.font = `${f.px}px ${fam}`; ctx.textBaseline = "middle";
+        ctx.textAlign = z.align;
+        if (z.shadow) { ctx.shadowColor = "rgba(0,0,0,0.5)"; ctx.shadowBlur = f.px * 0.15; ctx.shadowOffsetY = f.px * 0.05; }
+        ctx.fillStyle = z.color || "#FFFFFF";
+        ctx.fillText(f.text, z.align === "left" ? -zw / 2 + zw * 0.02 : z.align === "right" ? zw / 2 - zw * 0.02 : 0, 0);
+        ctx.restore();
+      };
+      one(st.from, 1 - e);
+      one(st.shown, e);
+      return e < 1;
+    }
+
+    function drawGroup(g, ctx, W, H) {
+      if (hidden) return;
+      const now = performance.now(), chosen = lyricZone();
+      for (const st of state) {
+        if (st.g !== g) continue;
+        const z = st.z, zw = z.w * W, zh = z.h * H;
+        ctx.save();
+        ctx.translate(z.x * W, z.y * H); ctx.rotate(-z.angle * DEG);
+        if (editing) {
+          ctx.save();
+          ctx.setLineDash([zw / 60, zw / 90]); ctx.lineWidth = Math.max(2, W / 900);
+          ctx.strokeStyle = st.missing ? "rgba(255,170,60,0.9)" : "rgba(255,255,255,0.75)";
+          ctx.strokeRect(-zw / 2, -zh / 2, zw, zh);
+          ctx.restore();
+        }
+        if (st.r) { if (st === chosen) { ctx.translate(-zw / 2, -zh / 2); st.r.draw(ctx, zw, zh); } }
+        else drawText(ctx, st, zw, zh, now);
+        ctx.restore();
+      }
+    }
+
+    // Text changes start a fade; lyrics redraw at up to 30 fps while a song with them plays.
+    let lastBump = 0, live = false;
+    (function tick(now) {
+      for (const st of state) {
+        if (st.r) continue;
+        const t = textOf(st.z);
+        if (t !== st.shown) { st.from = now - st.at < FADE ? "" : st.shown; st.shown = t; st.at = now; dirty = true; }
+        if (now - st.at < FADE) dirty = true;
+      }
+      const s = cur();
+      const lyr = !!(s && s.playing && s.sync === "LINE_SYNCED" && s.lines?.length && state.some(st => st.r));
+      if ((dirty || lyr || live || editing) && now - lastBump >= 1000 / 30) {
+        lastBump = now; dirty = false; live = lyr;
+        for (const L of layers) L.frame++;
+      }
+      requestAnimationFrame(tick);
+    })(performance.now());
+
+    // The part of the scene the monitor shows (WebWallGL covers the canvas with the scene, centred), 0-1.
+    // A picture of the scene without the zones, for the editor to draw on.
+    async function capture() {
+      hidden = true; for (const L of layers) L.frame++;
+      await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 80))));
+      try { return await snap(inst); } finally { hidden = false; dirty = true; }
+    }
+
+    return {
+      update(d) { song = d; anchor = performance.now() - (+d.age || 0); dirty = true; },
+      // New zones while the scene runs. Returns whether some need the scene loaded again (a new depth, effect source
+      // or font file).
+      set(list, opts = {}) {
+        zones = clean(list);
+        if ("editing" in opts) editing = !!opts.editing;
+        if ("demo" in opts) demo = opts.demo ? { song: demoSong(), at: performance.now() } : null;
+        build();
+        return { reload: needsReload(zones) };
+      },
+      async editor(cmd) {
+        if (cmd === "info") return { ...info(), capture: await capture() };
+        return null;
+      },
+      state: () => ({ zones: zones.length, groups: scene.groups.length, playing: !!song?.playing, demo: !!demo, editing }),
+    };
+  }
+
+  // The monitor's picture of the scene as a JPEG data URL, at most 1280 px wide.
+  async function snap(inst) {
+    let r = await inst.captureAsync();
+    if (!r) return null;
+    if (r instanceof Blob) r = await createImageBitmap(r);
+    else if (typeof r === "string") { const im = new Image(); im.src = r; await im.decode(); r = im; }
+    const sw = r.width || r.naturalWidth, sh = r.height || r.naturalHeight, k = Math.min(1, 1280 / sw);
+    const c = document.createElement("canvas"); c.width = Math.round(sw * k); c.height = Math.round(sh * k);
+    c.getContext("2d").drawImage(r, 0, 0, c.width, c.height);
+    return c.toDataURL("image/jpeg", 0.85);
+  }
+
+  function needsReload(zones) {
+    return zones.some(z => !scene.groups.some(g => g.key === groupKey(z)) || (isFile(z.font) && !scene.loaded.has(z.font)));
+  }
+  // For the editor: the scene's size, its layers and fonts, the styles, and the part of the scene the monitor shows
+  // (WebWallGL covers the canvas with the scene, centred), 0-1.
+  function info() {
+    const c = document.querySelector("#stage canvas");
+    const cw = c?.width || scene.W, ch = c?.height || scene.H;
+    const k = Math.max(cw / scene.W, ch / scene.H), vw = cw / k / scene.W, vh = ch / k / scene.H;
+    return { W: scene.W, H: scene.H, layers: scene.layers, fonts: scene.fonts, styles: Object.keys(window.LaioLyrics?.styles || {}),
+      view: { x0: (1 - vw) / 2, y0: (1 - vh) / 2, x1: (1 + vw) / 2, y1: (1 + vh) / 2 } };
+  }
+
+  window.LaioSceneZones = { clean, patch, attach, info, snap, needsReload, scene, family };
+})();

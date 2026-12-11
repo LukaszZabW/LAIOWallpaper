@@ -10,6 +10,7 @@
 </style>
 <script src="vendor/webwallgl/webwallgl.global.min.js"></script>
 <script src="lyricsengine.js"></script>
+<script src="scenezones.js"></script>
 <script src="scenewidgets.js"></script>
 </head>
 <body>
@@ -29,7 +30,9 @@
 // pushPointer: cursor-driven effects (Jinx's tattoo glow, mouse parallax) follow the mouse across the whole page,
 // widgets included. Leaving the page (onto a window or another monitor) keeps the last position, like WE.
 // Scene widgets: with widgets=[...] in the URL, text layers for the song and its lyrics become part of the scene (see
-// scenewidgets.js), fed by the host's {t:"song"} messages.
+// scenewidgets.js), fed by the host's {t:"song"} messages. Text zones (scenezones.js) are entries of that list too;
+// the Wallpapers menu's text editor changes them live with {t:"zones", id, zones, editing?, demo?} and asks for a
+// picture of the scene with {t:"editor", id, cmd:"info"}. Both are answered with {t:"editor", id, ...}.
 (async () => {
   const q = new URLSearchParams(location.search);
   const status = document.getElementById("status");
@@ -47,7 +50,7 @@
     else {
       for (const s of wasPlaying) if (s.paused) s.play().catch(() => {});
       wasPlaying = []; media?.hello();
-      if (widgets) window.chrome?.webview?.postMessage({ t: "song", cmd: "hello" }); // songs may have changed meanwhile
+      if (widgets || zones) window.chrome?.webview?.postMessage({ t: "song", cmd: "hello" }); // songs may have changed meanwhile
     }
   });
   // ...and the Web Audio contexts they go through: a suspended context is silent whatever the elements say.
@@ -97,8 +100,22 @@
     if (d && d.t === "audio") { spectrum.left.set(d.l); spectrum.right.set(d.r); window.laioScene.audioMessages++; }
     else if (d && d.t === "settings") { window.laioScene.settingsMessages++; window.laioScene.lastSettings = d; applySettings(d); }
     else if (d && d.t === "media" && media) { window.laioScene.mediaMessages = (window.laioScene.mediaMessages || 0) + 1; media.update(d); }
-    else if (d && d.t === "song") { window.laioScene.songMessages = (window.laioScene.songMessages || 0) + 1; if (widgets) widgets.update(d); else lastSong = d; }
+    else if (d && d.t === "song") { window.laioScene.songMessages = (window.laioScene.songMessages || 0) + 1; lastSong = d; widgets?.update(d); zones?.update(d); }
+    else if (d && (d.t === "zones" || d.t === "editor")) editorMessage(d).then(r => window.chrome?.webview?.postMessage({ t: "editor", id: d.id, ...r }),
+      e => window.chrome?.webview?.postMessage({ t: "editor", id: d.id, error: String(e && e.message || e) }));
   });
+  // The text editor: live zones (or "reload": they need the scene loaded again), and the scene's layers and picture.
+  async function editorMessage(d) {
+    const inst = window.laioScene.inst, Z = window.LaioSceneZones;
+    if (!inst || !Z) throw new Error("The scene isn't running.");
+    if (d.t === "zones") {
+      const list = Array.isArray(d.zones) ? d.zones : [];
+      if (!zones) return { reload: Z.clean(list).length > 0 };
+      return zones.set(list, { editing: d.editing, demo: d.demo });
+    }
+    if (d.cmd === "info") return zones ? await zones.editor("info") : { ...Z.info(), capture: await Z.snap(inst) };
+    throw new Error("unknown editor command");
+  }
   const feedPointer = (getInst, getEl) => {
     const push = e => {
       const inst = getInst(), el = getEl();
@@ -111,7 +128,7 @@
     // Cursor left the page (relatedTarget null). Listened on window: this runs before the page has any HTML.
     window.addEventListener("mouseout", e => { if (!e.relatedTarget) getInst()?.pointerLeave?.(); }, { capture: true, passive: true });
   };
-  let widgets = null, lastSong = null;
+  let widgets = null, zones = null, lastSong = null;
   const widgetList = (() => { try { return q.get("widgets") ? JSON.parse(q.get("widgets")) : null; } catch { return null; } })();
   const stage = document.getElementById("stage");
   feedPointer(() => window.laioScene.inst, () => stage);
@@ -119,8 +136,9 @@
     const { mount, httpSource } = window.WebWallGL;
     const t0 = performance.now();
     const inst = await mount(stage, {
-      source: widgetList && window.LaioSceneWidgets
-        ? window.LaioSceneWidgets.wrapSource(httpSource(q.get("src")), widgetList, notes => { window.laioScene.widgetNotes = notes; })
+      // Always wrapped: with no widgets the scene is only read, for the text editor's list of layers.
+      source: window.LaioSceneWidgets
+        ? window.LaioSceneWidgets.wrapSource(httpSource(q.get("src")), widgetList || [], notes => { window.laioScene.widgetNotes = notes; })
         : httpSource(q.get("src")),
       renderDpr: 1,
       fps: +(q.get("fps") || 30),
@@ -144,8 +162,9 @@
     media?.hello(); // the host answers with what is playing now
     if (widgetList && window.LaioSceneWidgets) {
       widgets = window.LaioSceneWidgets.attach(inst, widgetList);
-      window.laioScene.widgets = widgets; // diagnostics: widgets.state()
-      if (widgets && lastSong) widgets.update(lastSong);
+      zones = window.LaioSceneZones ? window.LaioSceneZones.attach(inst, widgetList) : null;
+      window.laioScene.widgets = widgets; window.laioScene.zones = zones; // diagnostics: .state()
+      if (lastSong) { widgets?.update(lastSong); zones?.update(lastSong); }
       window.chrome?.webview?.postMessage({ t: "song", cmd: "hello" }); // the host answers with the song playing now
     }
     // First frame drawn: a playlist change fades this page in now (WallpaperWindow.FadeIn).
