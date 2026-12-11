@@ -57,7 +57,10 @@ Repeats (worked out once per song):
 
 - **A word said again**: earlier in its own line, or in the last two lines (a word of 4+ letters, a word right after
   itself as in "na na na", or a run of 2 to 4 words with a word of 4+ letters): the line's other colour, and it pops
-  harder each time (up to the 4th).
+  harder each time (up to the 4th). Said again in its own line (an echo), it also hangs off the line like the hook
+  (below), where it reads as an echo: right after the word it repeats ("running running running" shows RUNNING with
+  RUNNING RUNNING hanging off), or running to a phrase's end ("don't you stop, she said, don't you stop"). "every
+  window, every door" stays together.
 - **A line sung again right away** (the same as one of the last two lines, or mostly the same): its words pop a little
   harder each time it comes, with no change of colour.
 - **The hook**: the title when the lyrics sing it in 2+ lines, else the run of 2 to 4 words sung in the most lines (3+,

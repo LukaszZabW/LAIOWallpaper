@@ -189,6 +189,7 @@
       ts.forEach((t, p) => {
         const r = Math.max(inl[p], variant ? 1 : x[p]);
         if (r > 1) t.rep = Math.min(4, r);
+        if (inl[p] > 1) t.echo = true; // said again in its own line: an echo, which can hang off the line (layout)
         if (variant && x[p] > 1) t.again = 2;
       });
     });
@@ -1241,14 +1242,23 @@
       // Words in quotes start and end a row of their own, so they can hang off the line too (placeRows).
       if (toks.some(t => t.quote) && toks.some(t => !t.quote))
         toks = toks.map((t, k) => (k + 1 < toks.length && !t.brk && !!toks[k + 1].quote !== !!t.quote ? { ...t, brk: true } : t));
-      // The hook's words, in a line with other words (not in brackets or quotes), hang off it the same way (`hang`): a
-      // row of their own. A line that is all hook stays a line.
-      if (toks.some(t => t.hook)) {
-        const plain = t => !t.aside && !t.quote;
+      // The hook's words, and words said again in their own line (an echo: "running RUNNING RUNNING"), in a line with
+      // other words (not in brackets or quotes), hang off it the same way (`hang`): a row of their own. A line that is
+      // all hook stays a line. An echo hangs only where it reads as one: right after the word it repeats ("running
+      // running"), or running to a phrase's end ("don't you stop, she said, don't you stop"); "every window, every door"
+      // stays together.
+      if (toks.some(t => t.hook || t.echo)) {
+        const plain = t => !t.aside && !t.quote, ok = new Set();
+        for (const [a, b] of segs) for (let i = a; i < b; i++) {
+          if (!plain(toks[i]) || !toks[i].echo || toks[i].hook || (i > a && toks[i - 1].echo && plain(toks[i - 1]) && !toks[i - 1].hook)) continue;
+          let j = i; while (j + 1 < b && plain(toks[j + 1]) && toks[j + 1].echo && !toks[j + 1].hook) j++;
+          if (toks[j].brk || (i > a && norm(toks[i - 1].w) === norm(toks[i].w))) for (let k = i; k <= j; k++) ok.add(k);
+        }
+        const hangs = i => plain(toks[i]) && (toks[i].hook || ok.has(i));
         for (const [a, b] of segs) {
           const idx = Array.from({ length: b - a }, (_, j) => a + j);
-          if (idx.some(i => plain(toks[i]) && !toks[i].hook) && idx.some(i => plain(toks[i]) && toks[i].hook))
-            for (const i of idx) if (plain(toks[i]) && toks[i].hook) toks[i] = { ...toks[i], hang: true };
+          if (idx.some(i => plain(toks[i]) && !hangs(i)) && idx.some(hangs))
+            for (const i of idx.filter(hangs)) toks[i] = { ...toks[i], hang: true };
         }
         toks = toks.map((t, k) => (k + 1 < toks.length && !t.brk && !!toks[k + 1].hang !== !!t.hang ? { ...t, brk: true } : t));
       }
@@ -1294,7 +1304,7 @@
           // a row of the line, a tag tucked under that row's end, sticking out to the right; before the line (a quote that
           // opens it), a tag over the start of its first row, sticking out to the left. Rows of them in a run share a start.
           const all = (r, m) => { for (let i = r.from; i < r.to; i++) if (!toks[i][m]) return false; return true; };
-          rows.forEach(r => { r.kind = all(r, "aside") ? "aside" : all(r, "quote") ? "quote" : all(r, "hang") ? "hook" : "main"; });
+          rows.forEach(r => { r.kind = all(r, "aside") ? "aside" : all(r, "quote") ? "quote" : all(r, "hang") ? "hang" : "main"; });
           const first = rows.findIndex(r => r.kind === "main");
           rows.forEach((r, k) => { r.tag = first >= 0 && r.kind !== "main"; r.before = r.tag && k < first; });
           const step = r => (r.tag ? r.px * (r.kind === "aside" ? ASIDE : 1) * 0.9 : r.px * 0.95), TAG = -7 * DEG;
