@@ -264,6 +264,16 @@ internal sealed class HostConfig
     public bool IsOled(Display d) => Oled?.Any(k => Displays.Matches(k, d)) == true;
     /// <summary>The local control API. Left out (or "enabled": false) = off.</summary>
     public ApiConfig? Api { get; set; }
+    /// <summary>Scene widgets: text layers added to a scene for the song playing and its lyrics, styled like the
+    /// scene's own text and placed in its layer stack (see web/scenewidgets.js for the fields). Keyed by the wallpaper's
+    /// folder name (its Workshop id), so they follow the wallpaper to any monitor and through playlists. Left out = none.</summary>
+    public Dictionary<string, JsonElement>? SceneWidgets { get; set; }
+    /// <summary>Where scene widgets get the song from: a Trakt Revampt server, whose /api/spotify/stream sends the
+    /// Spotify song and its line-timed lyrics. Left out = scene widgets stay empty.</summary>
+    public string? SongServer { get; set; }
+    /// <summary>The widgets of the scene in that folder, as the JSON array scene.html takes, or null.</summary>
+    public string? SceneWidgetsFor(string folder) =>
+        SceneWidgets != null && SceneWidgets.TryGetValue(Path.GetFileName(folder.TrimEnd('\\', '/')), out var w) ? w.GetRawText() : null;
     public int ProbeIntervalSeconds { get; set; } = 5;
     /// <summary>Consecutive failed probes before the server counts as down (and the page is reloaded once it is back).</summary>
     public int ProbeFailuresBeforeDown { get; set; } = 3;
@@ -322,6 +332,15 @@ internal sealed class HostConfig
             if (cfg.Oled.Count == 0) cfg.Oled = null;
         }
         cfg.Api = ApiConfig.Clean(cfg.Api);
+        if (cfg.SceneWidgets != null)
+        {
+            // Lists only (scene.html checks each widget), keys as folder names, any case.
+            var kept = new Dictionary<string, JsonElement>(StringComparer.OrdinalIgnoreCase);
+            foreach (var (k, v) in cfg.SceneWidgets)
+                if (!string.IsNullOrWhiteSpace(k) && v.ValueKind == JsonValueKind.Array && v.GetArrayLength() > 0) kept[k.Trim()] = v.Clone();
+            cfg.SceneWidgets = kept.Count > 0 ? kept : null;
+        }
+        if (cfg.SongServer != null && !(Uri.TryCreate(cfg.SongServer, UriKind.Absolute, out var song) && song.Scheme is "http" or "https")) cfg.SongServer = null;
         cfg.DefaultFps = Math.Clamp(cfg.DefaultFps, 5, 240);
         cfg.Quality = QualityConfig.Clean(cfg.Quality);
         cfg.Audio = AudioConfig.Clean(cfg.Audio);

@@ -29,6 +29,11 @@ internal sealed class WallpaperWindow : Form
     public bool NeedsAudio => Config.Type == "scene" || Config.Background?.Type == "scene";
     /// <summary>A scene page asked for the current media ("hello") or pressed a media button ("playPause", ...).</summary>
     public event Action<WallpaperWindow, string>? MediaRequest;
+    /// <summary>The scene page asked for the song playing now ({t:"song", cmd:"hello"}): it has scene widgets.</summary>
+    public event Action<WallpaperWindow>? SongRequest;
+    string? widgetsJson;
+    /// <summary>This wallpaper is a scene with scene widgets (it gets the song feed).</summary>
+    public bool HasSceneWidgets => widgetsJson != null;
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)] public bool Paused { get; private set; }
 
     /// <summary>Raised when the shared browser process died; the controller must rebuild everything with a new environment.</summary>
@@ -241,7 +246,9 @@ internal sealed class WallpaperWindow : Form
         {
             using var doc = System.Text.Json.JsonDocument.Parse(a.WebMessageAsJson);
             var r = doc.RootElement;
-            if (r.ValueKind != System.Text.Json.JsonValueKind.Object || !r.TryGetProperty("t", out var t) || t.GetString() != "media" || !r.TryGetProperty("cmd", out var c)) return;
+            if (r.ValueKind != System.Text.Json.JsonValueKind.Object || !r.TryGetProperty("t", out var t) || !r.TryGetProperty("cmd", out var c)) return;
+            if (t.GetString() == "song") { if (c.GetString() == "hello" && HasSceneWidgets) SongRequest?.Invoke(this); return; }
+            if (t.GetString() != "media") return;
             var cmd = c.GetString();
             if (cmd is "hello" or "play" or "pause" or "playPause" or "skipNext" or "skipPrevious") MediaRequest?.Invoke(this, cmd);
         }
@@ -339,7 +346,9 @@ internal sealed class WallpaperWindow : Form
         var q = $"src={Uri.EscapeDataString($"https://{MediaHost}/")}&fps={host.FpsFor(Config)}";
         if (UserImages.ForPage(Config.Properties, p.Folder) is { } props) q += $"&props={Uri.EscapeDataString(props.GetRawText())}";
         q += SettingsQuery() + ProgramQuery();
-        Log.Write($"{Who} scene {p.Folder} ({Path.GetFileName(p.File ?? "?")})");
+        widgetsJson = host.SceneWidgetsFor(p.Folder);
+        if (widgetsJson != null) q += $"&widgets={Uri.EscapeDataString(widgetsJson)}";
+        Log.Write($"{Who} scene {p.Folder} ({Path.GetFileName(p.File ?? "?")}){(widgetsJson != null ? ", with scene widgets" : "")}");
         View.CoreWebView2.Navigate($"https://{SceneHost}/scene.html?{q}");
     }
 

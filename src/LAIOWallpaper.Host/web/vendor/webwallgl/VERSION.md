@@ -649,3 +649,17 @@ base, is not looked into.
 - Two library scenes WE wouldn't open in a test window (Night Life 2196943201, Cyberpunk Girl 2235507313) changed
   with item 19 (mean brightness −3) and weren't compared.
 - Shimmering Particles (a 2D scene) draws its bokeh circles about half WE's size.
+
+## Local patch: a text script's `thisLayer.alpha` (2026-12-11)
+
+WE lets a text layer's script fade it with `thisLayer.alpha`. WebWallGL's text `thisLayer` wires only `text`,
+`pointsize` and `font` through to the layer; `alpha` became a plain field the renderer never reads, so a script could
+not fade its own text (LAIOWallpaper's scene widgets, scenewidgets.js, fade between lines this way). One accessor is
+added next to the `font` one, reading and writing the layer's own `alpha` (which the renderer already draws with):
+
+`…k.textFont=N,_.font=N},enumerable:!0,configurable:!0});` → the same, followed by
+`Object.defineProperty(c,"alpha",{get:()=>typeof k.alpha=="number"?k.alpha:1,set:I=>{k.alpha=Number(I)||0},enumerable:!0,configurable:!0});`
+
+Checked on Spider-Man: Across the Spider-Verse (2987520959): a widget text layer fades in and out; the scene's own
+clock layer (no alpha in its script) is unchanged.
+

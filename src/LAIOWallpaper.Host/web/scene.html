@@ -9,6 +9,7 @@
   #status { position: fixed; right: 28px; bottom: 64px; font: 13px "Segoe UI", system-ui, sans-serif; color: rgba(255,255,255,0.45); }
 </style>
 <script src="vendor/webwallgl/webwallgl.global.min.js"></script>
+<script src="scenewidgets.js"></script>
 </head>
 <body>
 <div id="stage"></div>
@@ -26,6 +27,8 @@
 // canvas never sees DOM events here, so forward them with
 // pushPointer: cursor-driven effects (Jinx's tattoo glow, mouse parallax) follow the mouse across the whole page,
 // widgets included. Leaving the page (onto a window or another monitor) keeps the last position, like WE.
+// Scene widgets: with widgets=[...] in the URL, text layers for the song and its lyrics become part of the scene (see
+// scenewidgets.js), fed by the host's {t:"song"} messages.
 (async () => {
   const q = new URLSearchParams(location.search);
   const status = document.getElementById("status");
@@ -40,7 +43,11 @@
   let wasPlaying = [];
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) wasPlaying = window.laioScene.sounds.filter(s => !s.paused);
-    else { for (const s of wasPlaying) if (s.paused) s.play().catch(() => {}); wasPlaying = []; media?.hello(); }
+    else {
+      for (const s of wasPlaying) if (s.paused) s.play().catch(() => {});
+      wasPlaying = []; media?.hello();
+      if (widgets) window.chrome?.webview?.postMessage({ t: "song", cmd: "hello" }); // songs may have changed meanwhile
+    }
   });
   // ...and the Web Audio contexts they go through: a suspended context is silent whatever the elements say.
   window.laioScene.audioContexts = [];
@@ -89,6 +96,7 @@
     if (d && d.t === "audio") { spectrum.left.set(d.l); spectrum.right.set(d.r); window.laioScene.audioMessages++; }
     else if (d && d.t === "settings") { window.laioScene.settingsMessages++; window.laioScene.lastSettings = d; applySettings(d); }
     else if (d && d.t === "media" && media) { window.laioScene.mediaMessages = (window.laioScene.mediaMessages || 0) + 1; media.update(d); }
+    else if (d && d.t === "song") { window.laioScene.songMessages = (window.laioScene.songMessages || 0) + 1; if (widgets) widgets.update(d); else lastSong = d; }
   });
   const feedPointer = (getInst, getEl) => {
     const push = e => {
@@ -102,13 +110,17 @@
     // Cursor left the page (relatedTarget null). Listened on window: this runs before the page has any HTML.
     window.addEventListener("mouseout", e => { if (!e.relatedTarget) getInst()?.pointerLeave?.(); }, { capture: true, passive: true });
   };
+  let widgets = null, lastSong = null;
+  const widgetList = (() => { try { return q.get("widgets") ? JSON.parse(q.get("widgets")) : null; } catch { return null; } })();
   const stage = document.getElementById("stage");
   feedPointer(() => window.laioScene.inst, () => stage);
   try {
     const { mount, httpSource } = window.WebWallGL;
     const t0 = performance.now();
     const inst = await mount(stage, {
-      source: httpSource(q.get("src")),
+      source: widgetList && window.LaioSceneWidgets
+        ? window.LaioSceneWidgets.wrapSource(httpSource(q.get("src")), widgetList, notes => { window.laioScene.widgetNotes = notes; })
+        : httpSource(q.get("src")),
       renderDpr: 1,
       fps: +(q.get("fps") || 30),
       localAssets: "lazy",
@@ -129,6 +141,12 @@
     if (q.get("pic") && inst.canvas) inst.canvas.style.filter = pictureFilter(JSON.parse(q.get("pic")));
     if (pending) { const p = pending; pending = null; applySettings(p); }
     media?.hello(); // the host answers with what is playing now
+    if (widgetList && window.LaioSceneWidgets) {
+      widgets = window.LaioSceneWidgets.attach(inst, widgetList);
+      window.laioScene.widgets = widgets; // diagnostics: widgets.state()
+      if (widgets && lastSong) widgets.update(lastSong);
+      window.chrome?.webview?.postMessage({ t: "song", cmd: "hello" }); // the host answers with the song playing now
+    }
     // First frame drawn: a playlist change fades this page in now (WallpaperWindow.FadeIn).
     requestAnimationFrame(() => requestAnimationFrame(() => dispatchEvent(new Event("laio-ready"))));
   } catch (e) {

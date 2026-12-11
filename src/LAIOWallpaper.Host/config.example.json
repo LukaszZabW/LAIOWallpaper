@@ -82,6 +82,23 @@
   "muteWhenOtherSound": false,
   // Tell scenes what Spotify, a browser or a media player is playing (their music widgets and buttons).
   "nowPlaying": true,
+  // Scene widgets: the song playing and its lyrics as text layers inside a scene, styled like the scene's own text and
+  // placed in its layer stack, so layers after "behind" (a building, a character) draw over them. Keyed by the
+  // wallpaper's folder name (its Workshop id), so they follow it to any monitor and through playlists.
+  //   widget: "title", "artist", "song" (title · artist), "lyrics" (the line playing), "lyricsNext"
+  //   x, y: where the text is anchored, 0-1 across and down the scene; size: point size (about 3.4 scene px each)
+  //   behind: a layer name (default: on top); style: a text layer to copy the look of (default: the first one)
+  //   align: "left", "center", "right"; width: the text box, 0-1 of the scene (longer lines shrink to fit, down to half)
+  //   color: "r g b" (0-1); alpha: 0-1 (both default to the style layer's)
+  // "sceneWidgets": {
+  //   "2987520959": [
+  //     { "widget": "title", "behind": "build", "x": 0.4, "y": 0.875, "size": 40, "width": 0.75, "style": "Clock" },
+  //     { "widget": "lyrics", "behind": "side", "x": 0.4, "y": 0.945, "size": 24, "width": 0.75, "style": "Clock" }
+  //   ]
+  // },
+  // Where scene widgets get the song: a Trakt Revampt server (its Spotify feed, /api/spotify/stream, with line-timed
+  // lyrics). Without it they stay empty.
+  // "songServer": "http://192.168.1.10:6060",
   // Links a page may open outside the wallpaper. Everything else is blocked.
   "openExternally": [ "spotify:", "https://open.spotify.com/" ],
   // Only scenes need it: Wallpaper Engine's install folder, for its shared assets.

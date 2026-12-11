@@ -32,6 +32,7 @@ internal sealed partial class HostController : Form
     readonly NotifyIcon tray = new();
     readonly Library library;
     readonly NowPlaying nowPlaying;
+    readonly SongFeed songFeed;
     readonly OtherSound otherSound;
     MenuWindow? menu;
     CoreWebView2Environment? env;
@@ -50,6 +51,7 @@ internal sealed partial class HostController : Form
         pause = new PauseWatcher(() => walls, () => this.config.PauseWhenFullscreen, () => this.config.PauseWhenMaximized, () => this.config.PauseWhenOtherAppFocused,
             () => this.config.Idle, d => this.config.IsOled(d), UpdateInputRegistration);
         nowPlaying = new NowPlaying(BroadcastMedia);
+        songFeed = new SongFeed(json => { foreach (var w in walls) if (w.HasSceneWidgets && !w.Paused) w.Post(json); });
         otherSound = new OtherSound(OnOtherSound);
         audio.SetDevice(config.Audio?.Device);
         displayDebounce.Tick += (_, _) => { displayDebounce.Stop(); _ = OnDisplaysChangedAsync(); };
@@ -71,6 +73,7 @@ internal sealed partial class HostController : Form
         await BuildAsync("startup");
         playlistTimer.Start();
         if (config.NowPlaying) await nowPlaying.StartAsync();
+        songFeed.Configure(config.SceneWidgets != null ? config.SongServer : null);
         if (Program.OpenMenu) OpenMenu();
         watchdog.Tick += (_, _) =>
         {
@@ -136,6 +139,7 @@ internal sealed partial class HostController : Form
     {
         var w = new WallpaperWindow(cfg, d, config) { FadeIn = fadeIn };
         w.MediaRequest += OnMediaRequest;
+        w.SongRequest += w => songFeed.SendTo(w);
         w.BrowserProcessDied += _ => BeginInvoke(async () => { Log.Write("browser process died; new environment"); env = null; menu?.Close(); await BuildAsync("browser process died"); });
         w.Show();
         Desktop.Attach(w.Handle, layout!, d.Bounds); // attach first, so the window never shows over the desktop
@@ -325,6 +329,7 @@ internal sealed partial class HostController : Form
             Log.Write($"config reloaded: {config.Monitors.Count} monitor entr{(config.Monitors.Count == 1 ? "y" : "ies")}");
             audio.SetDevice(config.Audio?.Device);
             if (config.NowPlaying) await nowPlaying.StartAsync(); else if (nowPlaying.Running) nowPlaying.Stop();
+            songFeed.Configure(config.SceneWidgets != null ? config.SongServer : null);
             config.OtherSoundPlaying = otherSound.Playing != null; // the watcher follows the new config on the next tick
             var roots = (config.LibraryFolders ?? Library.DefaultRoots(config.WallpaperEngineDir)).Select(Path.GetFullPath).ToList();
             if (!roots.SequenceEqual(library.Roots, StringComparer.OrdinalIgnoreCase)) _ = Task.Run(() => library.SetRoots(roots));
@@ -879,6 +884,7 @@ internal sealed partial class HostController : Form
         playlistTimer.Stop();
         audio.Dispose();
         nowPlaying.Dispose();
+        songFeed.Dispose();
         otherSound.Dispose();
         menu?.Close();
         library.Dispose();
