@@ -18,6 +18,76 @@
   const clamp01 = v => Math.min(1, Math.max(0, v));
   const easeOut = e => 1 - Math.pow(1 - clamp01(e), 3);
 
+  // ---------------------------------------------------------------------------------------------------------------
+  // Keywords: words that get their own colour and effect wherever they come up, in every style.
+  // ---------------------------------------------------------------------------------------------------------------
+
+  // A word as keywords are matched: capitals, letters and digits only ("Fire!" and "fire" are both FIRE).
+  const norm = w => String(w).toLocaleUpperCase().replace(/[^\p{L}\p{N}]/gu, "");
+  const EFFECTS = ["none", "glow", "flicker", "pulse", "big", "shake", "rise", "fall", "rainbow", "glitch"];
+  let kwExact = new Map(), kwPrefix = [], kwVersion = 0;
+
+  // list: [{ words: "fire, burn*" (or an array; a trailing * matches any ending), color: "#FF6A1A" (optional),
+  //          effect: one of EFFECTS }]. Applies from the next line drawn.
+  function setKeywords(list) {
+    kwExact = new Map(); kwPrefix = [];
+    for (const k of Array.isArray(list) ? list.slice(0, 100) : []) {
+      if (!k || typeof k !== "object") continue;
+      const e = { color: typeof k.color === "string" && /^#[0-9a-f]{6}$/i.test(k.color) ? k.color : null, effect: EFFECTS.includes(k.effect) ? k.effect : "none" };
+      if (!e.color && e.effect === "none") continue;
+      for (const raw of (Array.isArray(k.words) ? k.words : String(k.words || "").split(",")).slice(0, 50)) {
+        const star = /\*\s*$/.test(raw), w = norm(raw);
+        if (!w) continue;
+        if (star) kwPrefix.push([w, e]); else if (!kwExact.has(w)) kwExact.set(w, e);
+      }
+    }
+    kwPrefix.sort((a, b) => b[0].length - a[0].length); // the longest prefix wins
+    kwVersion++;
+  }
+  const keywordOf = text => {
+    for (const x of String(text).split(/\s+/)) {
+      const w = norm(x);
+      if (!w) continue;
+      const e = kwExact.get(w) || (kwPrefix.find(([p]) => w.startsWith(p)) || [])[1];
+      if (e) return e;
+    }
+    return null;
+  };
+  // -1..1, changing every `step` ms, the same for the same word and moment.
+  const noise = (ms, step, seed) => { const v = Math.sin((Math.floor(ms / step) + seed * 17.13) * 12.9898) * 43758.5453; return (v - Math.floor(v)) * 2 - 1; };
+
+  // A keyword's effect on a word's look `a` (from the style) at `ms`. `halo`: room the effect needs around the ink.
+  function keywordLook(a, it, ms) {
+    const k = it.kw, age = ms - it.t, px = it.px, seed = it.word || 0;
+    if (k.color) a.color = k.color;
+    const col = k.color || "#FFFFFF";
+    switch (k.effect) {
+      case "glow": a.glow = col; a.halo = px * 0.3; break;
+      case "flicker":
+        a.glow = col; a.halo = px * 0.3;
+        a.alpha = (a.alpha ?? 1) * (0.72 + 0.28 * (noise(ms, 55, seed) + 1) / 2);
+        a.sc = (a.sc ?? 1) * (1 + 0.025 * noise(ms, 70, seed + 3));
+        break;
+      case "pulse": { // a heartbeat: two beats every 0.8 s
+        const ph = (Math.max(0, age) % 800) / 800, beat = Math.exp(-((ph - 0.04) ** 2) / 0.003) + 0.6 * Math.exp(-((ph - 0.24) ** 2) / 0.003);
+        a.sc = (a.sc ?? 1) * (1 + 0.16 * beat); a.glow = col; a.halo = px * 0.25;
+        break;
+      }
+      case "big": a.sc = (a.sc ?? 1) * (1.3 + 0.45 * Math.pow(1 - clamp01(age / 320), 2)); break;
+      case "shake": a.dx = (a.dx || 0) + px * 0.05 * noise(ms, 40, seed); a.dy = (a.dy || 0) + px * 0.05 * noise(ms, 40, seed + 9); a.halo = px * 0.06; break;
+      case "rise": a.dy = (a.dy || 0) - px * 0.35 * easeOut(age / 1800); a.glow = col; a.halo = px * 0.2; break;
+      case "fall": { const e = clamp01(age / 1800); a.dy = (a.dy || 0) + px * 0.3 * e * e; a.alpha = (a.alpha ?? 1) * (1 - 0.35 * e); break; }
+      case "rainbow": a.color = `hsl(${Math.round((ms / 4 + seed * 47) % 360)} 100% 62%)`; break;
+      case "glitch": {
+        const on = noise(ms, 90, seed) > 0.2;
+        a.ghost = px * (on ? 0.09 : 0.03); a.halo = px * 0.12;
+        if (on) a.dx = (a.dx || 0) + px * 0.06 * noise(ms, 90, seed + 5);
+        break;
+      }
+    }
+    return a;
+  }
+
   // Line-timed lyrics: the line playing at `ms` (the last one that has started), or -1 before the first.
   function lineAt(lines, ms) {
     let lo = 0, hi = lines.length - 1, at = -1;
@@ -250,25 +320,57 @@
       return use[(use.indexOf(s) + 1) % use.length]; // not the same style twice in a row
     };
 
-    function layout(song, at, W, H) {
-      const lines = song.lines, text = String(lines[at].w || "").replace(/♪/g, "").trim();
+    // What shows together: a line, or a run of short lines (each on screen under MIN_SHOW ms, together at most
+    // MOST_WORDS words), so fast parts don't flash by a line at a time. [{ from, to (lines [from, to)), t }]
+    const MIN_SHOW = 1500, MOST_WORDS = 12;
+    const wordsOf = l => String(l.w || "").replace(/♪/g, "").split(/\s+/).filter(Boolean);
+    let chunkKey = "", chunks = [];
+    function chunksOf(song) {
+      const lines = song.lines, k = `${song.title}\0${song.artist}\0${lines.length}\0${lines[0].t}\0${lines[lines.length - 1].t}`;
+      if (k === chunkKey) return chunks;
+      chunkKey = k; chunks = [];
+      for (let i = 0; i < lines.length;) {
+        let j = i + 1, n = wordsOf(lines[i]).length;
+        if (n) while (j < lines.length && lines[j].t - lines[i].t < MIN_SHOW) {
+          const m = wordsOf(lines[j]).length;
+          // A few words on screen under 0.8 s join the next line even when that makes a long block.
+          if (!m || n + m > (lines[j].t - lines[i].t < 800 && n <= 4 ? 2 * MOST_WORDS : MOST_WORDS)) break;
+          n += m; j++;
+        }
+        chunks.push({ from: i, to: j, t: lines[i].t });
+        i = j;
+      }
+      return chunks;
+    }
+
+    function layout(song, ci, W, H) {
+      const lines = song.lines, ch = chunksOf(song), cu = ch[ci], at = cu.from;
+      const text = lines.slice(cu.from, cu.to).map(l => String(l.w || "").replace(/♪/g, "").trim()).filter(Boolean).join(" ");
       if (!text) return null;
-      const t0 = lines[at].t, t1 = at + 1 < lines.length ? lines[at + 1].t : t0 + 5000;
+      const t0 = cu.t, t1 = ci + 1 < ch.length ? ch[ci + 1].t : lines[cu.to - 1].t + 5000;
       const name = styleOf(song, at), S = styles[name];
       const fam = (S.keepFont && S.font) || (o.family && o.family()) || S.font || FALLBACK, weight = S.weight || "";
       const rnd = random(hash(`${song.title}\0${song.artist}\0${at}`)), pick = a => a[Math.floor(rnd() * a.length)];
       const words = text.toLocaleUpperCase().split(/\s+/).filter(Boolean);
       const width = (s, px, f) => { meas.font = fontOf(px, f || fam, weight); return meas.measureText(s).width; };
-      // When each word comes in: at the song's own pace (paceOf), by length, within 90% of the line's time.
-      const all = words.reduce((a, x) => a + weightOf(x), 0) || 1;
-      const span = Math.max(Math.min(300, (t1 - t0) * 0.9), Math.min(all * paceOf(song), (t1 - t0) * 0.9));
-      const times = []; let done = 0;
-      for (const x of words) { times.push(t0 + span * done / all); done += weightOf(x); }
+      // When each word comes in: line by line, at the song's own pace (paceOf), by length, leaving the last word
+      // on screen 350 ms or so (at least half the line's time goes to words coming in).
+      const times = []; let end = t0;
+      for (let k = cu.from; k < cu.to; k++) {
+        const ws = wordsOf(lines[k]);
+        if (!ws.length) continue;
+        const s0 = lines[k].t, gap = (k + 1 < cu.to ? lines[k + 1].t : t1) - s0;
+        const all = ws.reduce((a, x) => a + weightOf(x), 0) || 1, room = Math.max(gap * 0.5, Math.min(gap * 0.9, gap - 350));
+        const span = Math.max(Math.min(300, room), Math.min(all * paceOf(song), room));
+        let done = 0;
+        for (const x of ws) { times.push(s0 + span * done / all); done += weightOf(x); }
+        end = s0 + span;
+      }
       const c0 = Math.floor(rnd() * colors.length);
       const main = colors[c0], accent = colors[(c0 + 1) % colors.length];
       const flash = main.toUpperCase() === "#FFFFFF" ? colors[(c0 + 2) % colors.length] : "#FFFFFF";
       const L = {
-        text, words, t0, t1, end: t0 + span, times, W, H, base: o.size * 3.4, rnd, pick, width, family: fam,
+        text, words, t0, t1, end, times, W, H, base: o.size * 3.4, rnd, pick, width, family: fam,
         // Rows of words [from, to): at most `most` words or `letters` letters (a longer word gets a row of its own).
         rowsOf(from, to, most = 2, letters = 13) {
           const rows = [];
@@ -309,6 +411,7 @@
       };
       for (const it of st.items) {
         it.t ??= times[it.word] ?? t0; it.rot ??= 0; it.font ??= fam;
+        it.kw = keywordOf(it.text);
         it.w = width(it.text, it.px, it.font);
         meas.font = fontOf(it.px, it.font, weight);
         const m = meas.measureText(it.text);
@@ -321,7 +424,7 @@
         for (const ms of [t0, ...[0, 20, 45, 80, 120, 160, 220, 300, 450, 700, 1200].map(a => it.t + a), t1 - 1]) {
           const a = look(st, it, ms);
           if (!a) continue;
-          const sc = a.sc ?? 1, pad = (a.pad || 0) + it.px * 0.16 + Math.abs(a.split || 0), r = it.rot + (a.rot || 0);
+          const sc = a.sc ?? 1, pad = (a.pad || 0) + (a.halo || 0) + Math.abs(a.ghost || 0) + it.px * 0.16 + Math.abs(a.split || 0), r = it.rot + (a.rot || 0);
           const [l, t, rr, b] = it.ink, c = Math.cos(r), s = Math.sin(r);
           for (const [u, v] of [[l - pad, t - pad], [rr + pad, t - pad], [l - pad, b + pad], [rr + pad, b + pad]]) {
             const X = it.cx + (a.dx || 0) + (u * c - v * s) * sc, Y = it.cy + (a.dy || 0) + (u * s + v * c) * sc;
@@ -354,7 +457,8 @@
       return { zoom: b.zoom ?? 1 + st.zoom * clamp01(prog), dx: b.dx || 0, dy: b.dy || 0, rot: b.rot || 0, shake: b.shake || 0 };
     };
     function look(st, it, ms) {
-      return st.S.animate ? st.S.animate(it, ms, st) : entranceLook(it, ms, st.entrance);
+      const a = st.S.animate ? st.S.animate(it, ms, st) : entranceLook(it, ms, st.entrance);
+      return a && it.kw ? keywordLook({ ...a }, it, ms) : a;
     }
     function colorOf(st, role, ms) {
       const swapped = ms >= st.swapAt;
@@ -367,10 +471,10 @@
     function current(W, H) {
       const song = getSong();
       if (!song || !song.playing || song.sync !== "LINE_SYNCED" || !Array.isArray(song.lines) || !song.lines.length) return null;
-      const at = lineAt(song.lines, nowMs());
-      if (at < 0) return null;
-      const k = `${song.title}\0${song.artist}\0${at}\0${song.lines[at].t}\0${W | 0}x${H | 0}`;
-      if (k !== key) { key = k; cur = layout(song, at, W, H); }
+      const ch = chunksOf(song), ci = lineAt(ch, nowMs());
+      if (ci < 0) return null;
+      const k = `${song.title}\0${song.artist}\0${ci}\0${ch[ci].t}\0${W | 0}x${H | 0}\0${kwVersion}`;
+      if (k !== key) { key = k; cur = layout(song, ci, W, H); }
       return cur;
     }
 
@@ -395,6 +499,14 @@
         ctx.textBaseline = "middle"; ctx.textAlign = "center";
         ctx.shadowColor = "rgba(0,0,0,0.45)"; ctx.shadowBlur = it.px * 0.12; ctx.shadowOffsetY = it.px * 0.04;
         const color = colorOf(st, a.color ?? it.color, ms);
+        if (a.glow) { ctx.shadowColor = a.glow; ctx.shadowBlur = it.px * 0.45; ctx.shadowOffsetY = 0; }
+        if (a.ghost) { // a keyword's glitch: cyan and magenta copies either side
+          const g = ctx.globalAlpha;
+          ctx.globalAlpha = g * 0.85;
+          ctx.fillStyle = "#00E5FF"; ctx.fillText(it.text, -a.ghost, 0);
+          ctx.fillStyle = "#FF2BD6"; ctx.fillText(it.text, a.ghost, 0);
+          ctx.globalAlpha = g;
+        }
         if (st.S.paint) st.S.paint(ctx, it, a, color, st);
         else { ctx.fillStyle = color; ctx.fillText(it.text, 0, 0); }
         ctx.restore();
@@ -413,5 +525,5 @@
     };
   }
 
-  window.LaioLyrics = { renderer, styles, lineAt, SAFE };
+  window.LaioLyrics = { renderer, styles, lineAt, SAFE, setKeywords, keywordOf, EFFECTS };
 })();

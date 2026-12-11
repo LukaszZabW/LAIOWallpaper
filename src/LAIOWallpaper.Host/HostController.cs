@@ -141,6 +141,7 @@ internal sealed partial class HostController : Form
         w.MediaRequest += OnMediaRequest;
         w.SongRequest += w =>
         {
+            w.Post(LyricKeywords.Message(editorKeywords.TryGetValue(w, out var ek) ? ek : LyricKeywords.For(config)));
             songFeed.SendTo(w);
             // A scene loaded with the text editor's draft is up: it gets the editor's last state (outlines, preview).
             if (draftLoading.Remove(w) && editorLast.TryGetValue(w, out var last)) w.Post(last);
@@ -636,6 +637,7 @@ internal sealed partial class HostController : Form
             title = item?.Title ?? folder, folder, path = e.Path, info,
             list = config.SceneWidgetsFor(folder) is { } raw ? JsonNode.Parse(raw) : new JsonArray(),
             songServer = config.SongServer != null,
+            keywords = LyricKeywords.For(config), defaultKeywords = LyricKeywords.Default,
         };
     }
 
@@ -651,6 +653,7 @@ internal sealed partial class HostController : Form
     // The text editor's last {t:"zones"} per wallpaper, and the wallpapers loading a draft (since when).
     readonly Dictionary<WallpaperWindow, string> editorLast = new();
     readonly Dictionary<WallpaperWindow, DateTime> draftLoading = new();
+    readonly Dictionary<WallpaperWindow, JsonArray> editorKeywords = new(); // the editor's unsaved keywords per wallpaper
 
     /// <summary>Shows zones on the wallpaper while editing (not saved). When the running scene can't show them (no layer
     /// at that depth yet, a new font file, or only older widget entries), it is loaded again with them as a draft;
@@ -663,6 +666,12 @@ internal sealed partial class HostController : Form
         foreach (var k in new[] { "editing", "demo" })
             if (args.TryGetProperty(k, out var v) && v.ValueKind is JsonValueKind.True or JsonValueKind.False) msg[k] = v.GetBoolean();
         editorLast[wall] = msg.ToJsonString();
+        if (args.TryGetProperty("keywords", out var kw))
+        {
+            var list = LyricKeywords.Clean(kw);
+            if (!editorKeywords.TryGetValue(wall, out var had) || had.ToJsonString() != list.ToJsonString())
+            { editorKeywords[wall] = list; wall.Post(LyricKeywords.Message(list)); }
+        }
         if (draftLoading.TryGetValue(wall, out var since) && DateTime.UtcNow - since < TimeSpan.FromSeconds(30)) return new { reloading = true };
         draftLoading.Remove(wall);
         var r = Answer(await wall.EditorAsync((JsonObject)msg.DeepClone()));
@@ -686,6 +695,15 @@ internal sealed partial class HostController : Form
         var map = config.SceneWidgets != null ? new Dictionary<string, JsonElement>(config.SceneWidgets, StringComparer.OrdinalIgnoreCase) : new(StringComparer.OrdinalIgnoreCase);
         if (zones.Count > 0) map[folder] = JsonSerializer.Deserialize<JsonElement>(zones.ToJsonString()); else map.Remove(folder);
         config.SceneWidgets = map.Count > 0 ? map : null;
+        editorKeywords.Remove(wall);
+        if (args.TryGetProperty("keywords", out var kw))
+        {
+            // The starter set unchanged stays "left out", so a later version's starter set applies.
+            var list = LyricKeywords.Clean(kw);
+            config.LyricKeywords = list.ToJsonString() == LyricKeywords.Default.ToJsonString() ? null : JsonSerializer.Deserialize<JsonElement>(list.ToJsonString());
+        }
+        var kwMsg = LyricKeywords.Message(LyricKeywords.For(config));
+        foreach (var w in walls) if (w.HasSceneWidgets) w.Post(kwMsg);
         settingsSave.Stop();
         config.Save(configPath);
         songFeed.Configure(config.SceneWidgets != null ? config.SongServer : null);
@@ -710,6 +728,7 @@ internal sealed partial class HostController : Form
         var saved = config.SceneWidgetsFor(folder) is { } raw && JsonNode.Parse(raw) is JsonArray a ? a : new JsonArray();
         var zones = new JsonArray(saved.Where(x => x?["widget"]?.ToString() == "zone").Select(x => x!.DeepClone()).ToArray());
         editorLast.Remove(wall); draftLoading.Remove(wall);
+        if (editorKeywords.Remove(wall)) wall.Post(LyricKeywords.Message(LyricKeywords.For(config)));
         if (wall.DraftWidgets != null) { wall.DraftWidgets = null; wall.ReloadContent("text editor closed"); return null; }
         try { await wall.EditorAsync(new JsonObject { ["t"] = "zones", ["zones"] = zones, ["editing"] = false, ["demo"] = false }, 5000); } catch (Exception ex) { Log.Write($"menu: text zones close: {ex.Message}"); }
         return null;

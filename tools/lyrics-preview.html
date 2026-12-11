@@ -37,8 +37,17 @@ const TEXT = [
   "say it", "nothing at all to hold on to", "we keep falling through the upside down sky",
   "la la la la la la", "counting every second", "yeah", "turn it up", "the night is young and so are we",
 ];
+// ?fast: a rap-speed song (a line every 0.5 to 1.1 s), to see short lines joined.
+const FAST = new URLSearchParams(location.search).has("fast");
 const lines = []; let t = 1000;
-for (let i = 0; i < 32; i++) { lines.push({ t, w: TEXT[i % TEXT.length] }); t += [2000, 1200, 3500, 2600, 6000][i % 5]; }
+for (let i = 0; i < 32; i++) { lines.push({ t, w: TEXT[i % TEXT.length] }); t += (FAST ? [600, 900, 500, 1100, 700] : [2000, 1200, 3500, 2600, 6000])[i % 5]; }
+// Keywords to try (the app's starter set is in src/LAIOWallpaper.Host/LyricKeywords.cs).
+LaioLyrics.setKeywords([
+  { words: "city, lights", color: "#FFD23F", effect: "glow" }, { words: "running", color: "#FF6A1A", effect: "flicker" },
+  { words: "night, shadows", color: "#A77BFF", effect: "glow" }, { words: "falling", color: "#5AA9FF", effect: "fall" },
+  { words: "sky", color: "#A8D8FF", effect: "rise" }, { words: "up", effect: "big", color: "#FFFFFF" }, { words: "young", effect: "rainbow" },
+  { words: "hold", effect: "pulse", color: "#FF4FA3" }, { words: "down", effect: "shake", color: "#FF2A2A" }, { words: "nothing", effect: "glitch" },
+]);
 const song = { playing: true, title: "Preview Song", artist: "The Placeholders", sync: "LINE_SYNCED", lines };
 
 let pos = 0, playing = true, last = performance.now(), r;

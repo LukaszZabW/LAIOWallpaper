@@ -271,6 +271,9 @@ internal sealed class HostConfig
     /// <summary>Where scene widgets get the song from: a Trakt Revampt server, whose /api/spotify/stream sends the
     /// Spotify song and its line-timed lyrics. Left out = scene widgets stay empty.</summary>
     public string? SongServer { get; set; }
+    /// <summary>Lyrics keywords: [{ "words": "fire, burn*", "color": "#FF6A1A", "effect": "flicker" }, ...] (effects in
+    /// web/lyricsengine.js). Set in the text areas editor. Left out = a starter set (LyricKeywords.cs); [] = none.</summary>
+    public JsonElement? LyricKeywords { get; set; }
     /// <summary>The widgets of the scene in that folder, as the JSON array scene.html takes, or null.</summary>
     public string? SceneWidgetsFor(string folder) =>
         SceneWidgets != null && SceneWidgets.TryGetValue(Path.GetFileName(folder.TrimEnd('\\', '/')), out var w) ? w.GetRawText() : null;
@@ -340,6 +343,7 @@ internal sealed class HostConfig
                 if (!string.IsNullOrWhiteSpace(k) && v.ValueKind == JsonValueKind.Array && v.GetArrayLength() > 0) kept[k.Trim()] = v.Clone();
             cfg.SceneWidgets = kept.Count > 0 ? kept : null;
         }
+        if (cfg.LyricKeywords is { } lk && lk.ValueKind != JsonValueKind.Array) cfg.LyricKeywords = null;
         if (cfg.SongServer != null && !(Uri.TryCreate(cfg.SongServer, UriKind.Absolute, out var song) && song.Scheme is "http" or "https")) cfg.SongServer = null;
         cfg.DefaultFps = Math.Clamp(cfg.DefaultFps, 5, 240);
         cfg.Quality = QualityConfig.Clean(cfg.Quality);

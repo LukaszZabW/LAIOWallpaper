@@ -265,3 +265,14 @@ body:has(.selbar:not([hidden])) .grid { padding-bottom: 90px; }
 .zz-handle { fill: #fff; stroke: var(--accent); stroke-width: 2; cursor: nwse-resize; }
 .zz-handle.round { cursor: grab; }
 .zz-stem { stroke: var(--accent); stroke-width: 2; }
+
+/* Text areas editor: keywords */
+.zed-add .btn.on { outline: 2px solid var(--accent, #4f8cff); }
+.zkw { border: 1px solid rgba(255,255,255,0.1); border-radius: 8px; padding: 8px 10px; margin: 8px 0; display: grid; gap: 6px; }
+.zkw-top { display: flex; gap: 6px; }
+.zkw-words { flex: 1; min-width: 0; background: rgba(0,0,0,0.25); color: inherit; border: 1px solid rgba(255,255,255,0.15); border-radius: 6px; padding: 5px 8px; font: inherit; }
+.zkw-del { padding: 2px 9px; }
+.zkw-mid { display: flex; align-items: center; gap: 10px; font-size: 12px; opacity: 0.9; }
+.zkw-mid input[type=color]:disabled { opacity: 0.35; }
+.zkw-keep { display: flex; align-items: center; gap: 5px; }
+.zkw .row { margin: 0; }

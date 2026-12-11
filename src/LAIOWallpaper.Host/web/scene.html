@@ -101,6 +101,7 @@
     else if (d && d.t === "settings") { window.laioScene.settingsMessages++; window.laioScene.lastSettings = d; applySettings(d); }
     else if (d && d.t === "media" && media) { window.laioScene.mediaMessages = (window.laioScene.mediaMessages || 0) + 1; media.update(d); }
     else if (d && d.t === "song") { window.laioScene.songMessages = (window.laioScene.songMessages || 0) + 1; lastSong = d; widgets?.update(d); zones?.update(d); }
+    else if (d && d.t === "keywords") window.LaioLyrics?.setKeywords(d.list);
     else if (d && (d.t === "zones" || d.t === "editor")) editorMessage(d).then(r => window.chrome?.webview?.postMessage({ t: "editor", id: d.id, ...r }),
       e => window.chrome?.webview?.postMessage({ t: "editor", id: d.id, error: String(e && e.message || e) }));
   });

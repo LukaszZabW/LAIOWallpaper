@@ -72,7 +72,7 @@ const TextZones = (() => {
       if (applying) { again = true; return; }
       applying = true;
       try {
-        const r = await host.call("textzonesapply", { device: ed.device, zones: ed.zones, editing: true, demo: ed.demo });
+        const r = await host.call("textzonesapply", { device: ed.device, zones: ed.zones, editing: true, demo: ed.demo, keywords: ed.keywords });
         if (!ed) { applying = false; return; }
         // The wallpaper loads again with these areas (a new depth, effect or font file, or the first time): ask again
         // until it is up, so the note goes away and it gets the latest.
@@ -168,7 +168,12 @@ const TextZones = (() => {
       });
       add.append(b);
     }
+    const kwb = el("button", "btn" + (ed.sel === KW ? " on" : ""), "Keywords");
+    kwb.title = "Words that get their own colour and effect in the lyrics";
+    kwb.addEventListener("click", () => { ed.sel = KW; draw(); renderPanel(); });
+    add.append(kwb);
     body.append(add);
+    if (ed.sel === KW) { keywordPanel(body); return; }
     if (ed.zones.length) {
       const chips = el("div", "zed-chips");
       ed.zones.forEach((z, i) => {
@@ -242,6 +247,45 @@ const TextZones = (() => {
     body.append(el("div", "zed-gap"), del);
   }
 
+  // ---------------------------------------------------------------- keywords
+
+  const KW = -2; // ed.sel when the keyword list is showing
+  const EFFECT_LABEL = { none: "Colour only", glow: "Glow", flicker: "Flicker (fire)", pulse: "Heartbeat", big: "Big punch", shake: "Shake",
+    rise: "Float up", fall: "Drip down", rainbow: "Rainbow", glitch: "Glitch" };
+  function keywordPanel(body) {
+    const { selectRow } = Settings.ui;
+    body.append(el("div", "dr-sec", "Keywords"));
+    body.append(el("div", "dr-note", "When a lyric has one of these words, that word gets its colour and effect, in every style. " +
+      "Separate words with commas; a * at the end matches any ending (burn* matches burning, burned). Changes show on the next line."));
+    const changedKw = () => apply();
+    ed.keywords.forEach((k, i) => {
+      const box = el("div", "zkw");
+      const words = el("input", "zkw-words"); words.type = "text"; words.value = k.words || ""; words.placeholder = "fire, burn*";
+      words.addEventListener("input", () => { k.words = words.value; changedKw(); });
+      const col = el("input"); col.type = "color"; col.value = k.color || "#ffffff"; col.title = "Colour";
+      const keep = el("label", "zkw-keep"); const kc = el("input"); kc.type = "checkbox"; kc.checked = !k.color;
+      keep.append(kc, el("span", null, "style's colour"));
+      col.disabled = kc.checked;
+      col.addEventListener("input", () => { k.color = col.value.toUpperCase(); changedKw(); });
+      kc.addEventListener("change", () => { col.disabled = kc.checked; if (kc.checked) delete k.color; else k.color = col.value.toUpperCase(); changedKw(); });
+      const fx = selectRow("Effect", Object.entries(EFFECT_LABEL), k.effect || "none", v => { if (v === "none") delete k.effect; else k.effect = v; changedKw(); });
+      const del = el("button", "btn zkw-del", "✕"); del.title = "Remove";
+      del.addEventListener("click", () => { ed.keywords.splice(i, 1); changedKw(); renderPanel(); });
+      const top = el("div", "zkw-top"); top.append(words, del);
+      const mid = el("div", "zkw-mid"); mid.append(col, keep);
+      box.append(top, mid, fx);
+      body.append(box);
+    });
+    const row = el("div", "zed-add");
+    const addb = el("button", "btn", "+ Keyword");
+    addb.addEventListener("click", () => { ed.keywords.push({ words: "", color: "#FFD60A", effect: "glow" }); renderPanel(); ed.body.querySelector(".zkw:last-of-type .zkw-words")?.focus(); });
+    const reset = el("button", "btn", "Starter set");
+    reset.title = "Put back the keywords LAIOWallpaper comes with";
+    reset.addEventListener("click", () => { ed.keywords = JSON.parse(JSON.stringify(ed.data.defaultKeywords || [])); changedKw(); renderPanel(); });
+    row.append(addb, reset);
+    body.append(row);
+  }
+
   // ---------------------------------------------------------------- open / save / close
 
   async function open(device) {
@@ -279,7 +323,7 @@ const TextZones = (() => {
     root.append(head, main);
     document.body.append(root);
 
-    ed = { device, data, zones, sel: zones.length ? 0 : -1, demo: false, migrated, reload: false, root, svg: s, body, note: noteBox, iw: 0, ih: 0 };
+    ed = { device, data, zones, keywords: Array.isArray(data.keywords) ? data.keywords : [], sel: zones.length ? 0 : -1, demo: false, migrated, reload: false, root, svg: s, body, note: noteBox, iw: 0, ih: 0 };
     img.onload = () => {
       ed.iw = img.naturalWidth; ed.ih = img.naturalHeight;
       s.setAttribute("viewBox", `0 0 ${ed.iw} ${ed.ih}`);
@@ -310,7 +354,7 @@ const TextZones = (() => {
   async function doSave() {
     try {
       clearTimeout(applyTimer);
-      const r = await host.call("textzonessave", { device: ed.device, zones: ed.zones });
+      const r = await host.call("textzonessave", { device: ed.device, zones: ed.zones, keywords: ed.keywords });
       host.toast(r && r.reloaded ? "Saved. The wallpaper is reloading." : "Saved");
       teardown();
     } catch (e) { host.toast(e.message || String(e), true); }

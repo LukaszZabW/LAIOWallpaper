@@ -38,9 +38,13 @@ handle timing, colours or fitting:
 
 - **Timing.** Spotify gives only when each line starts. The engine works out how fast each song is sung from all its
   lines: the time to the next line per letter, taken from the song's tighter lines, since a line followed by a pause
-  doesn't show the pace. It then brings each word in at that pace, weighted by length and within 90% of the time to the
-  next line, and gives every word a start time. A slow song spreads its words out; a line before a break still finishes
-  on time instead of stretching over the break.
+  doesn't show the pace. It then brings each word in at that pace, weighted by length, and gives every word a start
+  time. The last word stays on screen about 350 ms before the next line (at least half a line's time still goes to its
+  words coming in). A slow song spreads its words out; a line before a break still finishes on time instead of
+  stretching over the break.
+- **Short lines.** In fast parts, lines on screen under 1.5 s join the lines after them (up to 12 words, or 24 when a
+  few words would show under 0.8 s), so a block stays long enough to read instead of flashing by. Each word still
+  comes in on its own line's time. A style lays out the whole block as one line.
 - **Colours.** Each line gets `main`, `accent` and `flash` colours, sometimes swapped halfway through a long line.
 - **Fit.** The engine samples every word's look through its animation (and the block's motion), measures the real ink,
   and scales the line to stay inside the safe area (6% in from each edge). Effects such as the scene's colour split
@@ -80,6 +84,18 @@ The style supplies:
 
 `tools/songfeed/fakesong.py` and `push.py` stand in for the Trakt server's Spotify feed with made-up songs. Point a
 test config's `songServer` at `http://127.0.0.1:6072`. Never test with real lyrics or titles in logs or screenshots.
+
+## Keywords
+
+Words that get their own colour and effect wherever they come up, in every style. They're set under **Keywords** in
+the text areas editor and stored as `lyricKeywords` in the config:
+`[{ "words": "fire, burn*", "color": "#FF6A1A", "effect": "flicker" }]`. Words are matched in capitals, letters and
+digits only; a trailing `*` matches any ending. Leaving the list out uses the starter set in `LyricKeywords.cs`;
+`[]` turns keywords off.
+
+Effects (`keywordLook` in `lyricsengine.js`): `glow`, `flicker` (fire), `pulse` (heartbeat), `big`, `shake`, `rise`,
+`fall` (drip), `rainbow`, `glitch`, or none (colour only). An effect changes the word's look after the style's, so the
+engine's fit counts it (`halo` is the room it needs).
 
 ## Text areas (zones)
 
