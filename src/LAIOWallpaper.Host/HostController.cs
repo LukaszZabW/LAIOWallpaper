@@ -139,7 +139,12 @@ internal sealed partial class HostController : Form
     {
         var w = new WallpaperWindow(cfg, d, config) { FadeIn = fadeIn };
         w.MediaRequest += OnMediaRequest;
-        w.SongRequest += w => songFeed.SendTo(w);
+        w.SongRequest += w =>
+        {
+            songFeed.SendTo(w);
+            // A scene loaded with the text editor's draft is up: it gets the editor's last state (outlines, preview).
+            if (draftLoading.Remove(w) && editorLast.TryGetValue(w, out var last)) w.Post(last);
+        };
         w.BrowserProcessDied += _ => BeginInvoke(async () => { Log.Write("browser process died; new environment"); env = null; menu?.Close(); await BuildAsync("browser process died"); });
         w.Show();
         Desktop.Attach(w.Handle, layout!, d.Bounds); // attach first, so the window never shows over the desktop
@@ -643,14 +648,29 @@ internal sealed partial class HostController : Form
         return list;
     }
 
-    /// <summary>Shows zones on the wallpaper while editing (not saved). Answers {reload}: some need Save to show.</summary>
+    // The text editor's last {t:"zones"} per wallpaper, and the wallpapers loading a draft (since when).
+    readonly Dictionary<WallpaperWindow, string> editorLast = new();
+    readonly Dictionary<WallpaperWindow, DateTime> draftLoading = new();
+
+    /// <summary>Shows zones on the wallpaper while editing (not saved). When the running scene can't show them (no layer
+    /// at that depth yet, a new font file, or only older widget entries), it is loaded again with them as a draft;
+    /// meanwhile changes wait, and the scene gets the latest once it is up. Answers {reloading}.</summary>
     async Task<object?> TextZonesApplyAsync(string device, JsonElement args)
     {
-        var (_, _, wall, _) = TextTarget(device);
-        var msg = new JsonObject { ["t"] = "zones", ["zones"] = ZoneList(args) };
+        var (_, _, wall, folder) = TextTarget(device);
+        var zones = ZoneList(args);
+        var msg = new JsonObject { ["t"] = "zones", ["zones"] = zones };
         foreach (var k in new[] { "editing", "demo" })
             if (args.TryGetProperty(k, out var v) && v.ValueKind is JsonValueKind.True or JsonValueKind.False) msg[k] = v.GetBoolean();
-        return Answer(await wall.EditorAsync(msg));
+        editorLast[wall] = msg.ToJsonString();
+        if (draftLoading.TryGetValue(wall, out var since) && DateTime.UtcNow - since < TimeSpan.FromSeconds(30)) return new { reloading = true };
+        draftLoading.Remove(wall);
+        var r = Answer(await wall.EditorAsync((JsonObject)msg.DeepClone()));
+        if (r["reload"]?.GetValue<bool>() != true) return new { reloading = false };
+        wall.DraftWidgets = (WeProject.Resolve(wall.Config.Path!).Folder, zones.ToJsonString());
+        draftLoading[wall] = DateTime.UtcNow;
+        wall.ReloadContent("text editor draft");
+        return new { reloading = true };
     }
 
     /// <summary>Saves the zones as the wallpaper's widget list (replacing older widget entries; the first time, the
@@ -669,7 +689,10 @@ internal sealed partial class HostController : Form
         settingsSave.Stop();
         config.Save(configPath);
         songFeed.Configure(config.SceneWidgets != null ? config.SongServer : null);
-        bool reload = hadOld || !wall.HasSceneWidgets || zones.Count == 0;
+        // Running a draft: it has the zones' layers already, unless it was loaded with others.
+        bool draft = wall.DraftWidgets != null;
+        wall.DraftWidgets = null; editorLast.Remove(wall); draftLoading.Remove(wall);
+        bool reload = (!draft && hadOld) || !wall.HasSceneWidgets || zones.Count == 0;
         if (!reload)
         {
             var r = Answer(await wall.EditorAsync(new JsonObject { ["t"] = "zones", ["zones"] = zones.DeepClone(), ["editing"] = false, ["demo"] = false }));
@@ -686,6 +709,8 @@ internal sealed partial class HostController : Form
         var (_, _, wall, folder) = TextTarget(device);
         var saved = config.SceneWidgetsFor(folder) is { } raw && JsonNode.Parse(raw) is JsonArray a ? a : new JsonArray();
         var zones = new JsonArray(saved.Where(x => x?["widget"]?.ToString() == "zone").Select(x => x!.DeepClone()).ToArray());
+        editorLast.Remove(wall); draftLoading.Remove(wall);
+        if (wall.DraftWidgets != null) { wall.DraftWidgets = null; wall.ReloadContent("text editor closed"); return null; }
         try { await wall.EditorAsync(new JsonObject { ["t"] = "zones", ["zones"] = zones, ["editing"] = false, ["demo"] = false }, 5000); } catch (Exception ex) { Log.Write($"menu: text zones close: {ex.Message}"); }
         return null;
     }

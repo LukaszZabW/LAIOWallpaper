@@ -260,6 +260,11 @@ internal sealed class WallpaperWindow : Form
         catch (System.Text.Json.JsonException) { }
     }
 
+    /// <summary>The text editor's unsaved widget list for the scene in Folder: shown instead of the saved one while the
+    /// editor needs the scene loaded with layers the saved list doesn't have. Cleared on Save or Cancel.</summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public (string Folder, string Json)? DraftWidgets { get; set; }
+
     readonly Dictionary<int, TaskCompletionSource<string>> editorWaits = new();
     int editorSeq;
 
@@ -373,7 +378,7 @@ internal sealed class WallpaperWindow : Form
         var q = $"src={Uri.EscapeDataString($"https://{MediaHost}/")}&fps={host.FpsFor(Config)}";
         if (UserImages.ForPage(Config.Properties, p.Folder) is { } props) q += $"&props={Uri.EscapeDataString(props.GetRawText())}";
         q += SettingsQuery() + ProgramQuery();
-        widgetsJson = host.SceneWidgetsFor(p.Folder);
+        widgetsJson = DraftWidgets is { } dw && string.Equals(dw.Folder, p.Folder, StringComparison.OrdinalIgnoreCase) ? dw.Json : host.SceneWidgetsFor(p.Folder);
         if (widgetsJson != null) q += $"&widgets={Uri.EscapeDataString(widgetsJson)}";
         Log.Write($"{Who} scene {p.Folder} ({Path.GetFileName(p.File ?? "?")}){(widgetsJson != null ? ", with scene widgets" : "")}");
         View.CoreWebView2.Navigate($"https://{SceneHost}/scene.html?{q}");

@@ -68,12 +68,17 @@ const TextZones = (() => {
   function apply() {
     clearTimeout(applyTimer);
     applyTimer = setTimeout(async () => {
+      if (!ed) return;
       if (applying) { again = true; return; }
       applying = true;
       try {
         const r = await host.call("textzonesapply", { device: ed.device, zones: ed.zones, editing: true, demo: ed.demo });
-        ed.reload = !!(r && r.reload);
+        if (!ed) { applying = false; return; }
+        // The wallpaper loads again with these areas (a new depth, effect or font file, or the first time): ask again
+        // until it is up, so the note goes away and it gets the latest.
+        ed.reload = !!(r && r.reloading);
         note();
+        if (ed.reload) { clearTimeout(ed.retry); ed.retry = setTimeout(() => ed && apply(), 2500); }
       } catch (e) { host.toast(e.message || String(e), true); }
       applying = false;
       if (again) { again = false; apply(); }
@@ -144,8 +149,8 @@ const TextZones = (() => {
   function note() {
     const n = [];
     if (!ed.data.songServer) n.push("No song server is set (\"songServer\" in the config), so the areas stay empty except in the preview.");
-    if (ed.migrated) n.push("Your current text setup was turned into areas. Save to keep them.");
-    if (ed.reload) n.push("A new depth, effect or font file shows after Save (the wallpaper reloads).");
+    if (ed.migrated) n.push("Your current text setup was turned into areas. Save to keep them (Cancel puts it back).");
+    if (ed.reload) n.push("The wallpaper is loading again to show these areas…");
     ed.note.replaceChildren(...n.map(t => el("div", "dr-note", t)));
   }
 
@@ -320,6 +325,7 @@ const TextZones = (() => {
   }
 
   function teardown() {
+    clearTimeout(ed.retry);
     document.removeEventListener("keydown", onKey, true);
     ed.root.remove();
     ed = null;
