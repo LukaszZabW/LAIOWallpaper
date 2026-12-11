@@ -49,7 +49,7 @@ mark on the word. Inside a word `'` `-` `*` `/` stay (`don't`, `twenty-one`, `f*
 |---|---|
 | a phrase ends (`, . ; : ! ? -` a closing bracket or quote, a line's end in a joined block) | rows break there |
 | in brackets: a backing vocal or an ad-lib | smaller (65%), a touch dimmer and in a colour of its own (the song's tint turned a third of the way round the colour wheel or more: blue gives coral, pink periwinkle, violet peach), moved after its line's other words and comes in after them; where words sit in rows (`placeRows`) it hangs off the line as an add-on: a tag tucked under the end of its last row, sticking out to the right and tilted up 7° ("(oh) I love you" shows I LOVE YOU with a small OH hanging off the end); a line all in brackets stays as it is |
-| in quotes | the line's other colour, and read as spoken: a bold italic serif 8% bigger where words sit in rows (`placeRows`, measured in that font); where the area has a font of its own or the style keeps its own (`keepFont`), that font in italic; a word a style lays out alone keeps its font, in italic, so it fits the room it was given |
+| in quotes | starts and ends a row of its own and, in a block with other words, hangs off the line like words in brackets (tilted up 7°): after the line, tucked under the end of the row before it; before the line (a quote that opens it), over the start of its first row, sticking out to the left. In the line's other colour, and read as spoken: a bold italic serif 8% bigger where words sit in rows (`placeRows`, measured in that font); where the area has a font of its own or the style keeps its own (`keepFont`), that font in italic; a word a style lays out alone keeps its font, in italic, so it fits the room it was given |
 | `!` | shouted: the word with the `!` lands with a punch and a short shake, leans back 5° and glows in the tint; where words sit in rows it is a wide black sans (Segoe UI Black) 15% bigger, or with a font of the area's or the style's own, that font at its heaviest (a word in quotes keeps its spoken font) |
 | `?` | wonders: the word with the `?` is in the tint's light colour and sways as it comes in (7°), then slowly (2.5°) for as long as it shows; where words sit in rows it is a thin, light sans (Segoe UI Light) 10% bigger, or with a font of the area's or the style's own, that font at its lightest (5% bigger); a word a style lays out alone goes light in its own font |
 
@@ -127,6 +127,11 @@ handle timing, colours or fitting:
 - **Short lines.** In fast parts, lines on screen under 1.5 s join the lines after them (up to 12 words, or 24 when a
   few words would show under 0.8 s), so a block stays long enough to read instead of flashing by. Each word still
   comes in on its own line's time. A style lays out the whole block as one line.
+- **Chaining.** In a fast part (each line on screen under 2.3 s, `CHAIN_GAP`), lines keep joining the block, each
+  coming in under the last while those stay, so more of the part is on screen at once instead of going line by line:
+  up to 4 lines, 16 words and 64 letters (so the text doesn't shrink too far) within 7 s. A chain ends at a slower
+  line, an empty one, or a line sung before (a chorus coming back starts its own block and keeps its look). A slow
+  song is unchanged.
 - **Colours.** The text is white (`main`). Each song takes one tint (`accent`) from the widget's colours, whose hue
   drifts up to 25° either way through the song; `flash` is the tint, lighter. Every white word comes in in that light
   tint and turns white over 0.65 s, so colour moves through the line as it is sung and the screen settles to white.

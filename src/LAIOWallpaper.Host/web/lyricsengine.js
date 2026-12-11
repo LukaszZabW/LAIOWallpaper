@@ -1061,7 +1061,11 @@
     // suit waits for one that does; of the cards that suit, the one that leans most to the block (leanOf: its words, speed,
     // "!" and hook), the first dealt among equals. A chorus coming back (a line sung more than 3 lines before) gets the style it had,
     // and the same layout when the whole block is the same. "song" mix: one style per song.
-    const MIN_SHOW = 1500, MOST_WORDS = 12;
+    // Chaining: in a fast part (each line on screen under CHAIN_GAP ms), lines keep joining the block, each coming in
+    // under the last while those stay, so more of the part is on screen at once: up to CHAIN_LINES lines, CHAIN_WORDS
+    // words and CHAIN_LETTERS letters (so the text doesn't shrink too far) within CHAIN_SPAN ms. A chain ends at a slow
+    // line, an empty one, or a line sung before (a chorus coming back starts a block of its own, and keeps its look).
+    const MIN_SHOW = 1500, MOST_WORDS = 12, CHAIN_GAP = 2300, CHAIN_LINES = 4, CHAIN_WORDS = 16, CHAIN_LETTERS = 64, CHAIN_SPAN = 7000;
     let planKey = "", plan = null;
     const suits = (name, cu) => { const S = styles[name]; return (!S.most || cu.n <= S.most) && (!S.slow || cu.dur / Math.max(1, cu.n) >= S.slow); };
     function planOf(song) {
@@ -1072,14 +1076,22 @@
       markRepeats(toks);
       const hook = markHook(toks, song.title);
       const chunks = [], chunkOf = [];
+      const letters = k => toks[k].reduce((a, t) => a + t.w.length + 1, 0), keyAt = k => toks[k].map(t => norm(t.w)).join(" ");
+      const seen = new Set();
       for (let i = 0; i < lines.length;) {
-        let j = i + 1, n = toks[i].length;
-        if (n) while (j < lines.length && lines[j].t - lines[i].t < MIN_SHOW) {
+        let j = i + 1, n = toks[i].length, chars = letters(i);
+        if (n) while (j < lines.length) {
           const m = toks[j].length;
+          if (!m) break;
+          const since = lines[j].t - lines[i].t;
           // A few words on screen under 0.8 s join the next line even when that makes a long block.
-          if (!m || n + m > (lines[j].t - lines[i].t < 800 && n <= 4 ? 2 * MOST_WORDS : MOST_WORDS)) break;
-          n += m; j++;
+          const quick = since < MIN_SHOW && n + m <= (since < 800 && n <= 4 ? 2 * MOST_WORDS : MOST_WORDS);
+          const chain = lines[j].t - lines[j - 1].t < CHAIN_GAP && since < CHAIN_SPAN && j - i < CHAIN_LINES && n + m <= CHAIN_WORDS && chars + letters(j) <= CHAIN_LETTERS
+            && !(seen.has(keyAt(j)) && j - i >= 1 && !seen.has(keyAt(i)));
+          if (!quick && !chain) break;
+          n += m; chars += letters(j); j++;
         }
+        for (let x = i; x < j; x++) seen.add(keyAt(x));
         for (let x = i; x < j; x++) chunkOf[x] = chunks.length;
         chunks.push({ from: i, to: j, t: lines[i].t, n, seed: i, ref: null });
         i = j;
@@ -1226,6 +1238,9 @@
         toks = nt; times.splice(0, times.length, ...ntimes); holds.splice(0, holds.length, ...nholds);
         end = Math.max(end, Math.min(t1, Math.max(...ntimes) + 300));
       }
+      // Words in quotes start and end a row of their own, so they can hang off the line too (placeRows).
+      if (toks.some(t => t.quote) && toks.some(t => !t.quote))
+        toks = toks.map((t, k) => (k + 1 < toks.length && !t.brk && !!toks[k + 1].quote !== !!t.quote ? { ...t, brk: true } : t));
       const words = toks.map(t => t.w.toLocaleUpperCase()), text = words.join(" ");
       rnd(); // (was the line's colour pick: kept so each line's layout stays as it was)
       // White text; the song's tint, its hue drifting up to 25° either way through the song; flash: the tint, lighter.
@@ -1264,23 +1279,30 @@
             r.w = width(" ", r.px) * (r.to - r.from - 1);
             for (let i = r.from; i < r.to; i++) r.w += wOf(i, r.px);
           }
-          // Words in brackets after a line hang off it as an add-on: a tag tucked under the end of the line's last row,
-          // sticking out to the right and tilted up 7° (a second row of them under the first, from the same place).
-          const allAside = r => { for (let i = r.from; i < r.to; i++) if (!toks[i].aside) return false; return true; };
-          rows.forEach((r, k) => { r.tag = k > 0 && allAside(r) && (rows[k - 1].tag || !allAside(rows[k - 1])); });
-          const step = r => (r.tag ? r.px * ASIDE * 0.9 : r.px * 0.95), TAG = -7 * DEG;
+          // Words in brackets or quotes, in a block with other words, hang off the line as an add-on, tilted up 7°: after
+          // a row of the line, a tag tucked under that row's end, sticking out to the right; before the line (a quote that
+          // opens it), a tag over the start of its first row, sticking out to the left. Rows of them in a run share a start.
+          const all = (r, m) => { for (let i = r.from; i < r.to; i++) if (!toks[i][m]) return false; return true; };
+          rows.forEach(r => { r.kind = all(r, "aside") ? "aside" : all(r, "quote") ? "quote" : "main"; });
+          const first = rows.findIndex(r => r.kind === "main");
+          rows.forEach((r, k) => { r.tag = first >= 0 && r.kind !== "main"; r.before = r.tag && k < first; });
+          const step = r => (r.tag ? r.px * (r.kind === "aside" ? ASIDE : 1) * 0.9 : r.px * 0.95), TAG = -7 * DEG;
           const total = rows.reduce((a, r) => a + step(r), 0), bw = Math.max(...rows.filter(r => !r.tag).map(r => r.w));
           const big = rows.findIndex(r => r.w === bw);
+          const xOf = (r, k) => (align === "left" ? -bw / 2 : align === "right" ? bw / 2 - r.w
+            : align === "stairs" || align === "mirror" ? ((align === "stairs") === (k < big) ? bw / 2 - r.w : -bw / 2) : -r.w / 2);
           const items = []; let y = -total / 2, lastX = 0, lastW = 0, tagX = null;
+          const firstX = first >= 0 ? xOf(rows[first], first) : 0;
           rows.forEach((r, k) => {
             y += step(r);
-            let x = align === "left" ? -bw / 2 : align === "right" ? bw / 2 - r.w
-              : align === "stairs" || align === "mirror" ? ((align === "stairs") === (k < big) ? bw / 2 - r.w : -bw / 2) : -r.w / 2;
-            if (r.tag) x = tagX ??= lastX + lastW - r.w * 0.25; else { tagX = null; lastX = x; lastW = r.w; }
-            const x0 = x, space = width(" ", r.px) * (r.tag ? 0.85 : 1);
+            let x = xOf(r, k);
+            if (r.before) x = tagX ??= firstX - Math.max(...rows.filter(q => q.before).map(q => q.w)) * 0.75;
+            else if (r.tag) x = tagX ??= lastX + lastW - r.w * 0.25;
+            else { tagX = null; lastX = x; lastW = r.w; }
+            const x0 = x, h = r.tag && r.kind === "aside" ? ASIDE : 1, space = width(" ", r.px) * (r.tag ? 0.85 : 1);
             for (let i = r.from; i < r.to; i++) {
               const ww = wOf(i, r.px), cx = x + ww / 2;
-              items.push({ word: i, text: words[i], cx, cy: y - r.px * (r.tag ? ASIDE : 1) * 0.35 + (r.tag ? (cx - x0) * Math.tan(TAG) : 0),
+              items.push({ word: i, text: words[i], cx, cy: y - r.px * h * 0.35 + (r.tag ? (cx - x0) * Math.tan(TAG) : 0),
                 px: r.px * size(i), w: ww, row: k, sized: true, ...(r.tag ? { rot: TAG, tag: true } : {}),
                 ...(lookOf(i) ? { font: lookOf(i).font, weight: lookOf(i).weight, quoted: toks[i].quote } : {}) });
               x += ww + space;
