@@ -48,6 +48,20 @@
   //       { "type": "video", "path": "C:/Videos/wallpaper.mp4" }
   //     ] }
   // ],
+  // Time-of-day changes (Program settings, "Schedule"): at "at" (24 h) on "days" ("all", "weekdays", "weekends"),
+  // a monitor starts a playlist, or with "off": true goes back to the Windows wallpaper. Each happens once at its
+  // time; changes missed while the PC was off happen when the program starts.
+  // "schedule": [
+  //   { "at": "22:00", "monitor": "DISPLAY3", "playlist": "Evenings" },
+  //   { "at": "07:30", "days": "weekdays", "monitor": "DISPLAY3", "off": true }
+  // ],
+  // While nobody uses the PC for "minutes": "keep" running, "dim" the wallpapers, or "pause" them (black).
+  // "idle": { "minutes": 10, "action": "dim" },
+  // OLED monitors ("match" values): black while you're away, and moved by a few pixels every few minutes.
+  // "oled": [ "LEN66D6" ],
+  // Local control API for other programs on this PC (see ControlApi.cs for the endpoints). The key goes in
+  // "Authorization: Bearer <key>"; Program settings shows it and makes a new one.
+  // "api": { "enabled": true, "port": 7650, "key": "..." },
   // Suspend a monitor's wallpaper while a fullscreen app (game, video player) is in front on it.
   "pauseWhenFullscreen": true,
   // ...and, if true, while a maximized window is in front on it (Wallpaper Engine's default is to keep running).

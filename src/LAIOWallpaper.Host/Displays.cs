@@ -48,11 +48,17 @@ internal static class Displays
         return result;
     }
 
-    static bool Matches(string key, Display d)
+    /// <summary>Whether a "match" value (model id, "primary" or DISPLAYn) names this display.</summary>
+    public static bool Matches(string key, Display d)
     {
         if (key.Equals("primary", StringComparison.OrdinalIgnoreCase)) return d.Primary;
         if (key.Equals(d.Model, StringComparison.OrdinalIgnoreCase)) return true;
         var dev = d.DeviceName.TrimStart('\\', '.');
         return key.TrimStart('\\', '.').Equals(dev, StringComparison.OrdinalIgnoreCase);
     }
+
+    /// <summary>The "match" value the menu writes for a display: its model id when no other connected display has the
+    /// same one, else its DISPLAYn name.</summary>
+    public static string MatchFor(Display d, List<Display> displays) =>
+        d.Model.Length > 0 && displays.Count(x => x.Model == d.Model) == 1 ? d.Model : d.DeviceName.TrimStart('\\', '.');
 }

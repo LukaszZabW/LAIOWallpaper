@@ -222,3 +222,13 @@ body:has(.selbar:not([hidden])) .grid { padding-bottom: 90px; }
 .pl-item.on .lbl { font-weight: 600; }
 .pl-item .pl-now { color: var(--accent); font-weight: 400; }
 .selbar > span, .sel-to { white-space: nowrap; }
+.sched { display: grid; gap: 6px; padding: 8px 0; border-bottom: 1px solid #1f262f; }
+.sched-line { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.sched-line select { flex: 1 1 0; min-width: 0; }
+.sched select, .sched input[type=time] { height: 30px; background: var(--bg); border: 1px solid var(--line); border-radius: 7px; padding: 0 6px; max-width: 190px; }
+.sched input[type=time] { color-scheme: dark; }
+.sched .sched-w { color: var(--muted); font-size: 12.5px; }
+.sched .btn { margin-left: auto; padding: 3px 8px; }
+.sched .hint { color: var(--faint); font-size: 12px; }
+.api-val { font: 12px ui-monospace, Consolas, monospace; color: var(--muted); user-select: all; overflow-wrap: anywhere; }
+.row.wide .img-pick .api-val { flex: 1; }

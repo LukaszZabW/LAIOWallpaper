@@ -44,14 +44,15 @@ internal sealed partial class HostController : Form
         Text = "LAIOWallpaper controller";
         input = new InputForwarder(() => walls, () => layout, icons);
         // this.config: the field, which "Reload config" and the menu replace or change, not the constructor argument.
-        pause = new PauseWatcher(() => walls, () => this.config.PauseWhenFullscreen, () => this.config.PauseWhenMaximized, () => this.config.PauseWhenOtherAppFocused, UpdateInputRegistration);
+        pause = new PauseWatcher(() => walls, () => this.config.PauseWhenFullscreen, () => this.config.PauseWhenMaximized, () => this.config.PauseWhenOtherAppFocused,
+            () => this.config.Idle, d => this.config.IsOled(d), UpdateInputRegistration);
         nowPlaying = new NowPlaying(BroadcastMedia);
         otherSound = new OtherSound(OnOtherSound);
         audio.SetDevice(config.Audio?.Device);
         displayDebounce.Tick += (_, _) => { displayDebounce.Stop(); _ = OnDisplaysChangedAsync(); };
         settingsSave.Tick += (_, _) => FlushSettings();
         audioTimer.Tick += (_, _) => PushAudio();
-        playlistTimer.Tick += async (_, _) => await PlaylistTickAsync();
+        playlistTimer.Tick += async (_, _) => { await ScheduleTickAsync(); await PlaylistTickAsync(); };
         library = new Library(config.LibraryFolders ?? Library.DefaultRoots(config.WallpaperEngineDir));
         library.Changed += () => { if (IsHandleCreated && !closing) BeginInvoke(() => menu?.Push("library", LibraryDto())); };
         BuildTray();
@@ -71,6 +72,7 @@ internal sealed partial class HostController : Form
         watchdog.Tick += (_, _) => { Check(); UpdateOtherSound(); };
         watchdog.Start();
         pause.Start();
+        UpdateApi();
     }
 
     // ---------------------------------------------------------------- build / recovery
@@ -319,6 +321,7 @@ internal sealed partial class HostController : Form
             var roots = (config.LibraryFolders ?? Library.DefaultRoots(config.WallpaperEngineDir)).Select(Path.GetFullPath).ToList();
             if (!roots.SequenceEqual(library.Roots, StringComparer.OrdinalIgnoreCase)) _ = Task.Run(() => library.SetRoots(roots));
             await BuildAsync("config reloaded");
+            UpdateApi();
         });
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Open config", null, (_, _) => Shell(configPath));
@@ -614,6 +617,10 @@ internal sealed partial class HostController : Form
             },
             startup = Program.StartupState() is var st ? new { on = st.On, other = st.Other } : null,
             playing = config.NowPlaying && nowPlaying.Running && !string.IsNullOrEmpty(title) ? new { title, artist, state } : null,
+            idle = new { minutes = config.Idle?.Minutes ?? 10, action = config.Idle?.Action ?? "keep", away = pause.Away },
+            oled = Displays.Enumerate() is var ds ? ds.Select(d => new { match = Displays.MatchFor(d, ds), label = MonitorLabel(d), on = config.IsOled(d) }).ToList() : null,
+            schedule = ScheduleDto(),
+            api = new { on = config.Api is { Enabled: true }, port = config.Api?.Port ?? 7650, key = config.Api?.Key, error = apiError, listening = apiListeners.Count > 0 },
         };
     }
 
@@ -728,6 +735,46 @@ internal sealed partial class HostController : Form
             await Task.Run(() => library.SetRoots(next));
             changes.Add($"library folders {(config.LibraryFolders == null ? "Wallpaper Engine's" : string.Join(" | ", next))}");
         }
+        if (a.TryGetProperty("idle", out var ie) && ie.ValueKind == JsonValueKind.Object)
+        {
+            var next = new IdleConfig { Minutes = config.Idle?.Minutes ?? 10, Action = config.Idle?.Action ?? "keep" };
+            if (ie.TryGetProperty("minutes", out var mi) && mi.TryGetInt32(out var mins)) next.Minutes = mins;
+            if (ie.TryGetProperty("action", out var ac) && ac.GetString() is { } act)
+                next.Action = IdleConfig.Actions.Contains(act) ? act : throw new InvalidOperationException("That isn't one of the choices.");
+            config.Idle = IdleConfig.Clean(next);
+            changes.Add($"away after {config.Idle?.Minutes ?? 10} min: {config.Idle?.Action ?? "keep"}");
+            await pause.EvaluateAsync();
+        }
+        if (a.TryGetProperty("oled", out var oe) && oe.ValueKind == JsonValueKind.Object && oe.TryGetProperty("match", out var om) && om.GetString() is { Length: > 0 } match
+            && oe.TryGetProperty("on", out var oo) && oo.ValueKind is JsonValueKind.True or JsonValueKind.False)
+        {
+            var list = (config.Oled ?? new()).Where(k => !k.Equals(match, StringComparison.OrdinalIgnoreCase)).ToList();
+            if (oo.GetBoolean()) list.Add(match);
+            config.Oled = list.Count == 0 ? null : list;
+            changes.Add($"OLED {match} {(oo.GetBoolean() ? "on" : "off")}");
+            await pause.EvaluateAsync();
+        }
+        if (a.TryGetProperty("schedule", out var se) && se.ValueKind == JsonValueKind.Array)
+        {
+            SetSchedule(se);
+            changes.Add($"schedule: {(config.Schedule == null ? "none" : string.Join(", ", config.Schedule.Select(r => $"{r.At} {r.Days} {r.Monitor} {(r.Off ? "off" : r.Playlist)}")))}");
+        }
+        if (a.TryGetProperty("api", out var ape) && ape.ValueKind is JsonValueKind.True or JsonValueKind.False or JsonValueKind.String)
+        {
+            if (ape.ValueKind == JsonValueKind.String && ape.GetString() == "newkey")
+            {
+                if (config.Api is not { Enabled: true }) throw new InvalidOperationException("The control API is off.");
+                config.Api.Key = ApiConfig.NewKey();
+                changes.Add("api: new key");
+            }
+            else if (ape.ValueKind != JsonValueKind.String)
+            {
+                config.Api ??= ApiConfig.Clean(new ApiConfig())!;
+                config.Api.Enabled = ape.GetBoolean();
+                UpdateApi();
+                changes.Add($"api {(config.Api.Enabled ? "on" : "off")}");
+            }
+        }
         if (changes.Count > 0) Log.Write($"menu: program settings: {string.Join("; ", changes)}");
         settingsSave.Stop(); settingsSave.Start();
         return ProgramDto();
@@ -803,6 +850,7 @@ internal sealed partial class HostController : Form
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
         closing = true; watchdog.Stop(); displayDebounce.Stop();
+        StopApi();
         FlushSettings();
         Log.Write($"exit; input stats: moves={input.Moves} clicks={input.Clicks} iconClicks={input.IconClicks} wheels={input.Wheels}");
         base.OnFormClosing(e);

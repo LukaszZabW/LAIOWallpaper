@@ -64,6 +64,8 @@ const Program = (() => {
       st.other ? `Windows starts another copy now (${st.other}). Switching on starts this one instead.`
         : "Shows your wallpapers when you sign in. Don't let Wallpaper Engine start too, or the two fight over the desktop."));
 
+    renderSchedule(body);
+
     body.append(el("div", "dr-sec", "Performance"));
     body.append(sliderRow("Frame rate", d.defaultFps, { min: 10, max: 144, step: 1, format: x => `${x} fps`,
       hint: "For scenes that don't have their own (each wallpaper's settings can still change it). Wallpaper Engine's default is 30." },
@@ -82,7 +84,17 @@ const Program = (() => {
       "Off keeps wallpapers running, as Wallpaper Engine does by default."));
     body.append(switchRow("Pause while another app is focused", d.pauseWhenOtherAppFocused, v => send({ pauseWhenOtherAppFocused: v }),
       "Every monitor stops drawing until you click the desktop or the taskbar. This menu doesn't count."));
-    body.append(el("div", "dr-note", "Everything also pauses while the PC is locked, and from the tray icon."));
+    body.append(el("div", "dr-note", "Everything also pauses while the PC is locked, and from the tray icon. A paused wallpaper shows black."));
+
+    body.append(el("div", "dr-sec", "When you're away"));
+    const idle = d.idle || { minutes: 10, action: "keep" };
+    body.append(selectRow("When nobody uses the PC", [["keep", "Keep running"], ["dim", "Dim the wallpapers"], ["pause", "Pause (black)"]], idle.action,
+      v => send({ idle: { action: v } }), "Away means no mouse or keyboard input. Moving the mouse brings everything back."));
+    body.append(sliderRow("Away after", idle.minutes, { min: 1, max: 60, step: 1, format: x => `${x} min` }, x => send({ idle: { minutes: x } })));
+
+    body.append(el("div", "dr-sec", "OLED monitors"));
+    for (const m of d.oled || []) body.append(switchRow(m.label, m.on, v => now({ oled: { match: m.match, on: v } })));
+    body.append(el("div", "dr-note", "Ticked monitors go black while you're away (after the time above, whatever is chosen there), and their picture moves by a few pixels every few minutes, so nothing stays in one place for hours."));
 
     body.append(el("div", "dr-sec", "Sound"));
     const audio = { ...d.audio };
@@ -139,7 +151,100 @@ const Program = (() => {
     actions.append(add, box, el("div", "hint", "The menu lists every subfolder with a project.json, as Wallpaper Engine keeps them, and notices new ones by itself."));
     body.append(actions);
 
+    renderApi(body);
+
     $("drFoot").replaceChildren();
+  }
+
+  const DAYS = [["all", "Every day"], ["weekdays", "Mon–Fri"], ["weekends", "Sat–Sun"]];
+
+  /** Time-of-day changes: each row is "at [time] on [days], [monitor] plays [playlist | Windows wallpaper]". Every edit
+   *  sends the whole list, and the section is drawn again from what the host kept. */
+  function renderSchedule(body) {
+    const { el } = Settings.ui;
+    const sc = data.schedule || { rules: [], monitors: [], playlists: [] };
+    const rules = sc.rules.map(r => ({ ...r })).sort((a, b) => a.at.localeCompare(b.at));
+    body.append(el("div", "dr-sec", "Schedule"));
+    const monitors = sc.monitors.filter(m => !m.web);
+    const pick = (options, value, onChange, label) => {
+      const sel = el("select"); sel.setAttribute("aria-label", label);
+      for (const [v, text] of options) { const o = el("option", null, text); o.value = v; o.selected = v === value; sel.append(o); }
+      if (!options.some(([v]) => v === value)) { const o = el("option", null, value ? `${value} (not here)` : "—"); o.value = value || ""; o.selected = true; sel.prepend(o); }
+      sel.addEventListener("change", () => onChange(sel.value));
+      return sel;
+    };
+    const whatOf = r => r.off ? "\u0000off" : r.playlist || "";
+    rules.forEach((r, i) => {
+      const row = el("div", "sched");
+      const time = el("input"); time.type = "time"; time.value = r.at; time.required = true; time.setAttribute("aria-label", "Time");
+      time.addEventListener("change", () => { if (time.value) { r.at = time.value; setSchedule(rules); } });
+      const days = pick(DAYS, r.days, v => { r.days = v; setSchedule(rules); }, "Days");
+      const mon = pick(sc.monitors.map(m => [m.match, m.label]), r.monitor, v => { r.monitor = v; setSchedule(rules); }, "Monitor");
+      const what = pick([...sc.playlists.map(n => [n, `Playlist: ${n}`]), ["\u0000off", "Windows wallpaper"]], whatOf(r), v => {
+        if (v === "\u0000off") { r.off = true; r.playlist = null; } else { r.off = false; r.playlist = v; }
+        setSchedule(rules);
+      }, "What to show");
+      const rm = el("button", "btn", "Remove");
+      rm.addEventListener("click", () => setSchedule(rules.filter((_, k) => k !== i)));
+      const l1 = el("div", "sched-line"), l2 = el("div", "sched-line");
+      l1.append(el("span", "sched-w", "At"), time, days, rm);
+      l2.append(mon, el("span", "sched-w", "shows"), what);
+      row.append(l1, l2);
+      if (sc.monitors.find(m => m.match === r.monitor)?.web) row.append(el("div", "hint", "This monitor shows a web page: it can't play a playlist, so this change is skipped."));
+      body.append(row);
+    });
+    const add = el("button", "btn", "Add a change");
+    add.disabled = monitors.length === 0;
+    add.addEventListener("click", () => setSchedule([...rules, { at: "22:00", days: "all", monitor: (monitors[0] || {}).match, playlist: sc.playlists[0] || null, off: sc.playlists.length === 0 }]));
+    const actions = el("div", "row");
+    actions.append(add, el("div", "hint", sc.playlists.length === 0
+      ? "Make a playlist first (the Playlists filter), then choose when each monitor starts it. A playlist with one wallpaper just shows that one."
+      : "Each change happens once at its time; what you choose by hand afterwards stays until the next one. Changes missed while the PC was off happen when the program starts. A playlist with one wallpaper just shows that one."));
+    actions.firstChild.style.justifySelf = "start";
+    body.append(actions);
+  }
+
+  async function setSchedule(list) { await now({ schedule: list }, true); }
+
+  /** The control API: on/off, its address and key. */
+  function renderApi(body) {
+    const { el, switchRow } = Settings.ui;
+    const api = data.api || { on: false };
+    body.append(el("div", "dr-sec", "Control API"));
+    body.append(switchRow("Let other programs control the wallpapers", api.on, v => now({ api: v }, true),
+      "A small server only programs on this PC can reach (LAIOServer, GameManager, scripts): they can see what each monitor shows, pause, change wallpapers and playlists. Web pages can't use it."));
+    if (!api.on) return;
+    if (api.error) body.append(el("div", "dr-note", api.error));
+    const url = `http://localhost:${api.port}/api`;
+    const addr = el("div", "row");
+    addr.append(el("span", "lbl", "Address"), el("code", "api-val", url));
+    body.append(addr);
+    const keyRow = el("div", "row wide");
+    const box = el("div", "img-pick");
+    const copy = el("button", "btn", "Copy");
+    copy.addEventListener("click", async () => {
+      try { await navigator.clipboard.writeText(api.key); host.toast("Key copied."); } catch (e) { host.toast("Couldn't copy: " + (e.message || e), true); }
+    });
+    const renew = el("button", "btn", "New key");
+    renew.addEventListener("click", () => now({ api: "newkey" }, true));
+    box.append(el("code", "api-val", api.key), copy, renew);
+    keyRow.append(el("span", "lbl", "Key"), box,
+      el("div", "hint", `Send it with every request: Authorization: Bearer <key>. Try GET ${url}/status. A new key stops the old one at once.`));
+    body.append(keyRow);
+  }
+
+  /** Changes that take effect at once and aren't coalesced (a toggle per monitor, the schedule list, the API). With
+   *  redraw, the panel is drawn again from the answer, keeping its scroll position. */
+  async function now(change, redraw) {
+    try {
+      const d = await host.call("setprogram", change);
+      if (!open_) return;
+      data = d;
+      if (redraw) { const scroll = $("drBody").scrollTop; render(); $("drBody").scrollTop = scroll; }
+    } catch (e) {
+      host.toast(e.message || String(e), true);
+      if (open_) await open(true);
+    }
   }
 
   /** Library folders change at once (not coalesced like a slider): the panel redraws with the new list and counts. */

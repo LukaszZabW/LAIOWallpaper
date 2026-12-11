@@ -33,6 +33,9 @@ internal sealed class Library : IDisposable
     /// <summary>Raised (on a worker thread) after a rescan that changed the list.</summary>
     public event Action? Changed;
     public IReadOnlyList<LibraryItem> Items => items;
+    /// <summary>Set once the first scan has finished (until then the list is empty).</summary>
+    public bool Scanned => scanned;
+    volatile bool scanned;
     public IReadOnlyList<string> Roots => roots;
 
     public Library(IEnumerable<string> roots)
@@ -71,6 +74,7 @@ internal sealed class Library : IDisposable
     public void Start()
     {
         Rescan();
+        scanned = true;
         lock (scanGate)
         foreach (var r in roots.Where(Directory.Exists))
         {

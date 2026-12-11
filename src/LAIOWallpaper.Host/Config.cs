@@ -136,6 +136,82 @@ internal sealed class AudioConfig
     }
 }
 
+/// <summary>One time-of-day change: from "at" on the given days, a monitor plays a playlist, or (with "off") goes back
+/// to the Windows wallpaper. It happens once, at that time; what is changed by hand afterwards stays until the next one.</summary>
+internal sealed class ScheduleRule
+{
+    /// <summary>Local time, "HH:mm" (24 hours).</summary>
+    public string At { get; set; } = "08:00";
+    /// <summary>"all" (default), "weekdays" (Monday to Friday) or "weekends".</summary>
+    public string Days { get; set; } = "all";
+    /// <summary>Which monitor, as a monitor entry's "match" (model id, "primary" or DISPLAYn).</summary>
+    public string Monitor { get; set; } = "";
+    /// <summary>The playlist to start (a name in "playlists").</summary>
+    public string? Playlist { get; set; }
+    /// <summary>Instead of a playlist: show the Windows wallpaper (this program draws nothing there).</summary>
+    public bool Off { get; set; }
+
+    [JsonIgnore] public TimeSpan Time => TimeSpan.TryParseExact(At, @"hh\:mm", System.Globalization.CultureInfo.InvariantCulture, out var t) ? t : TimeSpan.Zero;
+
+    public bool OnDay(DayOfWeek d) => Days switch
+    {
+        "weekdays" => d is not (DayOfWeek.Saturday or DayOfWeek.Sunday),
+        "weekends" => d is DayOfWeek.Saturday or DayOfWeek.Sunday,
+        _ => true,
+    };
+
+    /// <summary>False when the rule can't be used (bad time, no monitor, nothing to do).</summary>
+    public bool Clean()
+    {
+        At = (At ?? "").Trim();
+        if (TimeSpan.TryParse(At, System.Globalization.CultureInfo.InvariantCulture, out var t) && t >= TimeSpan.Zero && t < TimeSpan.FromDays(1))
+            At = $"{t.Hours:00}:{t.Minutes:00}";
+        else return false;
+        Days = Days is "weekdays" or "weekends" ? Days : "all";
+        Monitor = (Monitor ?? "").Trim();
+        Playlist = string.IsNullOrWhiteSpace(Playlist) || Off ? null : Playlist.Trim();
+        return Monitor.Length > 0 && (Off || Playlist != null);
+    }
+}
+
+/// <summary>What happens while nobody uses the PC (no mouse or keyboard input).</summary>
+internal sealed class IdleConfig
+{
+    /// <summary>Minutes without input before it counts as away.</summary>
+    public int Minutes { get; set; } = 10;
+    /// <summary>"keep" (default: nothing changes), "dim" (darken the wallpapers, they keep moving) or "pause" (stop
+    /// them; a paused wallpaper shows black).</summary>
+    public string Action { get; set; } = "keep";
+
+    public static readonly string[] Actions = { "keep", "dim", "pause" };
+
+    public static IdleConfig? Clean(IdleConfig? i)
+    {
+        if (i == null) return null;
+        var r = new IdleConfig { Minutes = Math.Clamp(i.Minutes, 1, 240), Action = Actions.Contains(i.Action) ? i.Action : "keep" };
+        return r.Minutes == 10 && r.Action == "keep" ? null : r;
+    }
+}
+
+/// <summary>The local control API: other programs on this PC (LAIOServer, GameManager, scripts) can see and change
+/// what the wallpapers do over HTTP on localhost. Every request needs the key.</summary>
+internal sealed class ApiConfig
+{
+    /// <summary>Off keeps the port and key, so switching it on again doesn't break the programs that use it.</summary>
+    public bool Enabled { get; set; } = true;
+    public int Port { get; set; } = 7650;
+    /// <summary>Sent as "Authorization: Bearer &lt;key&gt;" (or the X-LAIO-Key header).</summary>
+    public string Key { get; set; } = "";
+
+    public static string NewKey() => Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();
+
+    public static ApiConfig? Clean(ApiConfig? a)
+    {
+        if (a == null) return null;
+        return new ApiConfig { Enabled = a.Enabled, Port = a.Port is >= 1024 and <= 65535 ? a.Port : 7650, Key = string.IsNullOrWhiteSpace(a.Key) || a.Key.Trim().Length < 16 ? NewKey() : a.Key.Trim() };
+    }
+}
+
 internal sealed class HostConfig
 {
     public List<MonitorConfig> Monitors { get; set; } = new();
@@ -173,6 +249,19 @@ internal sealed class HostConfig
     public List<PlaylistConfig>? Playlists { get; set; }
     public PlaylistConfig? FindPlaylist(string? name) =>
         name == null ? null : Playlists?.FirstOrDefault(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase));
+    /// <summary>Time-of-day changes, in any order. Left out when there are none.</summary>
+    public List<ScheduleRule>? Schedule { get; set; }
+    /// <summary>Until when the schedule has been carried out (local time). A change that was due while the program
+    /// wasn't running happens when it starts; one older than this never runs again.</summary>
+    public DateTime? ScheduleDone { get; set; }
+    /// <summary>What happens while nobody uses the PC. Left out = nothing (after 10 minutes, for OLED monitors).</summary>
+    public IdleConfig? Idle { get; set; }
+    /// <summary>OLED monitors, by "match" value (model id or DISPLAYn). Their wallpaper goes black while you're away
+    /// (whatever "idle" says) and moves by a few pixels every few minutes, so nothing stays in one place for hours.</summary>
+    public List<string>? Oled { get; set; }
+    public bool IsOled(Display d) => Oled?.Any(k => Displays.Matches(k, d)) == true;
+    /// <summary>The local control API. Left out (or "enabled": false) = off.</summary>
+    public ApiConfig? Api { get; set; }
     public int ProbeIntervalSeconds { get; set; } = 5;
     /// <summary>Consecutive failed probes before the server counts as down (and the page is reloaded once it is back).</summary>
     public int ProbeFailuresBeforeDown { get; set; } = 3;
@@ -219,6 +308,18 @@ internal sealed class HostConfig
         }
         foreach (var m in cfg.Monitors)
             if (m.Playlist != null && (m.Type == "web" || cfg.FindPlaylist(m.Playlist) == null)) m.Playlist = null; // only scene/video monitors, only existing playlists
+        if (cfg.Schedule != null)
+        {
+            cfg.Schedule.RemoveAll(r => r == null || !r.Clean());
+            if (cfg.Schedule.Count == 0) cfg.Schedule = null;
+        }
+        cfg.Idle = IdleConfig.Clean(cfg.Idle);
+        if (cfg.Oled != null)
+        {
+            cfg.Oled = cfg.Oled.Where(k => !string.IsNullOrWhiteSpace(k)).Select(k => k.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            if (cfg.Oled.Count == 0) cfg.Oled = null;
+        }
+        cfg.Api = ApiConfig.Clean(cfg.Api);
         cfg.DefaultFps = Math.Clamp(cfg.DefaultFps, 5, 240);
         cfg.Quality = QualityConfig.Clean(cfg.Quality);
         cfg.Audio = AudioConfig.Clean(cfg.Audio);

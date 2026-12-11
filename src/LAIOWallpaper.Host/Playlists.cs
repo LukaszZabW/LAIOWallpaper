@@ -143,9 +143,7 @@ internal sealed partial class HostController
     /// <summary>A new monitor entry for a display, matched by its model when that's unique (as the menu does).</summary>
     static MonitorConfig NewEntry(HostConfig cfg, Display d)
     {
-        var displays = Displays.Enumerate();
-        var match = d.Model.Length > 0 && displays.Count(x => x.Model == d.Model) == 1 ? d.Model : d.DeviceName.TrimStart('\\', '.');
-        return new MonitorConfig { Match = match, Type = "scene" };
+        return new MonitorConfig { Match = Displays.MatchFor(d, Displays.Enumerate()), Type = "scene" };
     }
 
     async Task<object?> PlayPlaylistAsync(string device, string name, int at)
@@ -272,6 +270,7 @@ internal sealed partial class HostController
             {
                 if (config.FindPlaylist(n) is { } other && other != p) throw new InvalidOperationException($"There's already a playlist called \"{n}\".");
                 foreach (var m in config.Monitors) if (string.Equals(m.Playlist, p.Name, StringComparison.OrdinalIgnoreCase)) m.Playlist = n;
+                foreach (var r in config.Schedule ?? new()) if (string.Equals(r.Playlist, p.Name, StringComparison.OrdinalIgnoreCase)) r.Playlist = n;
                 changes.Add($"renamed to \"{n}\""); p.Name = n;
             }
         }
@@ -300,6 +299,11 @@ internal sealed partial class HostController
         SyncPlaylists();
         foreach (var m in config.Monitors) if (string.Equals(m.Playlist, p.Name, StringComparison.OrdinalIgnoreCase)) m.Playlist = null;
         config.Playlists!.Remove(p);
+        if (config.Schedule?.RemoveAll(r => string.Equals(r.Playlist, p.Name, StringComparison.OrdinalIgnoreCase)) > 0)
+        {
+            Log.Write($"schedule: changes to \"{p.Name}\" removed with it");
+            if (config.Schedule.Count == 0) config.Schedule = null;
+        }
         if (config.Playlists.Count == 0) config.Playlists = null;
         SaveNow();
         Log.Write($"playlist: \"{p.Name}\" deleted");

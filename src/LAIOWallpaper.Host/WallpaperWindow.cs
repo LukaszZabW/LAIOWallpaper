@@ -497,10 +497,15 @@ internal sealed class WallpaperWindow : Form
 
     // ---------------------------------------------------------------- pause, input, layout
 
+    /// <summary>Why the wallpaper is paused (null while it runs).</summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)] public string? PauseReason { get; private set; }
+
     public async Task SetPausedAsync(bool pause, string why)
     {
+        if (pause && Paused) PauseReason = why;
         if (pause == Paused || !IsAlive() || View.CoreWebView2 == null) return;
         Paused = pause;
+        PauseReason = pause ? why : null;
         Log.Write($"{Who} {(pause ? "paused" : "resumed")} ({why})");
         if (pause)
         {
@@ -517,6 +522,61 @@ internal sealed class WallpaperWindow : Form
             if (Config.Type == "web") _ = ProbeAsync();
         }
     }
+
+    // ---------------------------------------------------------------- away and OLED care
+
+    (int X, int Y) shift;
+    bool dimmed;
+    string? dimScriptId;
+
+    /// <summary>Moves the whole picture by a few pixels (OLED monitors): the page keeps its size, so nothing is laid out
+    /// again; the edge it leaves shows the window's black.</summary>
+    public void SetShift((int X, int Y) s)
+    {
+        if (s == shift || !IsAlive()) return;
+        shift = s;
+        PlaceView();
+    }
+
+    void PlaceView()
+    {
+        if (shift == (0, 0)) { View.Dock = DockStyle.Fill; return; }
+        View.Dock = DockStyle.None;
+        View.Bounds = new Rectangle(shift.X, shift.Y, ClientSize.Width, ClientSize.Height);
+    }
+
+    protected override void OnResize(EventArgs e)
+    {
+        base.OnResize(e);
+        if (shift != (0, 0)) PlaceView();
+    }
+
+    /// <summary>Darkens the page (nobody is using the PC), fading over 3 s, and back. A black layer over the page, also
+    /// put back after a reload; the wallpaper keeps moving underneath.</summary>
+    public async Task SetDimAsync(bool dim)
+    {
+        // A paused page is hidden and suspended: leave it, and catch up on the first call after it resumes.
+        if (dim == dimmed || Paused || !IsAlive() || View.CoreWebView2 == null) return;
+        dimmed = dim;
+        var core = View.CoreWebView2;
+        try
+        {
+            if (dimScriptId != null) { core.RemoveScriptToExecuteOnDocumentCreated(dimScriptId); dimScriptId = null; }
+            if (dim) dimScriptId = await core.AddScriptToExecuteOnDocumentCreatedAsync(DimScript(true, false));
+            await core.ExecuteScriptAsync(DimScript(dim, true));
+            Log.Write($"{Who} {(dim ? "dimmed (away)" : "undimmed")}");
+        }
+        catch (Exception ex) { Log.Write($"{Who} dim: {ex.Message}"); }
+    }
+
+    public const double DimOpacity = 0.7;
+
+    static string DimScript(bool dim, bool fade) =>
+        "(()=>{if(window!==window.top)return;const go=()=>{const h=document.documentElement;if(!h)return false;" +
+        "let o=document.getElementById('__laio_dim');" +
+        "if(!o){o=document.createElement('div');o.id='__laio_dim';o.style.cssText='position:fixed;inset:0;background:#000;pointer-events:none;z-index:2147483647;opacity:0';h.appendChild(o);}" +
+        $"o.style.transition='{(fade ? "opacity 3s" : "none")}';o.style.opacity='{(dim ? DimOpacity.ToString(System.Globalization.CultureInfo.InvariantCulture) : "0")}';return true;}};" +
+        "if(!go())new MutationObserver((_,m)=>{if(go())m.disconnect();}).observe(document,{childList:true});})();0";
 
     public void UpdateDisplay(Display d, Desktop.Layout layout)
     {
