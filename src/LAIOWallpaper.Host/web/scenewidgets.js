@@ -29,6 +29,7 @@
 (() => {
   let sceneWidth = 0; // the patched scene's width (scene px), for fitting text in attach()
   const KINDS = ["title", "artist", "song", "lyrics", "lyricsNext", "lyricsPop"];
+  const hear = () => window.laioScene?.spectrum || null; // the sound the host sends the scene, for lyricsPop
 
   // The text script of widget i. WE calls update() every frame for a text layer's "text" value and shows what it
   // returns; applyUserProperties() gets the page's setProperties() values.
@@ -276,7 +277,7 @@ export function update(value) {
   // redrawn (a new frame value) at up to FPS while there is lyric to show, and once more to clear it.
   function popLayer(w, i, getSong, nowMs, hide) {
     const FPS = 30;
-    const r = window.LaioLyrics.renderer({ size: w.size, family: () => family(w), colors: w.colors, styles: w.styles, mix: w.mix }, getSong, nowMs);
+    const r = window.LaioLyrics.renderer({ size: w.size, family: () => family(w), colors: w.colors, styles: w.styles, mix: w.mix, audio: hear }, getSong, nowMs);
     let drawn = false, lastBump = 0;
     const layer = { frame: 0, draw: (ctx, W, H) => { drawn = hide.on ? false : r.draw(ctx, W, H); }, renderer: r };
     (window.__laioCanvas ??= {})[`laio_k${i}`] = layer;

@@ -10,7 +10,8 @@
 //   font: an installed font ("Impact") or a scene font file ("fonts/Lazer84.ttf"); size: the biggest point size
 //     (about 3.4 scene px a point; text shrinks to fit the zone); color: a CSS colour (title, artist, song);
 //     align: "left", "center", "right"; upper: capitals; shadow: true/false
-//   lyrics: styles, mix, colors, lead, as for "lyricsPop" (lyricsengine.js). With several lyrics zones each line
+//   lyrics: styles, mix, colors, lead, as for "lyricsPop" (lyricsengine.js); sound: false turns off the beat kick
+//     and loudness glow (on by default: the sound the host sends the scene, lyricsengine.js listenerOf). With several lyrics zones each line
 //     picks one (by a seed from the song and line), so lines move around the scene.
 //
 // Every zone is drawn by this page on a canvas layer the size of the scene (a WebWallGL patch: a text layer with
@@ -40,6 +41,7 @@
       mix: z.mix === "song" ? "song" : "line",
       colors: (Array.isArray(z.colors) ? z.colors : []).filter(c => typeof c === "string" && COLOR_RE.test(c)).slice(0, 8),
       lead: num(z.lead, 250, -2000, 2000),
+      sound: z.sound !== false,
     }));
   }
 
@@ -104,6 +106,9 @@
     return null;
   }
 
+  // The sound the host sends the scene (scene.html keeps the last spectrum), shared by every lyrics zone.
+  const hear = () => window.laioScene?.spectrum || null;
+
   const hash = s => { let h = 2166136261; for (let k = 0; k < s.length; k++) h = Math.imul(h ^ s.charCodeAt(k), 16777619); return h >>> 0; };
 
   // Made-up lyrics for the editor's preview, so zones can be placed with no music playing.
@@ -142,11 +147,11 @@
         const missing = g < 0;
         if (missing) g = 0; // no layer at that depth until the scene loads again: shown on the first one meanwhile
         const prev = old[i];
-        const same = prev && prev.z.show === z.show && JSON.stringify([prev.z.font, prev.z.size, prev.z.styles, prev.z.mix, prev.z.colors])
-          === JSON.stringify([z.font, z.size, z.styles, z.mix, z.colors]);
+        const same = prev && prev.z.show === z.show && JSON.stringify([prev.z.font, prev.z.size, prev.z.styles, prev.z.mix, prev.z.colors, prev.z.sound])
+          === JSON.stringify([z.font, z.size, z.styles, z.mix, z.colors, z.sound]);
         const st = { z, g, missing, shown: prev?.shown ?? "", from: prev?.from ?? "", at: prev?.at ?? 0 };
         if (z.show === "lyrics") st.r = same && prev.r ? prev.r : window.LaioLyrics.renderer(
-          { size: z.size, family: () => family(z.font), colors: z.colors, styles: z.styles, mix: z.mix }, cur, () => pos(z));
+          { size: z.size, family: () => family(z.font), colors: z.colors, styles: z.styles, mix: z.mix, audio: z.sound ? hear : null }, cur, () => pos(z));
         return st;
       });
       dirty = true;

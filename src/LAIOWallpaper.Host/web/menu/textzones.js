@@ -42,7 +42,7 @@ const TextZones = (() => {
         y += (-ox * Math.sin(a) + oy * Math.cos(a)) / H;
       }
       const z = { widget: "zone", show: kind, x, y, w: width, h, angle: +w.angle || 0, size };
-      for (const k of ["behind", "effectsFrom", "font", "styles", "mix", "colors", "lead", "upper", "shadow"]) if (w[k] != null) z[k] = w[k];
+      for (const k of ["behind", "effectsFrom", "font", "styles", "mix", "colors", "lead", "upper", "shadow", "sound"]) if (w[k] != null) z[k] = w[k];
       if (w.align && kind !== "lyrics") z.align = w.align;
       if (w.color && kind !== "lyrics") z.color = hex(w.color);
       if (typeof z.font === "string" && /^systemfont_/i.test(z.font)) delete z.font;
@@ -232,6 +232,9 @@ const TextZones = (() => {
       body.append(cols);
       body.append(sliderRow("Show early", z.lead ?? 250, { min: -500, max: 1500, step: 50, format: x => `${x} ms`, hint: "Raise it if the lyrics come late, lower it if early." },
         x => set("lead", x === 250 ? null : x, false)));
+      const snd = switchRow("Move with the music", z.sound !== false, v => set("sound", v ? null : false, false));
+      snd.title = "A small kick on each bass hit, and in loud parts the words lean to the tint and glow in it.";
+      body.append(snd);
     } else {
       body.append(el("div", "dr-sec", "Text"));
       const cr = el("div", "row");

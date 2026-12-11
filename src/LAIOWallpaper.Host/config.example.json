@@ -106,7 +106,7 @@
   //   Text areas, set in the Wallpapers menu (a scene's settings > "Edit text areas…"), are entries with widget "zone":
   //   { "widget": "zone", "show": "lyrics" | "title" | "artist" | "song", "x", "y" (centre), "w", "h" (0-1 of the scene),
   //     "angle", "behind", "effectsFrom", "font", "size", and "color", "align", "upper", "shadow" (text) or "styles",
-  //     "mix", "colors", "lead" (lyrics) }. See docs/lyrics-styles.md.
+  //     "mix", "colors", "lead", "sound" (lyrics; false: no beat kick or loudness glow) }. See docs/lyrics-styles.md.
   // "lyricKeywords": words with their own colour and effect in moving lyrics, set in the text areas editor (Keywords):
   //   [{ "words": "fire, burn*", "color": "#FF6A1A", "effect": "glow" | "flicker" | "pulse" | "big" | "shake" | "rise" |
   //      "fall" | "rainbow" | "glitch" }]. Left out = a starter set; [] = none.
