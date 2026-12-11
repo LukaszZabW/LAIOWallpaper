@@ -216,7 +216,7 @@
           ctx.strokeRect(-zw / 2, -zh / 2, zw, zh);
           ctx.restore();
         }
-        if (st.r) { ctx.translate(-zw / 2, -zh / 2); if (st === chosen) st.r.draw(ctx, zw, zh); else st.r.drawOut(ctx, zw, zh); } // the line before leaving another area
+        if (st.r) { if (st === chosen) { ctx.translate(-zw / 2, -zh / 2); st.r.draw(ctx, zw, zh); } }
         else drawText(ctx, st, zw, zh, now);
         ctx.restore();
       }

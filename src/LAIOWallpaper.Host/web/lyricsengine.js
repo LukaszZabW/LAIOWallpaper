@@ -904,9 +904,8 @@
     },
   };
 
-  // What each style is, for picking it (planOf) and for the way from one line to the next: kind "word" (a word or
-  // two at a time) or "line" (the line at once); energy "loud", "mid" or "calm"; exit: it has its own way out (Shatter
-  // bursts), so the line before the next goes without a transition.
+  // What each style is, for picking it (planOf): kind "word" (a word or two at a time) or "line" (the line at once);
+  // energy "loud", "mid" or "calm".
   for (const [n, kind, energy] of [
     ["classic", "line", "mid"], ["side", "line", "mid"], ["oneword", "word", "loud"], ["karaoke", "line", "calm"],
     ["outline", "line", "calm"], ["glitch", "line", "loud"], ["typewriter", "line", "calm"], ["giant", "word", "loud"],
@@ -914,7 +913,6 @@
     ["ribbon", "line", "mid"], ["orbit", "line", "calm"], ["western", "word", "loud"], ["sticker", "word", "loud"],
     ["tracking", "word", "calm"], ["drip", "line", "loud"], ["marker", "line", "calm"], ["shatter", "line", "loud"],
   ]) if (styles[n]) { styles[n].kind ??= kind; styles[n].energy ??= energy; }
-  styles.shatter.exit = true;
 
   // How much a style leans towards a block (more is better; picking still deals every style in turn): a word at a time
   // for a few words with time for each, the line at once for long or fast lines; loud for a line with "!" or the
@@ -927,40 +925,6 @@
     if (S.energy === "loud") s += (cu.bang || cu.hook ? 2 : 0) - (per >= 600 && !cu.bang ? 1 : 0);
     else if (S.energy === "calm") s += (per >= 500 && !cu.bang ? 2 : 0) - (cu.bang ? 1 : 0);
     return s;
-  }
-
-  // From one line to the next: the old block goes (out) while the new one comes (in), over `dur` ms from the new
-  // line's start; the new block's words still come in their own style's way. p: 0 to 1; d: -1 or 1 (a direction).
-  // Each returns { alpha, zoom, dx, dy, rot, blur } about the block's centre.
-  const OUT = {
-    fade: p => ({ alpha: 1 - easeOut(p), zoom: 1 + 0.05 * p }),
-    push: (p, d, W) => ({ alpha: 1 - easeOut(p), dx: -d * W * 0.4 * Math.pow(p, 1.3) }),
-    through: p => ({ alpha: 1 - p * p, zoom: 1 + 1.3 * p * p, blur: 12 * p }),
-    drop: (p, d, W, H) => ({ alpha: 1 - p, dy: H * 0.4 * p * p, rot: d * 0.14 * p }),
-    shrink: p => ({ alpha: 1 - p, zoom: 1 - 0.65 * easeOut(p) }),
-  };
-  const IN = {
-    push: (p, d, W) => ({ dx: d * W * 0.15 * (1 - easeOut(p)) }),
-    grow: p => ({ zoom: 0.8 + 0.2 * easeOut(p) }),
-    fall: (p, d, W, H) => ({ dy: -H * 0.12 * (1 - easeOut(p)) }),
-    slam: p => ({ zoom: 1.06 - 0.06 * easeOut(p) }),
-  };
-  // [out, in] for each kind of change; a cut is no transition (the old block is simply gone).
-  const WAYS = { cut: [null, null], crossfade: ["fade", null], push: ["push", "push"], through: ["through", "grow"], drop: ["drop", "fall"], smash: ["shrink", "slam"] };
-  // The way from block a to block b (both with their style): into a loud style a smash or a hard cut, out of one a
-  // drop or a fade; from the whole line to a word at a time, through it; from words to the line, a drop; between
-  // alike styles, a push, a crossfade or a zoom through. Quick (250 ms) in fast parts, otherwise 420 ms.
-  function transitionOf(a, b, rnd) {
-    const A = styles[a.style], B = styles[b.style], r = rnd(), d = rnd() < 0.5 ? -1 : 1;
-    let way;
-    if (B.energy === "loud" && A.energy !== "loud") way = r < 0.6 ? "smash" : "cut";
-    else if (A.kind === "line" && B.kind === "word") way = "through";
-    else if (A.kind === "word" && B.kind === "line") way = r < 0.5 ? "drop" : "crossfade";
-    else if (A.energy === "loud" && B.energy === "calm") way = r < 0.5 ? "drop" : "crossfade";
-    else way = ["push", "crossfade", "through", "push", "cut"][Math.floor(r * 5)];
-    const [out, inn] = WAYS[way];
-    const dur = Math.min(a.dur < 1500 || b.dur < 1500 ? 250 : 420, b.dur * 0.4);
-    return { way, out: A.exit ? null : out, in: inn, d, dur };
   }
 
   // ---------------------------------------------------------------------------------------------------------------
@@ -976,7 +940,7 @@
     const use = names.length ? names : Object.keys(styles);
     const meas = document.createElement("canvas").getContext("2d");
     meas.textAlign = "center"; meas.textBaseline = "middle";
-    let cur = null, key = "", paceKey = "", pace = 0, lastSpot = -1, curAt = -1, leaving = null, off = null;
+    let cur = null, key = "", paceKey = "", pace = 0, lastSpot = -1;
 
     // How fast a song is sung, in ms per letter (a word counts its letters + 2, for the gap between words). Spotify
     // gives only when each line starts; a line with no pause after it is sung through most of the time until the
@@ -1086,7 +1050,6 @@
           cu.style = name; used[name] = (used[name] || 0) + 1; prev = name;
         });
       }
-      chunks.forEach((cu, c) => { cu.tr = c > 0 && cu.n && chunks[c - 1].n ? transitionOf(chunks[c - 1], cu, random(hash(`${tag}\0${c}\0way`))) : null; });
       plan = { toks, chunks, hook };
       return plan;
     }
@@ -1166,8 +1129,7 @@
       };
       const out = S.layout(L);
       const st = {
-        name, S, family: fam, weight, items: out.items, t0, t1, base: L.base, width, W, H,
-        song: `${song.title}\0${song.artist}`, trIn: cu.tr, trOut: ch[ci + 1]?.tr || null,
+        name, S, family: fam, weight, items: out.items, t0, t1, base: L.base, width,
         colors: { main, accent, flash }, extra: out,
         entrance: out.entrance,
         swapAt: out.swap !== false && t1 - t0 > 3500 && rnd() < 0.5 ? t0 + (t1 - t0) * 0.6 : Infinity,
@@ -1258,72 +1220,15 @@
       const ch = planOf(song).chunks, ci = lineAt(ch, nowMs());
       if (ci < 0) return null;
       const k = `${song.title}\0${song.artist}\0${ci}\0${ch[ci].t}\0${W | 0}x${H | 0}\0${kwVersion}\0${song.words || ""}`;
-      if (k !== key) {
-        const was = cur, wasAt = curAt;
-        key = k; cur = layout(song, ci, W, H); curAt = ci;
-        // Played on into the next block (not a seek, a resize or word times coming in): the old one leaves.
-        leaving = was && ci === wasAt + 1 && was.t1 === ch[ci].t && was.song === `${song.title}\0${song.artist}` ? was : null;
-      }
+      if (k !== key) { key = k; cur = layout(song, ci, W, H); }
       return cur;
     }
 
-    // A transition's look at ms for a block: T(p, d, W, H) over tr.dur ms from `from`; null when it's over.
-    const wayAt = (T, tr, from, ms, st) => {
-      if (!T || !tr) return null;
-      const p = (ms - from) / Math.max(1, tr.dur);
-      return p >= 0 && p < 1 ? T(p, tr.d, st.W, st.H) : null;
-    };
-    // T about the block's centre.
-    function around(ctx, st, T) {
-      const cx = st.W / 2 + st.jx, cy = st.H / 2 + st.jy;
-      ctx.translate(cx + (T.dx || 0), cy + (T.dy || 0)); ctx.rotate(T.rot || 0); ctx.scale(T.zoom ?? 1, T.zoom ?? 1); ctx.translate(-cx, -cy);
-    }
-    // A block leaving: drawn as it was just before it ended, off screen (at ctx's resolution), then laid over with the
-    // transition's fade, blur and motion, so every style leaves the same way.
-    function drawLeaving(ctx, st, T) {
-      if (!T || (T.alpha ?? 1) <= 0.01) return;
-      const m = ctx.getTransform(), k = Math.max(0.25, Math.min(2, Math.hypot(m.a, m.b) || 1));
-      const w = Math.ceil(st.W * k), h = Math.ceil(st.H * k);
-      off ??= document.createElement("canvas");
-      if (off.width !== w || off.height !== h) { off.width = w; off.height = h; } else off.getContext("2d").clearRect(0, 0, w, h);
-      const o = off.getContext("2d");
-      o.setTransform(k, 0, 0, k, 0, 0);
-      drawBlock(o, st, st.t1 - 1);
-      ctx.save();
-      ctx.globalAlpha = clamp01(T.alpha ?? 1);
-      if (T.blur > 0.3) ctx.filter = `blur(${(T.blur * k).toFixed(1)}px)`;
-      around(ctx, st, T);
-      ctx.drawImage(off, 0, 0, st.W, st.H);
-      ctx.restore();
-    }
-
-    // Draws the line playing into ctx (W x H), and the one before it while it leaves. Returns whether anything was drawn.
+    // Draws the line playing into ctx (W x H). Returns whether anything was drawn.
     function draw(ctx, W, H, msOverride) {
       const st = current(W, H);
+      if (!st) return false;
       const ms = msOverride ?? nowMs();
-      const gone = leaving && wayAt(OUT[leaving.trOut?.out], leaving.trOut, leaving.t1, ms, leaving);
-      if (gone) drawLeaving(ctx, leaving, gone);
-      else leaving = null;
-      if (!st) return !!gone;
-      ctx.save();
-      const come = wayAt(IN[st.trIn?.in], st.trIn, st.t0, ms, st);
-      if (come) around(ctx, st, come);
-      drawBlock(ctx, st, ms);
-      ctx.restore();
-      return true;
-    }
-    // The block in the area that showed this line when the next one goes to another area (Text areas with lyrics):
-    // its way out. Returns whether anything was drawn.
-    function drawOut(ctx, W, H) {
-      const st = cur, song = getSong(), ms = nowMs();
-      if (!st || !song || st.song !== `${song.title}\0${song.artist}` || st.W !== W || st.H !== H) return false;
-      const T = wayAt(OUT[st.trOut?.out], st.trOut, st.t1, ms, st);
-      if (T) drawLeaving(ctx, st, T);
-      return !!T;
-    }
-
-    function drawBlock(ctx, st, ms) {
-      const W = st.W, H = st.H;
       const b = blockAt(st, (ms - st.t0) / Math.max(1, st.t1 - st.t0), ms);
       ctx.save();
       ctx.translate(W / 2 + st.jx + b.dx, H / 2 + st.jy + b.dy); ctx.rotate(st.tilt + b.rot);
@@ -1368,21 +1273,22 @@
         ctx.restore();
       }
       ctx.restore();
+      return true;
     }
 
     return {
-      draw, drawOut,
-      // The line playing's layout, for tests: { style, way (how it came in), wayMs (for how long), pace, t0, t1, times: [t...], reach: [x, y], fit, center }.
+      draw,
+      // The line playing's layout, for tests: { style, pace, t0, t1, times: [t...], reach: [x, y], fit, center }.
       info(W, H) {
         const st = current(W, H);
-        return st && { style: st.name, way: st.trIn?.way || null, wayMs: st.trIn && (st.trIn.out || st.trIn.in) ? st.trIn.dur : 0, pace, t0: st.t0, t1: st.t1, times: st.items.map(it => it.t), reach: st.reach, fit: st.fit, center: [W / 2 + st.jx, H / 2 + st.jy] };
+        return st && { style: st.name, pace, t0: st.t0, t1: st.t1, times: st.items.map(it => it.t), reach: st.reach, fit: st.fit, center: [W / 2 + st.jx, H / 2 + st.jy] };
       },
       // The song's plan, for tests: its hook and blocks { from, to, n, style, ref }, and every line's words as drawn.
       plan() {
         const song = getSong();
         if (!song || !Array.isArray(song.lines) || !song.lines.length) return null;
         const P = planOf(song);
-        return { hook: P.hook, chunks: P.chunks.map(({ from, to, n, style, ref, tr }) => ({ from, to, n, style, ref, way: tr?.way || null })), words: P.toks.map(ts => ts.map(t => t.w)), marks: P.toks };
+        return { hook: P.hook, chunks: P.chunks.map(({ from, to, n, style, ref }) => ({ from, to, n, style, ref })), words: P.toks.map(ts => ts.map(t => t.w)), marks: P.toks };
       },
     };
   }

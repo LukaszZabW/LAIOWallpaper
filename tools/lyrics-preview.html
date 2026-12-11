@@ -90,13 +90,12 @@ function frame(now) {
   ctx.setTransform(SCALE, 0, 0, SCALE, 0, 0);
   r.draw(ctx, W, H);
   const i = r.info(W, H);
-  document.getElementById("now").textContent = i ? `line ${LaioLyrics.lineAt(lines, pos) + 1}: ${i.style}${i.way ? ` (in by ${i.way})` : ""}, fit ${i.fit.toFixed(2)}` : "";
+  document.getElementById("now").textContent = i ? `line ${LaioLyrics.lineAt(lines, pos) + 1}: ${i.style}, fit ${i.fit.toFixed(2)}` : "";
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
 
-// Every style, every line, every 33 ms (not during a transition from the line before): frames whose ink reaches
-// within `edge` of the layer's edge.
+// Every style, every line, every 33 ms: frames whose ink reaches within `edge` of the layer's edge.
 window.check = (names = Object.keys(LaioLyrics.styles), edge = 0.03) => {
   const k = 0.25, cw = Math.ceil(W * k), ch = Math.ceil(H * k);
   const cc = document.createElement("canvas"); cc.width = cw; cc.height = ch;
@@ -112,8 +111,6 @@ window.check = (names = Object.keys(LaioLyrics.styles), edge = 0.03) => {
       for (p = ln.t; p < end; p += 33) {
         x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, cw, ch); x.setTransform(k, 0, 0, k, 0, 0);
         if (!rr.draw(x, W, H)) continue;
-        const inf = rr.info(W, H);
-        if (inf && p < inf.t0 + inf.wayMs) continue; // a transition: the old line leaves past the edge on purpose
         res.frames++;
         const d = x.getImageData(0, 0, cw, ch).data;
         let hit = false;

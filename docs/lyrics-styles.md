@@ -39,23 +39,6 @@ gets the one that suits it best (the first dealt among equals), by what kind of 
 
 `most` and `slow` (see Writing a style) still rule a style out altogether.
 
-## From line to line
-
-When a block gives way to the next, the old one leaves while the new one comes in (420 ms, or 250 ms in fast parts),
-by what the two styles are:
-
-| change | way |
-|---|---|
-| into a loud style from one that isn't | smash (the old shrinks away, the new lands with a small overshoot), or a hard cut |
-| the line at once → a word at a time | zoom through (the old flies at you, blurring; the new grows in) |
-| a word at a time → the line at once, or loud → calm | drop (the old falls away, tipping; the new drops in), or a crossfade |
-| alike styles | a push sideways, a crossfade, a zoom through, or a hard cut |
-
-The old block leaves as it looked just before it ended, drawn off screen and laid over, so every style leaves the same
-way; a style that has its own way out (`exit: true`: Shatter bursts) keeps it. The new block's words still come in
-their own style's way. With several Text areas showing lyrics, the area a line leaves draws its way out while the next
-line comes in elsewhere.
-
 ## Punctuation and repeats
 
 Punctuation is never drawn: it comes off the ends of words (`,` `.` `!` `?` `"` brackets, dashes...) and is kept as a
@@ -150,8 +133,8 @@ The style supplies:
   block moves sideways, so the fit leaves room for it.
 - `font`, `keepFont`, `weight`, optional: the style's font (used when the widget sets none), whether it wins over
   the widget's, and a CSS weight.
-- `kind` (`"word"` or `"line"`), `energy` (`"loud"`, `"mid"`, `"calm"`), `exit`, optional: see Picking a style and
-  From line to line. The table before the engine sets them for the built-in styles.
+- `kind` (`"word"` or `"line"`), `energy` (`"loud"`, `"mid"`, `"calm"`), optional: see Picking a style. The table
+  before the engine sets them for the built-in styles.
 - `most`, `slow`, optional: the most words a block may have for this style, and the fewest ms a word (on average)
   it needs (one-word-at-a-time styles). Blocks it doesn't suit get another style; the card waits for one it suits.
   Preferences only: with one style chosen, or `mix: "song"`, every block gets it.
