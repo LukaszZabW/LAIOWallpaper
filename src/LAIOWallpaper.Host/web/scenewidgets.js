@@ -16,7 +16,8 @@
 // "right"), width (0-1 of the scene: longer text wraps), rows (most lines, 1-4; text beyond ends in "…"), color
 // ("r g b", 0-1), alpha (0-1), and for a look of its own: font (a font file in the scene or in WE's assets, e.g.
 // "fonts/Lazer84.ttf", or an installed font by name, e.g. "Impact"), effectsFrom (a layer whose effects the text gets too, e.g. the scene's audio-reactive colour
-// split), shadow (true/false), angle (degrees, counter-clockwise), brightness, upper (true: capitals).
+// split), shadow (true/false), angle (degrees, counter-clockwise), brightness, upper (true: capitals), box (a
+// background colour, "r g b": a caption box around the text) and boxPadding (its margin, in the text's height; 0.5).
 (() => {
   const KINDS = ["title", "artist", "song", "lyrics", "lyricsNext"];
 
@@ -58,6 +59,8 @@ export function update(value) {
       shadow: typeof w.shadow === "boolean" ? w.shadow : null,
       angle: num(w.angle, 0, -180, 180), brightness: typeof w.brightness === "number" ? num(w.brightness, 1, 0, 4) : null,
       upper: w.upper === true,
+      box: typeof w.box === "string" && /^\s*[\d.]+\s+[\d.]+\s+[\d.]+\s*$/.test(w.box) ? w.box.trim() : null,
+      boxPadding: num(w.boxPadding, 0.5, 0, 3),
     }));
   }
 
@@ -94,6 +97,11 @@ export function update(value) {
       if (w.font) o.font = w.font;
       if (w.shadow != null) o.castshadow = w.shadow;
       if (w.brightness != null) o.brightness = w.brightness;
+      // A caption box: WE's text background, fitted to the lines by a WebWallGL patch (laiobackgroundfit, in px).
+      // The layer's colour tints the whole text image, box included: with a box it stays white and the letters get
+      // the text colour (laiotextcolor, another patch).
+      if (w.box) Object.assign(o, { opaquebackground: true, backgroundcolor: w.box, backgroundbrightness: 1,
+        laiobackgroundfit: Math.max(1, w.size * 3.4 * w.boxPadding), laiotextcolor: o.color || "1 1 1", color: "1 1 1" });
       if (w.angle) o.angles = `0 0 ${(w.angle * Math.PI / 180).toFixed(5)}`;
       // Another layer's effects (WE's angles are radians, effects keep their user-property bindings, so a scene setting
       // that drives the original drives the copy too); every effect and pass gets a fresh id.

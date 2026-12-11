@@ -663,3 +663,14 @@ added next to the `font` one, reading and writing the layer's own `alpha` (which
 Checked on Spider-Man: Across the Spider-Verse (2987520959): a widget text layer fades in and out; the scene's own
 clock layer (no alpha in its script) is unchanged.
 
+
+## Local patch: a text background that fits the text (2026-12-11)
+
+`drawTextLayer` (`ek`): WE's `opaquebackground` fills the whole text box. A layer with a number `laiobackgroundfit`
+(not a WE key; only LAIOWallpaper's scene widgets set it) gets a background that spans only its lines, padded by
+that many pixels (60% of it above and below), clamped to the box: a caption box that follows the text's length.
+Read in the layer parse as `textBackgroundfit` next to `textOpaquebackground` and passed on in the one
+`drawTextLayer` call. Scenes without the key draw exactly as before.
+The layer's `color` also tints the whole text image (box included), so a widget with a box keeps `color` white and
+gives its text colour as `laiotextcolor` ("r g b", parsed like `color` into `textLaiocolor`), which only the letters
+are drawn in.
