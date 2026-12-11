@@ -442,6 +442,124 @@
     },
   };
 
+  // Echo: one big condensed word at a time, with outline copies of it stacked above and below that ripple out after
+  // it lands and fade with distance.
+  const ECHOES = [-2, -1, 1, 2];
+  styles.echo = {
+    font: CONDENSED,
+    layout(L) {
+      const items = [];
+      L.words.forEach((text, k) => {
+        const px = Math.min(L.base * 3, L.W * 0.75 / Math.max(1, L.width(text, 1)), L.H * 0.2);
+        const end = k + 1 < L.words.length ? L.times[k + 1] : L.t1;
+        for (const j of ECHOES) items.push({ word: k, text, px, cx: 0, cy: j * px * 0.86, rot: 0, end, echo: j, color: "main" });
+        items.push({ word: k, text, px, cx: 0, cy: 0, rot: 0, end, color: k % 3 === 2 ? "accent" : "main" });
+      });
+      return { items, tilt: (L.rnd() - 0.5) * 6 * DEG, zoom: 0.03 };
+    },
+    animate(it, ms) {
+      const age = ms - it.t - (it.echo ? Math.abs(it.echo) * 70 : 0);
+      if (age < 0 || ms >= it.end) return null;
+      const e = clamp01(age / 140);
+      if (it.echo) return { alpha: e * (Math.abs(it.echo) === 1 ? 0.7 : 0.35), sc: 1 + 0.1 * (1 - e), pad: it.px * 0.04 };
+      return { sc: 1 + 0.3 * Math.pow(1 - e, 3), alpha: Math.min(1, age / 50) };
+    },
+    paint(ctx, it, look, color) {
+      if (!it.echo) { ctx.fillStyle = color; ctx.fillText(it.text, 0, 0); return; }
+      ctx.shadowColor = "transparent"; ctx.lineJoin = "round";
+      ctx.lineWidth = it.px * 0.028; ctx.strokeStyle = color; ctx.strokeText(it.text, 0, 0);
+    },
+    block: (prog, ms, st) => landShake(st.items, ms, it => !it.echo, st.base * 0.06),
+  };
+
+  // Stacked: a small italic serif lead-in over one huge heavy word (a keyword, or the longest), then the rest small
+  // in a heavy sans; left-aligned or centred. Lead-in words fade in, the big word slams, the rest pops.
+  styles.stacked = {
+    layout(L) {
+      const { words } = L;
+      // The big word: a keyword in the first two thirds of the line, or the longest (so the lead-in stays short).
+      let hero = words.findIndex((w, k) => keywordOf(w) && w.length > 2 && k <= Math.max(1, words.length * 0.66));
+      if (hero < 0) hero = words.reduce((b, x, k) => (x.length > words[b].length ? k : b), 0);
+      const own = L.ownFont ? L.family : null;
+      const parts = [
+        { from: 0, to: hero, px: L.base * 0.6, font: own || SERIF, weight: "italic", role: "flash", kind: "lead" },
+        { from: hero, to: hero + 1, px: Math.min(L.base * 2.8, L.W * 0.85 / Math.max(1, L.width(words[hero], 1, own || CONDENSED, ""))), font: own || CONDENSED, weight: "", role: "accent", kind: "hero" },
+        { from: hero + 1, to: words.length, px: L.base * 0.7, font: own || UI, weight: "800", role: "main", kind: "tail" },
+      ];
+      const align = L.pick(["left", "center"]), items = [], rows = [];
+      for (const p of parts) {
+        let row = null;
+        for (let k = p.from; k < p.to; k++) {
+          const w = L.width(words[k], p.px, p.font, p.weight) * (keywordOf(words[k])?.effect === "big" ? BIG : 1), space = L.width(" ", p.px, p.font, p.weight);
+          if (!row || row.w + space + w > L.W * 0.8) { row = { px: p.px, items: [], w: -space }; rows.push(row); }
+          row.items.push({ word: k, text: words[k], px: p.px, font: p.font, weight: p.weight, color: p.role, kind: p.kind, w, rot: 0 });
+          row.w += space + w;
+          row.space = space;
+        }
+      }
+      const total = rows.reduce((a, r) => a + r.px * 1.02, 0), widest = Math.max(...rows.map(r => r.w));
+      let y = -total / 2;
+      for (const r of rows) {
+        y += r.px * 1.02;
+        let x = align === "left" ? -widest / 2 : -r.w / 2;
+        for (const it of r.items) { it.cx = x + it.w / 2; it.cy = y - r.px * 0.4; x += it.w + r.space; items.push(it); }
+      }
+      return { items, tilt: (L.rnd() - 0.5) * 3 * DEG, zoom: 0.03 };
+    },
+    animate(it, ms) {
+      const age = ms - it.t;
+      if (age < 0) return null;
+      if (it.kind === "hero") { const e = clamp01(age / 150); return { sc: 1 + 0.4 * Math.pow(1 - e, 3), alpha: Math.min(1, age / 50) }; }
+      if (it.kind === "lead") { const e = easeOut(age / 300); return { alpha: e, dx: -(1 - e) * it.px * 0.6 }; }
+      const e = clamp01(age / 120);
+      return { sc: 1 + 0.25 * Math.pow(1 - e, 2), alpha: Math.min(1, age / 60) };
+    },
+    block: (prog, ms, st) => landShake(st.items, ms, it => it.kind === "hero", st.base * 0.06),
+  };
+
+  // Ribbon: the line on a coloured band that wipes in across the area at a slant, a thinner band of another colour
+  // behind it; words pop onto the band as they are sung, and the whole thing drifts slowly sideways.
+  const lum = c => { const m = /^#([0-9a-f]{6})$/i.exec(c); if (!m) return 0.5; const v = parseInt(m[1], 16); return (0.299 * (v >> 16) + 0.587 * ((v >> 8) & 255) + 0.114 * (v & 255)) / 255; };
+  styles.ribbon = {
+    font: UI, weight: "900",
+    layout(L) {
+      const rows = L.rowsOf(0, L.words.length, 4, 24).map(r => ({ ...r, f: 0.9 }));
+      const items = L.placeRows(rows, L.base * 0.9, "center");
+      const rowsOf = new Map();
+      for (const it of items) { const r = rowsOf.get(it.row) || []; r.push(it); rowsOf.set(it.row, r); }
+      for (const r of rowsOf.values()) {
+        const l = Math.min(...r.map(it => it.cx - it.w / 2)), rt = Math.max(...r.map(it => it.cx + it.w / 2));
+        r[0].band = { l, r: rt, t: r[0].t ?? L.times[r[0].word] }; // drawn under the row by its first word
+        r.forEach(it => { it.color = "main"; });
+      }
+      const dir = L.rnd() < 0.5 ? -1 : 1;
+      return { items, tilt: dir * (6 + L.rnd() * 6) * DEG, zoom: 0, swap: false, drift: dir };
+    },
+    animate(it, ms) {
+      const age = ms - it.t;
+      const band = it.band ? clamp01((ms - it.band.t + 80) / 260) : 0;
+      if (age < 0) return it.band && band > 0 ? { alpha: 1, band, hide: true, pad: it.px * 0.5 } : null;
+      const e = clamp01(age / 120);
+      return { sc: 1 + 0.25 * Math.pow(1 - e, 2), band, pad: it.px * 0.5 };
+    },
+    paint(ctx, it, look, color, st) {
+      const bandCol = st.colors.main, back = st.colors.accent;
+      if (it.band && look.band > 0) {
+        const { l, r } = it.band, x0 = l - it.cx - it.px * 0.35, w = (r - l + it.px * 0.7);
+        ctx.save();
+        ctx.shadowColor = "rgba(0,0,0,0.35)"; ctx.shadowBlur = it.px * 0.15; ctx.shadowOffsetY = it.px * 0.05;
+        ctx.fillStyle = back; ctx.fillRect(x0 + it.px * 0.25, -it.px * 0.38, w * clamp01(look.band * 1.2 - 0.2), it.px * 0.95);
+        ctx.fillStyle = bandCol; ctx.fillRect(x0, -it.px * 0.62, w * look.band, it.px * 1.2);
+        ctx.restore();
+      }
+      if (look.hide) return;
+      ctx.shadowColor = "transparent";
+      ctx.fillStyle = look.kwColor || color !== bandCol ? color : lum(bandCol) > 0.6 ? "#111111" : "#FFFFFF";
+      ctx.fillText(it.text, 0, 0);
+    },
+    block: (prog, ms, st) => ({ dx: (prog - 0.5) * st.base * 0.5 * (st.extra.drift || 1), shake: st.base * 0.25 }),
+  };
+
   // ---------------------------------------------------------------------------------------------------------------
   // The engine.
   // ---------------------------------------------------------------------------------------------------------------

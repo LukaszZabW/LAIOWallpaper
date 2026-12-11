@@ -30,6 +30,9 @@ same song always looks the same.
 | `neon` | words light up like neon tubes (flickering on, dipping now and then): hollow tubes with a white-hot core, or white letters in a coloured halo |
 | `cinema` | the line as a tiny, widely spaced caption fading up word by word, with its strongest word (a keyword, or the longest) slammed in huge above it |
 | `chrome` | heavy letters in polished silver, gold or ice metal with a dark bevel, flipping up into place, with a shine sweeping across |
+| `echo` | one big condensed word at a time, with outline copies stacked above and below that ripple out after it lands |
+| `stacked` | a small italic serif lead-in over one huge heavy word (a keyword early in the line, or the longest), the rest small in a heavy sans |
+| `ribbon` | the line on a slanted coloured band that wipes in, a thinner band of another colour behind it; words pop onto it and it drifts sideways |
 | `oneword` | one big word at a time, slammed in with a shake; each word replaces the last |
 | `karaoke` | the whole line shows dim; each word lights up and hops as it is sung |
 | `outline` | words come in as outlines that fill from the left |
