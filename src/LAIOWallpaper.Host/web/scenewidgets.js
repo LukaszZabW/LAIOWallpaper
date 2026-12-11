@@ -220,9 +220,10 @@ export function update(value) {
     const widgets = clean(list);
     if (!widgets.length) return null;
     let song = null, anchor = 0; // anchor: performance.now() at progressMs
+    const hide = { on: false }; // the text editor takes its picture without these
     const last = widgets.map(() => null);
     const texts = () => {
-      if (!song || !song.playing) return widgets.map(() => "");
+      if (!song || !song.playing || hide.on) return widgets.map(() => "");
       const ms = song.progressMs + (performance.now() - anchor);
       const lines = song.sync === "LINE_SYNCED" && Array.isArray(song.lines) ? song.lines : [];
       const atFor = w => (lines.length ? lineAt(lines, ms + w.lead) : -1);
@@ -262,20 +263,22 @@ export function update(value) {
       if (Object.keys(changed).length) inst.setProperties(changed);
     };
     setInterval(push, 100);
-    widgets.forEach((w, i) => { if (w.widget === "lyricsPop") popLayer(w, i, () => song, () => song ? song.progressMs + (performance.now() - anchor) + w.lead : 0); });
+    const pops = widgets.map((w, i) => w.widget === "lyricsPop" ? popLayer(w, i, () => song, () => song ? song.progressMs + (performance.now() - anchor) + w.lead : 0, hide) : null).filter(Boolean);
     return {
       update(d) { song = d; anchor = performance.now() - (+d.age || 0); push(); },
+      // Hides the text (it fades out in 0.35 s) or shows it again.
+      hide(on) { hide.on = !!on; push(); for (const L of pops) L.frame++; },
       state: () => ({ widgets: widgets.length, playing: !!song?.playing, sync: song?.sync || null, lines: song?.lines?.length || 0, shown: last.map(v => v ? v.length : 0) }),
     };
   }
 
   // A "lyricsPop" widget: the line playing, drawn by lyricsengine.js into its layer (window.__laioCanvas[laio_k<i>]),
   // redrawn (a new frame value) at up to FPS while there is lyric to show, and once more to clear it.
-  function popLayer(w, i, getSong, nowMs) {
+  function popLayer(w, i, getSong, nowMs, hide) {
     const FPS = 30;
     const r = window.LaioLyrics.renderer({ size: w.size, family: () => family(w), colors: w.colors, styles: w.styles, mix: w.mix }, getSong, nowMs);
     let drawn = false, lastBump = 0;
-    const layer = { frame: 0, draw: (ctx, W, H) => { drawn = r.draw(ctx, W, H); }, renderer: r };
+    const layer = { frame: 0, draw: (ctx, W, H) => { drawn = hide.on ? false : r.draw(ctx, W, H); }, renderer: r };
     (window.__laioCanvas ??= {})[`laio_k${i}`] = layer;
     (function tick(now) {
       const song = getSong();
@@ -283,6 +286,7 @@ export function update(value) {
       if ((live || drawn) && now - lastBump >= 1000 / FPS) { lastBump = now; layer.frame++; }
       requestAnimationFrame(tick);
     })(performance.now());
+    return layer;
   }
 
   window.LaioSceneWidgets = { wrapSource, attach, patchScene, clean };

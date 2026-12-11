@@ -81,9 +81,28 @@ The style supplies:
 `tools/songfeed/fakesong.py` and `push.py` stand in for the Trakt server's Spotify feed with made-up songs. Point a
 test config's `songServer` at `http://127.0.0.1:6072`. Never test with real lyrics or titles in logs or screenshots.
 
-## Next: zones (planned)
+## Text areas (zones)
 
-Text areas become zones drawn in the app: rectangles `{ x, y, w, h, angle, depth (behind a scene layer or on top),
-kinds: ["lyrics", "title", "artist", ...] }`. One full-scene canvas layer per depth draws them all, so zones can move
-on the live wallpaper without a reload; each line picks one of the lyric zones by the seed. The current single
-`lyricsPop` box becomes one zone.
+In the Wallpapers menu, open a scene's settings and choose **Edit text areas…**. Over a picture of the wallpaper, as
+its monitor shows it:
+
+- Add lyrics, title or artist areas.
+- Drag an area to move it, drag its corners to resize it, and drag the round handle to turn it. Arrow keys nudge it;
+  Delete removes it.
+- On the side, set what the area shows and its depth (behind a scene layer, or on top). You can also give it a scene
+  layer's effects, plus a font, size and angle. Lyrics areas also take styles, how often the style changes, colours
+  and how early lyrics show. Title and artist areas take a colour, alignment, capitals and a shadow.
+- Every change shows on the wallpaper at once, with outlines. "Preview with made-up lyrics" plays a made-up song when
+  no music is on.
+- **Save** keeps the areas; **Cancel** puts the saved ones back. A new depth, effect source or font file needs the
+  scene loaded again, which Save does.
+
+With several lyrics areas, each line picks one (by a seed from the song and line), so the lyrics move around the
+scene.
+
+Areas are stored as `"widget": "zone"` entries in the wallpaper's `sceneWidgets` list (fields in
+`web/scenezones.js`). The first save replaces older widget entries (`title`, `artist`, `lyricsPop`, ...), which the
+editor turns into areas when it opens. Before that, the config is copied to `config.json.before-text-zones`.
+
+How it's drawn: every area is drawn by the scene page on a canvas layer the size of the scene, one layer per
+depth/effects pair. That is why areas can change while the scene runs.

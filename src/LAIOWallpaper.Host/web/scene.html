@@ -110,10 +110,16 @@
     if (!inst || !Z) throw new Error("The scene isn't running.");
     if (d.t === "zones") {
       const list = Array.isArray(d.zones) ? d.zones : [];
+      if ("editing" in d) widgets?.hide(!!d.editing); // older widget entries make way while zones are edited (Save replaces them)
       if (!zones) return { reload: Z.clean(list).length > 0 };
       return zones.set(list, { editing: d.editing, demo: d.demo });
     }
-    if (d.cmd === "info") return zones ? await zones.editor("info") : { ...Z.info(), capture: await Z.snap(inst) };
+    if (d.cmd === "info") {
+      // The picture is taken without any text (older widget entries fade out first).
+      if (widgets) { widgets.hide(true); await new Promise(r => setTimeout(r, 450)); }
+      try { return zones ? await zones.editor("info") : { ...Z.info(), capture: await Z.snap(inst) }; }
+      finally { widgets?.hide(false); }
+    }
     throw new Error("unknown editor command");
   }
   const feedPointer = (getInst, getEl) => {

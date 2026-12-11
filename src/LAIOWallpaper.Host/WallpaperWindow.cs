@@ -246,13 +246,40 @@ internal sealed class WallpaperWindow : Form
         {
             using var doc = System.Text.Json.JsonDocument.Parse(a.WebMessageAsJson);
             var r = doc.RootElement;
-            if (r.ValueKind != System.Text.Json.JsonValueKind.Object || !r.TryGetProperty("t", out var t) || !r.TryGetProperty("cmd", out var c)) return;
+            if (r.ValueKind != System.Text.Json.JsonValueKind.Object || !r.TryGetProperty("t", out var t)) return;
+            // The text editor's answers, from the scene page itself only.
+            if (t.GetString() == "editor" && src.StartsWith($"https://{SceneHost}/", StringComparison.OrdinalIgnoreCase)
+                && r.TryGetProperty("id", out var idv) && idv.TryGetInt32(out var eid) && editorWaits.TryGetValue(eid, out var wait))
+            { wait.TrySetResult(a.WebMessageAsJson); return; }
+            if (!r.TryGetProperty("cmd", out var c)) return;
             if (t.GetString() == "song") { if (c.GetString() == "hello" && HasSceneWidgets) SongRequest?.Invoke(this); return; }
             if (t.GetString() != "media") return;
             var cmd = c.GetString();
             if (cmd is "hello" or "play" or "pause" or "playPause" or "skipNext" or "skipPrevious") MediaRequest?.Invoke(this, cmd);
         }
         catch (System.Text.Json.JsonException) { }
+    }
+
+    readonly Dictionary<int, TaskCompletionSource<string>> editorWaits = new();
+    int editorSeq;
+
+    /// <summary>The Wallpapers menu's text editor: sends {t:"zones"|"editor", ...} to this monitor's scene page and returns
+    /// its answer {t:"editor", id, ...} as JSON.</summary>
+    public async Task<string> EditorAsync(System.Text.Json.Nodes.JsonObject msg, int timeoutMs = 15000)
+    {
+        if (Config.Type != "scene" || !IsAlive() || View.CoreWebView2 == null) throw new InvalidOperationException("This monitor isn't showing a scene.");
+        var id = ++editorSeq;
+        var tcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        editorWaits[id] = tcs;
+        msg["id"] = id;
+        Post(msg.ToJsonString());
+        try
+        {
+            if (await Task.WhenAny(tcs.Task, Task.Delay(timeoutMs)) != tcs.Task)
+                throw new TimeoutException(Paused ? "The wallpaper is paused; show it and try again." : "The scene didn't answer; it may still be loading.");
+            return await tcs.Task;
+        }
+        finally { editorWaits.Remove(id); }
     }
 
     /// <summary>Sends a message to the page (media updates, program settings).</summary>

@@ -286,6 +286,16 @@ const Settings = (() => {
       for (const p of d.props) body.append(propRow(p));
     }
 
+    if (d.type === "scene" && d.textZones) {
+      body.append(el("div", "dr-sec", "Text on wallpaper"));
+      const row = el("div", "row wide");
+      const b = el("button", "btn", "Edit text areas…");
+      const device = ctx.device;
+      b.addEventListener("click", () => TextZones.open(device));
+      row.append(b, el("div", "hint", "Where the song's title, artist and lyrics appear, and how they look."));
+      body.append(row);
+    }
+
     body.append(el("div", "dr-sec", "Playback"));
     if (d.fps != null)
       body.append(sliderRow("Frame rate", d.fps, { min: 10, max: 144, step: 1, format: x => `${x} fps`, hint: "Lower saves power. Wallpaper Engine's default is 30." },

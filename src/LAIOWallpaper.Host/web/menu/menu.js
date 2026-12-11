@@ -399,6 +399,7 @@ document.addEventListener("keydown", e => { if (e.key === "Escape" && S.selectin
 
 Settings.init({ call, toast });
 Program.init({ call, toast });
+TextZones.init({ call, toast });
 Playlists.init({ call, toast, apply: applyState, render, selected, preview, startSelect, state: () => S });
 
 (async () => {

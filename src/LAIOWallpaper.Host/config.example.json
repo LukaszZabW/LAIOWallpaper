@@ -102,6 +102,10 @@
   //   colors (lyricsPop): CSS colours to pair up per line, default [ "#FFD60A", "#FF5FA2", "#FFFFFF" ]
   //   styles (lyricsPop): any of "classic", "oneword", "karaoke", "outline", "glitch", "typewriter" (default: all)
   //   mix (lyricsPop): "line" (a style per line, default) or "song" (one per song)
+  //   Text areas, set in the Wallpapers menu (a scene's settings > "Edit text areas…"), are entries with widget "zone":
+  //   { "widget": "zone", "show": "lyrics" | "title" | "artist" | "song", "x", "y" (centre), "w", "h" (0-1 of the scene),
+  //     "angle", "behind", "effectsFrom", "font", "size", and "color", "align", "upper", "shadow" (text) or "styles",
+  //     "mix", "colors", "lead" (lyrics) }. See docs/lyrics-styles.md.
   // "sceneWidgets": {
   //   "2987520959": [
   //     { "widget": "title", "x": 0.872, "y": 0.33, "size": 32, "width": 0.33, "angle": 90, "font": "fonts/Lazer84.ttf",

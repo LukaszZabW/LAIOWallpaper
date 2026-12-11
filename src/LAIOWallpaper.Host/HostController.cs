@@ -386,6 +386,10 @@ internal sealed partial class HostController : Form
             case "playlistdelete": return DeletePlaylist(Arg("name"));
             case "playlistimportwe": return ImportWePlaylists();
             case "playlistswe": return WePlaylistsDto();
+            case "textzones": return await TextZonesAsync(Arg("device"));
+            case "textzonesapply": return await TextZonesApplyAsync(Arg("device"), args);
+            case "textzonessave": return await TextZonesSaveAsync(Arg("device"), args);
+            case "textzonesclose": return await TextZonesCloseAsync(Arg("device"));
             case "program": return ProgramDto();
             case "setprogram": return await SetProgramAsync(args);
             default: throw new InvalidOperationException($"unknown command {cmd}");
@@ -500,7 +504,7 @@ internal sealed partial class HostController : Form
 
     object SettingsFor(string device)
     {
-        var (_, t, _, folder, schema) = SettingsTarget(device, null);
+        var (d, t, _, folder, schema) = SettingsTarget(device, null);
         JsonObject? cur = t.Properties is { ValueKind: JsonValueKind.Object } p ? JsonNode.Parse(p.GetRawText()) as JsonObject : null;
         var item = library.FindByPath(t.Path, t.Properties);
         return new
@@ -516,6 +520,7 @@ internal sealed partial class HostController : Form
             volume = t.Volume ?? 0,
             picture = new { brightness = t.Picture?.Brightness ?? 50, contrast = t.Picture?.Contrast ?? 50, saturation = t.Picture?.Saturation ?? 50, hue = t.Picture?.Hue ?? 50 },
             weAvailable = Settings.FromWallpaperEngine(config.WallpaperEngineDir, folder, schema) != null,
+            textZones = t.Type == "scene" && EntryFor(config, d)?.Type == "scene", // the text editor (a scene set on the monitor itself)
         };
     }
 
@@ -590,6 +595,99 @@ internal sealed partial class HostController : Form
         var args = new JsonObject { ["props"] = we.Props, ["picture"] = JsonNode.Parse(JsonSerializer.Serialize(new { brightness = we.Picture?.Brightness ?? 50, saturation = we.Picture?.Saturation ?? 50, contrast = t.Picture?.Contrast ?? 50, hue = t.Picture?.Hue ?? 50 })) };
         Log.Write($"menu: {d.Model} settings copied from Wallpaper Engine ({we.Props.Count} value(s))");
         return await SetAsync(device, path, JsonSerializer.Deserialize<JsonElement>(args.ToJsonString()));
+    }
+
+    // ---------------------------------------------------------------- text zones (web/scenezones.js)
+
+    /// <summary>The scene a monitor shows itself (not as a web page's background), for the text editor.</summary>
+    (Display D, MonitorConfig Entry, WallpaperWindow Wall, string Folder) TextTarget(string device)
+    {
+        if (rebuilding) throw new InvalidOperationException("The host is rebuilding; try again in a moment.");
+        var d = FindDisplay(device);
+        var e = EntryFor(config, d) ?? throw new InvalidOperationException("Nothing is set on that monitor.");
+        if (e.Type != "scene") throw new InvalidOperationException("Text areas work on scene wallpapers set on a monitor (not as a page's background).");
+        var wall = walls.FirstOrDefault(w => w.Display.DeviceName == d.DeviceName && w.Config.Type == "scene")
+            ?? throw new InvalidOperationException("That monitor isn't showing its scene right now.");
+        return (d, e, wall, Path.GetFileName(WeProject.Resolve(e.Path!).Folder.TrimEnd('\\', '/')));
+    }
+
+    static JsonNode Answer(string json)
+    {
+        var n = JsonNode.Parse(json) as JsonObject ?? throw new InvalidOperationException("The scene gave no answer.");
+        if (n["error"] is JsonNode err) throw new InvalidOperationException(err.ToString());
+        n.Remove("t"); n.Remove("id");
+        return n;
+    }
+
+    /// <summary>What the editor starts from: the scene's info and picture (from the page), the wallpaper's saved
+    /// widget list, and whether a song server is set.</summary>
+    async Task<object?> TextZonesAsync(string device)
+    {
+        var (_, e, wall, folder) = TextTarget(device);
+        var info = Answer(await wall.EditorAsync(new JsonObject { ["t"] = "editor", ["cmd"] = "info" }));
+        var item = library.FindByPath(e.Path, e.Properties);
+        return new
+        {
+            title = item?.Title ?? folder, folder, path = e.Path, info,
+            list = config.SceneWidgetsFor(folder) is { } raw ? JsonNode.Parse(raw) : new JsonArray(),
+            songServer = config.SongServer != null,
+        };
+    }
+
+    static JsonArray ZoneList(JsonElement args)
+    {
+        var list = new JsonArray();
+        if (args.TryGetProperty("zones", out var z) && z.ValueKind == JsonValueKind.Array)
+            foreach (var x in z.EnumerateArray().Take(12))
+                if (x.ValueKind == JsonValueKind.Object && x.TryGetProperty("widget", out var w) && w.GetString() == "zone") list.Add(JsonNode.Parse(x.GetRawText()));
+        return list;
+    }
+
+    /// <summary>Shows zones on the wallpaper while editing (not saved). Answers {reload}: some need Save to show.</summary>
+    async Task<object?> TextZonesApplyAsync(string device, JsonElement args)
+    {
+        var (_, _, wall, _) = TextTarget(device);
+        var msg = new JsonObject { ["t"] = "zones", ["zones"] = ZoneList(args) };
+        foreach (var k in new[] { "editing", "demo" })
+            if (args.TryGetProperty(k, out var v) && v.ValueKind is JsonValueKind.True or JsonValueKind.False) msg[k] = v.GetBoolean();
+        return Answer(await wall.EditorAsync(msg));
+    }
+
+    /// <summary>Saves the zones as the wallpaper's widget list (replacing older widget entries; the first time, the
+    /// config is copied to config.json.before-text-zones), and loads the scene again when they need it.</summary>
+    async Task<object?> TextZonesSaveAsync(string device, JsonElement args)
+    {
+        var (d, _, wall, folder) = TextTarget(device);
+        var zones = ZoneList(args);
+        var before = config.SceneWidgetsFor(folder);
+        bool hadOld = before != null && JsonNode.Parse(before) is JsonArray old && old.Any(x => x?["widget"]?.ToString() != "zone");
+        var backup = configPath + ".before-text-zones";
+        if (hadOld && !File.Exists(backup) && File.Exists(configPath)) File.Copy(configPath, backup);
+        var map = config.SceneWidgets != null ? new Dictionary<string, JsonElement>(config.SceneWidgets, StringComparer.OrdinalIgnoreCase) : new(StringComparer.OrdinalIgnoreCase);
+        if (zones.Count > 0) map[folder] = JsonSerializer.Deserialize<JsonElement>(zones.ToJsonString()); else map.Remove(folder);
+        config.SceneWidgets = map.Count > 0 ? map : null;
+        settingsSave.Stop();
+        config.Save(configPath);
+        songFeed.Configure(config.SceneWidgets != null ? config.SongServer : null);
+        bool reload = hadOld || !wall.HasSceneWidgets || zones.Count == 0;
+        if (!reload)
+        {
+            var r = Answer(await wall.EditorAsync(new JsonObject { ["t"] = "zones", ["zones"] = zones.DeepClone(), ["editing"] = false, ["demo"] = false }));
+            reload = r["reload"]?.GetValue<bool>() == true;
+        }
+        if (reload) wall.ReloadContent("text zones");
+        Log.Write($"menu: {d.Model} text zones saved ({zones.Count}){(reload ? ", scene reloaded" : "")}");
+        return new { saved = zones.Count, reloaded = reload };
+    }
+
+    /// <summary>Leaving the editor without saving: the wallpaper shows its saved zones again.</summary>
+    async Task<object?> TextZonesCloseAsync(string device)
+    {
+        var (_, _, wall, folder) = TextTarget(device);
+        var saved = config.SceneWidgetsFor(folder) is { } raw && JsonNode.Parse(raw) is JsonArray a ? a : new JsonArray();
+        var zones = new JsonArray(saved.Where(x => x?["widget"]?.ToString() == "zone").Select(x => x!.DeepClone()).ToArray());
+        try { await wall.EditorAsync(new JsonObject { ["t"] = "zones", ["zones"] = zones, ["editing"] = false, ["demo"] = false }, 5000); } catch (Exception ex) { Log.Write($"menu: text zones close: {ex.Message}"); }
+        return null;
     }
 
     // ---------------------------------------------------------------- program settings
