@@ -1149,6 +1149,12 @@
       const fam = (S.keepFont && S.font) || (o.family && o.family()) || S.font || FALLBACK, weight = S.weight || "";
       const rnd = random(hash(`${song.title}\0${song.artist}\0${at}`)), pick = a => a[Math.floor(rnd() * a.length)];
       const width = (s, px, f, wt) => { meas.font = fontOf(px, f || fam, wt ?? weight); return meas.measureText(s).width; };
+      // Words in quotes (someone else's words, a sign, a title) read as spoken: a bold italic serif, a little bigger
+      // (a serif looks smaller at the same size), where words sit in rows; where the area has a font of its own or the
+      // style keeps its own, that font in italic. Anywhere else (a word laid out by the style alone), the word's own
+      // font in italic, so it keeps the room it was given.
+      const ownQ = (o.family && o.family()) || S.keepFont;
+      const QUOTE = ownQ ? { font: fam, weight: `italic ${weight}`.trim(), k: 1 } : { font: SERIF, weight: "italic bold", k: 1.08 };
       // When each word comes in: line by line, when it is sung where the host knows (a line's "d": ms after its start,
       // per word, from LRCLIB; "e": when its last word ends), otherwise at the song's own pace (paceOf), by length,
       // leaving the last word on screen 350 ms or so (at least half the line's time goes to words coming in).
@@ -1233,11 +1239,12 @@
         // "stairs" (rows step right up to the widest), "mirror" (the other way).
         placeRows(rows, base, align) {
           // Each word's size: a "big" keyword gets room to grow, a word in brackets is smaller.
-          const grow = i => (keywordOf(words[i])?.effect === "big" ? BIG : 1), size = i => (toks[i].aside ? ASIDE : 1);
+          const grow = i => (keywordOf(words[i])?.effect === "big" ? BIG : 1), size = i => (toks[i].aside ? ASIDE : 1) * (toks[i].quote ? QUOTE.k : 1);
+          const wOf = (i, px) => (toks[i].quote ? width(words[i], px * size(i), QUOTE.font, QUOTE.weight) : width(words[i], px * size(i))) * grow(i);
           for (const r of rows) {
             r.px = base * r.f;
             r.w = width(" ", r.px) * (r.to - r.from - 1);
-            for (let i = r.from; i < r.to; i++) r.w += width(words[i], r.px * size(i)) * grow(i);
+            for (let i = r.from; i < r.to; i++) r.w += wOf(i, r.px);
           }
           const total = rows.reduce((a, r) => a + r.px * 0.95, 0), bw = Math.max(...rows.map(r => r.w));
           const big = rows.findIndex(r => r.w === bw);
@@ -1248,8 +1255,9 @@
               : align === "stairs" || align === "mirror" ? ((align === "stairs") === (k < big) ? bw / 2 - r.w : -bw / 2) : -r.w / 2;
             const space = width(" ", r.px);
             for (let i = r.from; i < r.to; i++) {
-              const ww = width(words[i], r.px * size(i)) * grow(i);
-              items.push({ word: i, text: words[i], cx: x + ww / 2, cy: y - r.px * 0.35, px: r.px * size(i), w: ww, row: k, sized: true });
+              const ww = wOf(i, r.px);
+              items.push({ word: i, text: words[i], cx: x + ww / 2, cy: y - r.px * 0.35, px: r.px * size(i), w: ww, row: k, sized: true,
+                ...(toks[i].quote ? { font: QUOTE.font, weight: QUOTE.weight, quoted: true } : {}) });
               x += ww + space;
             }
           });
@@ -1269,6 +1277,7 @@
         if (one && (tk.aside || tk.quote || tk.bang || tk.ask || tk.rep > 1 || tk.again > 1 || tk.hook)) {
           it.mk = tk;
           if (tk.aside && !it.sized) it.px *= ASIDE;
+          if (tk.quote && (!it.quoted || it.font !== QUOTE.font) && !/italic/.test(it.weight ?? weight)) it.weight = `italic ${it.weight ?? weight}`.trim();
         }
         it.t ??= times[it.word] ?? t0; it.rot ??= 0; it.font ??= fam;
         if (holds[it.word] && one && it.t === holds[it.word].t) it.hold = holds[it.word];

@@ -49,7 +49,7 @@ mark on the word. Inside a word `'` `-` `*` `/` stay (`don't`, `twenty-one`, `f*
 |---|---|
 | a phrase ends (`, . ; : ! ? -` a closing bracket or quote, a line's end in a joined block) | rows break there |
 | in brackets: a backing vocal or an ad-lib | smaller (65%), a touch dimmer and in a colour of its own (the song's tint turned a third of the way round the colour wheel or more: blue gives coral, pink periwinkle, violet peach), moved after its line's other words on a row of its own, and comes in after them ("(oh) I love you" shows I LOVE YOU, then OH below); a line all in brackets stays as it is |
-| in quotes | the line's other colour |
+| in quotes | the line's other colour, and read as spoken: a bold italic serif 8% bigger where words sit in rows (`placeRows`, measured in that font); where the area has a font of its own or the style keeps its own (`keepFont`), that font in italic; a word a style lays out alone keeps its font, in italic, so it fits the room it was given |
 | `!` | lands with a punch and a short shake |
 | `?` | sways a little as it comes in |
 
