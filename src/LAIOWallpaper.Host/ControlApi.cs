@@ -77,7 +77,7 @@ internal sealed partial class HostController
         }
     }
 
-    sealed record ApiRequest(string Method, string Path, string Query, Dictionary<string, string> Headers, string Body);
+    internal sealed record ApiRequest(string Method, string Path, string Query, Dictionary<string, string> Headers, string Body);
 
     /// <summary>One request per connection (Connection: close). Headers up to 16 KB, a body up to 64 KB.</summary>
     async Task ApiServeAsync(TcpClient c)
@@ -105,7 +105,7 @@ internal sealed partial class HostController
         catch { }
     }
 
-    static async Task<ApiRequest?> ReadRequestAsync(NetworkStream s, CancellationToken ct)
+    internal static async Task<ApiRequest?> ReadRequestAsync(NetworkStream s, CancellationToken ct)
     {
         var buf = new byte[16 * 1024];
         int n = 0, end = -1;

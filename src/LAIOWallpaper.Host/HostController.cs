@@ -73,7 +73,7 @@ internal sealed partial class HostController : Form
         await BuildAsync("startup");
         playlistTimer.Start();
         if (config.NowPlaying) await nowPlaying.StartAsync();
-        songFeed.Configure(config.SceneWidgets != null ? config.SongServer : null);
+        songFeed.Configure(config.SceneWidgets != null ? config.SongServer : null, config.SceneWidgets != null ? config.SongPort : 0);
         if (Program.OpenMenu) OpenMenu();
         watchdog.Tick += (_, _) =>
         {
@@ -335,7 +335,7 @@ internal sealed partial class HostController : Form
             Log.Write($"config reloaded: {config.Monitors.Count} monitor entr{(config.Monitors.Count == 1 ? "y" : "ies")}");
             audio.SetDevice(config.Audio?.Device);
             if (config.NowPlaying) await nowPlaying.StartAsync(); else if (nowPlaying.Running) nowPlaying.Stop();
-            songFeed.Configure(config.SceneWidgets != null ? config.SongServer : null);
+            songFeed.Configure(config.SceneWidgets != null ? config.SongServer : null, config.SceneWidgets != null ? config.SongPort : 0);
             config.OtherSoundPlaying = otherSound.Playing != null; // the watcher follows the new config on the next tick
             var roots = (config.LibraryFolders ?? Library.DefaultRoots(config.WallpaperEngineDir)).Select(Path.GetFullPath).ToList();
             if (!roots.SequenceEqual(library.Roots, StringComparer.OrdinalIgnoreCase)) _ = Task.Run(() => library.SetRoots(roots));
@@ -636,7 +636,7 @@ internal sealed partial class HostController : Form
         {
             title = item?.Title ?? folder, folder, path = e.Path, info,
             list = config.SceneWidgetsFor(folder) is { } raw ? JsonNode.Parse(raw) : new JsonArray(),
-            songServer = config.SongServer != null,
+            songServer = config.SongServer != null || config.SongPort > 0,
             keywords = LyricKeywords.For(config), defaultKeywords = LyricKeywords.Default,
         };
     }
@@ -706,7 +706,7 @@ internal sealed partial class HostController : Form
         foreach (var w in walls) if (w.HasSceneWidgets) w.Post(kwMsg);
         settingsSave.Stop();
         config.Save(configPath);
-        songFeed.Configure(config.SceneWidgets != null ? config.SongServer : null);
+        songFeed.Configure(config.SceneWidgets != null ? config.SongServer : null, config.SceneWidgets != null ? config.SongPort : 0);
         // Running a draft: it has the zones' layers already, unless it was loaded with others.
         bool draft = wall.DraftWidgets != null;
         wall.DraftWidgets = null; editorLast.Remove(wall); draftLoading.Remove(wall);

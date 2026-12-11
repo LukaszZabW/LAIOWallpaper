@@ -4,13 +4,15 @@ using System.Text.Json.Nodes;
 namespace LAIOWallpaper.Host;
 
 /// <summary>
-/// The song for scene widgets (web/scenewidgets.js): reads a Trakt Revampt server's Spotify feed (Server-Sent Events at
-/// /api/spotify/stream: song, artist, playing, position, line-timed lyrics) and sends each change to the scene pages that
-/// have widgets as {t:"song", playing, title, artist, progressMs, age, sync, lines:[{t, w, d?, e?}], words?}. A line's
+/// The song for scene widgets (web/scenewidgets.js), from the Spotify extension (Spicetify's songTracker.js) on this
+/// PC, which posts what it reports (song, artist, playing, position, line-timed lyrics) straight to
+/// http://127.0.0.1:&lt;songPort&gt;/api/spotify/playback, and/or a Trakt Revampt server's feed of the same (Server-Sent
+/// Events at /api/spotify/stream). Sends each change to the scene pages that have widgets as {t:"song", playing, title, artist, progressMs, age, sync, lines:[{t, w, d?, e?}], words?}. A line's
 /// "d" is when each of its words is sung (ms after "t"; "e": when it ends) where LRCLIB knows (WordTimings), and
 /// "words" says they are in; they come a moment after the lyrics, looked up in the background. "age" is how long ago
 /// (ms) the position was taken, so a page that gets the state later (it just loaded, or was paused) still finds the
-/// right line. Runs only while the config has scene widgets and a "songServer"; reconnects after errors.
+/// right line. Runs only while the config has scene widgets; the server feed reconnects after errors. The port answers
+/// only Spotify's own pages (Origin https://xpui.app.spotify.com) and local programs (no Origin), never other websites.
 /// What plays (titles, lyrics) is never logged.
 /// </summary>
 internal sealed class SongFeed : IDisposable
@@ -18,8 +20,12 @@ internal sealed class SongFeed : IDisposable
     static readonly HttpClient Http = new() { Timeout = Timeout.InfiniteTimeSpan };
     readonly Action<string> broadcast;
     readonly SynchronizationContext ui;
+    const string SpotifyOrigin = "https://xpui.app.spotify.com";
     CancellationTokenSource? run;
     string? server;
+    int port;                   // where the extension posts (0: not listening)
+    System.Net.Sockets.TcpListener? listener;
+    bool heardLocal;            // the extension has posted since the port opened (logged once)
     JsonObject? last;           // the last state, without "age"
     DateTime anchor;            // when last["progressMs"] was the position (UTC)
     bool replayed;              // the next event is the state the server replays on connect
@@ -35,22 +41,87 @@ internal sealed class SongFeed : IDisposable
         ui = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
     }
 
-    /// <summary>Starts, restarts or stops the feed for that server (null = off).</summary>
-    public void Configure(string? songServer)
+    /// <summary>Starts, restarts or stops the feed: the server's (null = none) and the extension's port (0 = none).</summary>
+    public void Configure(string? songServer, int songPort)
     {
         var url = songServer?.TrimEnd('/');
-        if (url == server) return;
+        if (url == server && songPort == port) return;
         Stop();
-        server = url;
-        if (url == null) return;
+        server = url; port = songPort;
+        if (url == null && songPort <= 0) return;
         run = new CancellationTokenSource();
-        _ = RunAsync($"{url}/api/spotify/stream", run.Token);
+        if (url != null) _ = RunAsync($"{url}/api/spotify/stream", run.Token);
+        if (songPort > 0) Listen(songPort, run.Token);
     }
 
     public void Stop()
     {
-        run?.Cancel(); run?.Dispose(); run = null; server = null; lookingUp = null;
+        run?.Cancel(); run?.Dispose(); run = null; server = null; port = 0; lookingUp = null;
+        try { listener?.Stop(); } catch { }
+        listener = null;
         if (last != null) { last = null; broadcast(Message()); } // widgets fade out
+    }
+
+    // The extension's posts: one request per connection, as the control API reads them (HostController.ReadRequestAsync).
+    void Listen(int at, CancellationToken stop)
+    {
+        try
+        {
+            var l = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, at);
+            l.Start();
+            listener = l; heardLocal = false;
+            Log.Write($"song feed: listening for the Spotify extension on http://127.0.0.1:{at}");
+            _ = Task.Run(async () =>
+            {
+                while (!stop.IsCancellationRequested)
+                {
+                    System.Net.Sockets.TcpClient c;
+                    try { c = await l.AcceptTcpClientAsync(stop); } catch { return; }
+                    _ = Task.Run(() => ServeAsync(c, stop));
+                }
+            });
+        }
+        catch (Exception ex) { Log.Write($"song feed: can't listen on port {at}: {ex.Message}"); }
+    }
+
+    async Task ServeAsync(System.Net.Sockets.TcpClient c, CancellationToken stop)
+    {
+        using var _ = c;
+        c.ReceiveTimeout = c.SendTimeout = 5000;
+        var s = c.GetStream();
+        string? origin = null;
+        int status;
+        try
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stop);
+            timeout.CancelAfter(TimeSpan.FromSeconds(5));
+            var r = await HostController.ReadRequestAsync(s, timeout.Token);
+            if (r == null) return;
+            r.Headers.TryGetValue("Origin", out origin);
+            if (origin != null && origin != SpotifyOrigin) status = 403;
+            else if (r.Method == "OPTIONS") status = 204;
+            else if (r.Path != "/api/spotify/playback") status = 404;
+            else if (r.Method != "POST") status = 405;
+            else
+            {
+                var body = r.Body;
+                ui.Post(_ => Receive(body, fromExtension: true), null);
+                status = 204;
+            }
+        }
+        catch (OperationCanceledException) { return; }
+        catch (Exception) { status = 400; }
+        try
+        {
+            var reason = status switch { 204 => "No Content", 403 => "Forbidden", 404 => "Not Found", 405 => "Method Not Allowed", _ => "Bad Request" };
+            var head = new System.Text.StringBuilder($"HTTP/1.1 {status} {reason}\r\nContent-Length: 0\r\nCache-Control: no-store\r\nConnection: close\r\n");
+            if (origin == SpotifyOrigin)
+                head.Append($"Access-Control-Allow-Origin: {SpotifyOrigin}\r\nAccess-Control-Allow-Methods: POST, OPTIONS\r\n" +
+                            "Access-Control-Allow-Headers: Content-Type\r\nAccess-Control-Allow-Private-Network: true\r\nAccess-Control-Max-Age: 600\r\n" +
+                            "Vary: Origin, Access-Control-Request-Private-Network\r\n");
+            await s.WriteAsync(System.Text.Encoding.ASCII.GetBytes(head.Append("\r\n").ToString()), stop);
+        }
+        catch { }
     }
 
     /// <summary>The state now, for one page (on its "hello").</summary>
@@ -86,7 +157,7 @@ internal sealed class SongFeed : IDisposable
                     var line = await reader.ReadLineAsync(stop);
                     if (line == null) break; // the server closed the stream
                     if (line.StartsWith("data:", StringComparison.Ordinal)) { data.Append(line.AsSpan(5).TrimStart()); continue; }
-                    if (line.Length == 0 && data.Length > 0) { var json = data.ToString(); data.Clear(); ui.Post(_ => Receive(json), null); }
+                    if (line.Length == 0 && data.Length > 0) { var json = data.ToString(); data.Clear(); ui.Post(_ => Receive(json, fromExtension: false), null); }
                 }
                 if (!stop.IsCancellationRequested) Log.Write("song feed: the server closed the stream; reconnecting");
             }
@@ -102,9 +173,11 @@ internal sealed class SongFeed : IDisposable
     }
 
     // On the UI thread.
-    void Receive(string json)
+    // fromExtension: posted by the extension, whose position is now; otherwise from the server's feed.
+    void Receive(string json, bool fromExtension)
     {
         if (run == null) return;
+        if (fromExtension && !heardLocal) { heardLocal = true; Log.Write("song feed: the Spotify extension is sending here"); }
         JsonNode? n;
         try { n = JsonNode.Parse(json); } catch (JsonException) { return; }
         if (n is not JsonObject o) return;
@@ -125,8 +198,9 @@ internal sealed class SongFeed : IDisposable
         // test network by half a second), so it is moved by the offset seen on live events.
         var now = DateTime.UtcNow;
         var at = now;
-        bool wasReplay = replayed; replayed = false;
-        if (Num("receivedAt") is > 0 and var ms)
+        bool wasReplay = !fromExtension && replayed;
+        if (!fromExtension) replayed = false;
+        if (!fromExtension && Num("receivedAt") is > 0 and var ms)
         {
             var local = (now - DateTime.UnixEpoch).TotalMilliseconds;
             if (!wasReplay) lag = Math.Min(lag ?? double.MaxValue, local - ms);

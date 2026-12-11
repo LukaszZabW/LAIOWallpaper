@@ -269,8 +269,11 @@ internal sealed class HostConfig
     /// folder name (its Workshop id), so they follow the wallpaper to any monitor and through playlists. Left out = none.</summary>
     public Dictionary<string, JsonElement>? SceneWidgets { get; set; }
     /// <summary>Where scene widgets get the song from: a Trakt Revampt server, whose /api/spotify/stream sends the
-    /// Spotify song and its line-timed lyrics. Left out = scene widgets stay empty.</summary>
+    /// Spotify song and its line-timed lyrics. Left out = only what the Spotify extension sends here (SongPort).</summary>
     public string? SongServer { get; set; }
+    /// <summary>The port on this PC (127.0.0.1 only) where the Spotify extension (Spicetify's songTracker.js) sends the
+    /// song and its lyrics straight to the wallpaper, while scene widgets are on. 0 = don't listen.</summary>
+    public int SongPort { get; set; } = 7651;
     /// <summary>Lyrics keywords: [{ "words": "fire, burn*", "color": "#FF6A1A", "effect": "flicker" }, ...] (effects in
     /// web/lyricsengine.js). Set in the text areas editor. Left out = a starter set (LyricKeywords.cs); [] = none.</summary>
     public JsonElement? LyricKeywords { get; set; }
@@ -345,6 +348,7 @@ internal sealed class HostConfig
         }
         if (cfg.LyricKeywords is { } lk && lk.ValueKind != JsonValueKind.Array) cfg.LyricKeywords = null;
         if (cfg.SongServer != null && !(Uri.TryCreate(cfg.SongServer, UriKind.Absolute, out var song) && song.Scheme is "http" or "https")) cfg.SongServer = null;
+        if (cfg.SongPort is not (0 or (>= 1024 and <= 65535))) cfg.SongPort = 7651;
         cfg.DefaultFps = Math.Clamp(cfg.DefaultFps, 5, 240);
         cfg.Quality = QualityConfig.Clean(cfg.Quality);
         cfg.Audio = AudioConfig.Clean(cfg.Audio);

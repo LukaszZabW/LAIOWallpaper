@@ -119,8 +119,10 @@
   //       "effectsFrom": "build" }
   //   ]
   // },
-  // Where scene widgets get the song: a Trakt Revampt server (its Spotify feed, /api/spotify/stream, with line-timed
-  // lyrics). Without it they stay empty.
+  // Where scene widgets get the song. The Spotify extension (Spicetify's songTracker.js) sends it straight here, to
+  // http://127.0.0.1:<songPort> (default 7651; 0 = don't listen). A Trakt Revampt server's Spotify feed
+  // (/api/spotify/stream, with line-timed lyrics) can be used as well or instead.
+  // "songPort": 7651,
   // "songServer": "http://192.168.1.10:6060",
   // Links a page may open outside the wallpaper. Everything else is blocked.
   "openExternally": [ "spotify:", "https://open.spotify.com/" ],
