@@ -1241,6 +1241,17 @@
       // Words in quotes start and end a row of their own, so they can hang off the line too (placeRows).
       if (toks.some(t => t.quote) && toks.some(t => !t.quote))
         toks = toks.map((t, k) => (k + 1 < toks.length && !t.brk && !!toks[k + 1].quote !== !!t.quote ? { ...t, brk: true } : t));
+      // The hook's words, in a line with other words (not in brackets or quotes), hang off it the same way (`hang`): a
+      // row of their own. A line that is all hook stays a line.
+      if (toks.some(t => t.hook)) {
+        const plain = t => !t.aside && !t.quote;
+        for (const [a, b] of segs) {
+          const idx = Array.from({ length: b - a }, (_, j) => a + j);
+          if (idx.some(i => plain(toks[i]) && !toks[i].hook) && idx.some(i => plain(toks[i]) && toks[i].hook))
+            for (const i of idx) if (plain(toks[i]) && toks[i].hook) toks[i] = { ...toks[i], hang: true };
+        }
+        toks = toks.map((t, k) => (k + 1 < toks.length && !t.brk && !!toks[k + 1].hang !== !!t.hang ? { ...t, brk: true } : t));
+      }
       const words = toks.map(t => t.w.toLocaleUpperCase()), text = words.join(" ");
       rnd(); // (was the line's colour pick: kept so each line's layout stays as it was)
       // White text; the song's tint, its hue drifting up to 25° either way through the song; flash: the tint, lighter.
@@ -1279,11 +1290,11 @@
             r.w = width(" ", r.px) * (r.to - r.from - 1);
             for (let i = r.from; i < r.to; i++) r.w += wOf(i, r.px);
           }
-          // Words in brackets or quotes, in a block with other words, hang off the line as an add-on, tilted up 7°: after
+          // Words in brackets or quotes, or the hook, in a block with other words, hang off the line as an add-on, tilted up 7°: after
           // a row of the line, a tag tucked under that row's end, sticking out to the right; before the line (a quote that
           // opens it), a tag over the start of its first row, sticking out to the left. Rows of them in a run share a start.
           const all = (r, m) => { for (let i = r.from; i < r.to; i++) if (!toks[i][m]) return false; return true; };
-          rows.forEach(r => { r.kind = all(r, "aside") ? "aside" : all(r, "quote") ? "quote" : "main"; });
+          rows.forEach(r => { r.kind = all(r, "aside") ? "aside" : all(r, "quote") ? "quote" : all(r, "hang") ? "hook" : "main"; });
           const first = rows.findIndex(r => r.kind === "main");
           rows.forEach((r, k) => { r.tag = first >= 0 && r.kind !== "main"; r.before = r.tag && k < first; });
           const step = r => (r.tag ? r.px * (r.kind === "aside" ? ASIDE : 1) * 0.9 : r.px * 0.95), TAG = -7 * DEG;
