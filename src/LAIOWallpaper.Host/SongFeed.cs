@@ -6,7 +6,9 @@ namespace LAIOWallpaper.Host;
 /// <summary>
 /// The song for scene widgets (web/scenewidgets.js): reads a Trakt Revampt server's Spotify feed (Server-Sent Events at
 /// /api/spotify/stream: song, artist, playing, position, line-timed lyrics) and sends each change to the scene pages that
-/// have widgets as {t:"song", playing, title, artist, progressMs, age, sync, lines:[{t, w}]}. "age" is how long ago
+/// have widgets as {t:"song", playing, title, artist, progressMs, age, sync, lines:[{t, w, d?, e?}], words?}. A line's
+/// "d" is when each of its words is sung (ms after "t"; "e": when it ends) where LRCLIB knows (WordTimings), and
+/// "words" says they are in; they come a moment after the lyrics, looked up in the background. "age" is how long ago
 /// (ms) the position was taken, so a page that gets the state later (it just loaded, or was paused) still finds the
 /// right line. Runs only while the config has scene widgets and a "songServer"; reconnects after errors.
 /// What plays (titles, lyrics) is never logged.
@@ -23,6 +25,9 @@ internal sealed class SongFeed : IDisposable
     bool replayed;              // the next event is the state the server replays on connect
     double? lag;                // the smallest (our clock - the server's receivedAt) seen on live events, ms: the
                                 // server's clock offset plus the shortest delivery time
+    string? wordsKey;           // the song and lyrics that words are for (WordTimings.KeyOf)
+    WordTimings.Timed?[]? words; // when each word of each line is sung, where LRCLIB knows (null: nowhere)
+    string? lookingUp;          // the song and lyrics being looked up
 
     public SongFeed(Action<string> broadcast)
     {
@@ -44,7 +49,7 @@ internal sealed class SongFeed : IDisposable
 
     public void Stop()
     {
-        run?.Cancel(); run?.Dispose(); run = null; server = null;
+        run?.Cancel(); run?.Dispose(); run = null; server = null; lookingUp = null;
         if (last != null) { last = null; broadcast(Message()); } // widgets fade out
     }
 
@@ -143,9 +148,52 @@ internal sealed class SongFeed : IDisposable
             ["progressMs"] = Num("progressMs"), ["durationMs"] = Num("durationMs"), ["sync"] = sync, ["lines"] = lines,
         };
         anchor = at;
+        Words(last);
         if (lyricsNow) Log.Write($"song feed: lyrics arrived: {lines.Count} lines, {sync ?? "?"}");
         if (newSong) Log.Write($"song feed: {(playing ? "playing" : "not playing")}; lyrics: {(lines.Count > 0 ? $"{lines.Count} lines, {sync ?? "?"}" : "none")}");
         broadcast(Message());
+    }
+
+    // Word times for the state's lines: "d" (and "e") on each line they are known for, and "words": "lrclib" on the state
+    // once they are in, so pages lay the line out again. Unknown yet: looked up in the background, and sent when found.
+    void Words(JsonObject s)
+    {
+        if ((string?)s["sync"] != "LINE_SYNCED" || s["lines"] is not JsonArray la || la.Count == 0) return;
+        var lines = la.OfType<JsonObject>().Select(l => ((long)l["t"]!, (string?)l["w"] ?? "")).ToList();
+        string title = (string?)s["title"] ?? "", artist = (string?)s["artist"] ?? "";
+        var key = WordTimings.KeyOf(title, artist, lines.Select(l => l.Item2).ToList());
+        if (key == wordsKey) { Apply(s, la); return; }
+        if (key == lookingUp || run == null) return;
+        lookingUp = key;
+        var stop = run.Token;
+        long duration = (long?)s["durationMs"] ?? 0;
+        _ = Task.Run(async () =>
+        {
+            (WordTimings.Timed?[]? Lines, bool Fresh) r;
+            try { r = await WordTimings.GetAsync(key, title, artist, duration, lines, stop); }
+            catch (Exception ex) when (ex is not OperationCanceledException) { Log.Write($"song feed: word times: {ex.GetType().Name}"); r = (null, false); }
+            catch (OperationCanceledException) { return; }
+            ui.Post(_ =>
+            {
+                if (lookingUp != key || stop.IsCancellationRequested) return;
+                lookingUp = null; wordsKey = key; words = r.Lines;
+                int n = words?.Count(w => w != null) ?? 0;
+                if (r.Fresh || n > 0) Log.Write($"song feed: word times for {n} of {lines.Count} lines{(r.Fresh ? "" : " (cached)")}");
+                if (last != null && last["lines"] is JsonArray now && n > 0) { Apply(last, now); broadcast(Message()); }
+            }, null);
+        }, stop);
+    }
+
+    void Apply(JsonObject s, JsonArray la)
+    {
+        if (words == null || words.Length != la.Count) return;
+        for (int i = 0; i < la.Count; i++)
+            if (words[i] is { } w && la[i] is JsonObject l)
+            {
+                l["d"] = new JsonArray(w.D.Select(x => (JsonNode)x).ToArray());
+                if (w.E is int e) l["e"] = e;
+            }
+        s["words"] = "lrclib";
     }
 
     public void Dispose() => Stop();

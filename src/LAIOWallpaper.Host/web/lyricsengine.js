@@ -885,7 +885,15 @@
     // next, so the song's pace shows in its tighter lines: 85% of the 35th percentile of (time to the next line /
     // letters), between 30 and 140 ms. Lines followed by a pause (a break, a long note) don't stretch: their words
     // still come at that pace. Fewer than 4 lines: 47 ms (about 0.28 s a word).
-    const weightOf = x => x.length + 2;
+    // A word's weight is mostly its syllables (sung time goes by syllables: "through" is one, "every" three), a little
+    // its letters, and 2 for the gap after it; on average about its letters + 2, so the pace bounds above still hold.
+    // Words with no Latin vowels ("hmm", other scripts) keep letters + 2.
+    const syllablesOf = x => {
+      const w = x.toLowerCase().replace(/[^\p{L}]/gu, ""), v = w.match(/[aeiouyàáâãäåæèéêëìíîïòóôõöøùúûüýÿąęó]+/g);
+      if (!v) return 0;
+      return Math.max(1, v.length - (v.length > 1 && /[^aeiouy]e$/.test(w) && !/[^aeiouy]le$/.test(w) ? 1 : 0)); // silent e
+    };
+    const weightOf = x => { const s = syllablesOf(x); return s ? 2 + (x.length + 4 * s) / 2 : x.length + 2; };
     function paceOf(song) {
       const lines = song.lines, k = `${song.title}\0${song.artist}\0${lines.length}\0${lines[0].t}`;
       if (k === paceKey) return pace;
@@ -955,13 +963,19 @@
       const rnd = random(hash(`${song.title}\0${song.artist}\0${at}`)), pick = a => a[Math.floor(rnd() * a.length)];
       const words = text.toLocaleUpperCase().split(/\s+/).filter(Boolean);
       const width = (s, px, f, wt) => { meas.font = fontOf(px, f || fam, wt ?? weight); return meas.measureText(s).width; };
-      // When each word comes in: line by line, at the song's own pace (paceOf), by length, leaving the last word
-      // on screen 350 ms or so (at least half the line's time goes to words coming in).
+      // When each word comes in: line by line, when it is sung where the host knows (a line's "d": ms after its start,
+      // per word, from LRCLIB; "e": when its last word ends), otherwise at the song's own pace (paceOf), by length,
+      // leaving the last word on screen 350 ms or so (at least half the line's time goes to words coming in).
       const times = []; let end = t0;
       for (let k = cu.from; k < cu.to; k++) {
         const ws = wordsOf(lines[k]);
         if (!ws.length) continue;
-        const s0 = lines[k].t, gap = (k + 1 < cu.to ? lines[k + 1].t : t1) - s0;
+        const s0 = lines[k].t, gap = (k + 1 < cu.to ? lines[k + 1].t : t1) - s0, d = lines[k].d;
+        if (Array.isArray(d) && d.length === ws.length) {
+          for (const x of d) times.push(s0 + Math.max(0, Math.min(+x || 0, gap - 150)));
+          end = s0 + Math.min(gap, Math.max(d[d.length - 1] + 300, +lines[k].e || 0));
+          continue;
+        }
         const all = ws.reduce((a, x) => a + weightOf(x), 0) || 1, room = Math.max(gap * 0.5, Math.min(gap * 0.9, gap - 350));
         const span = Math.max(Math.min(300, room), Math.min(all * paceOf(song), room));
         let done = 0;
@@ -1087,7 +1101,7 @@
       if (!song || !song.playing || song.sync !== "LINE_SYNCED" || !Array.isArray(song.lines) || !song.lines.length) return null;
       const ch = chunksOf(song), ci = lineAt(ch, nowMs());
       if (ci < 0) return null;
-      const k = `${song.title}\0${song.artist}\0${ci}\0${ch[ci].t}\0${W | 0}x${H | 0}\0${kwVersion}`;
+      const k = `${song.title}\0${song.artist}\0${ci}\0${ch[ci].t}\0${W | 0}x${H | 0}\0${kwVersion}\0${song.words || ""}`;
       if (k !== key) { key = k; cur = layout(song, ci, W, H); }
       return cur;
     }
