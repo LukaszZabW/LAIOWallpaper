@@ -605,14 +605,28 @@ pulses with WE's strength and period, about 2.5 s later: shifted 3 frames it sco
     - How it was found: with the flow off ours matched (1.8), with it frozen the gap stayed (8.3), so it was place,
       not time. An offline render of the shader with both readings: container coordinates matched WE (11.7, against
       a floor of 10.1 with no flow), image coordinates matched ours (8.9, floor 8.3).
-    - Not done: past the image, WE samples the container's padding (zeros in this mask); ours clamps or repeats.
-      Water effect 13 stays inside.
+    - The rewrite only runs when the vertex shader declares `attribute vec2 a_TexCoord`, so a shader never gets
+      the texture half without the coordinate half.
+    - Not done: past the image, WE samples the container's padding (zeros in these textures); ours clamps or
+      repeats. `g_TextureNResolution` is still the uploaded size twice in these passes (`cloudsbg` uses only its
+      `.z/.w` aspect, which is right).
+
+Layers this applies to (renderer rule: material shader not `generic`, `sprite`, `flat` or `genericimage*`): in the
+library, Water effect 13 and Simple Visualizer's tint (2565546272). In WE's default projects: Beach (`flowimage`,
+`swayimage`), Deep Space (`flowimage`, 4 textures), Eagle Flag (`flag`), Neon Sunset (`cloudsbg`), Retro (`retro`).
 
 | Scene | Before | After |
 |---|---|---|
 | Water effect 13 (820654165) | 8.2 | 2.3 (flow off: 1.8) |
-| Simple Visualizer (2565546272, the only other such layer in the library, a tint) | — | 0.2 |
+| Simple Visualizer (2565546272) | — | 0.2 |
+| Beach / Eagle Flag / Neon Sunset / Retro (defaults) | 3.7 / 2.3 / 6.1 / 1.0 | 3.3 / 2.4 / 6.1 / 1.0 |
+| Deep Space (default), flow frozen | 8.2 | 9.6 (see below) |
 | Jinx with gemstone, Witcher 3, Arcane Jinx Purple/Blue | 0.2, 0.6, 1.6 | 0.2, 0.7, 1.9 (noise ±0.5) |
+
+Deep Space's score went up, but its detail now follows WE's. The correlation of fine detail (frame minus a 12 px
+blur) with WE's went from 0.09 to 0.77 (Water effect 13, frozen: 0.06 to 0.95). Ours was already 5–15 levels darker
+than WE nearly everywhere before the change. That gap, probably in how its translucent flow layers blend over the
+base, is not looked into.
 
 ## Tried and dropped (measured against WE on Jinx, 1920×1080)
 
