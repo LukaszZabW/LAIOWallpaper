@@ -1141,9 +1141,8 @@
 
     function layout(song, ci, W, H) {
       const lines = song.lines, P = planOf(song), ch = P.chunks, cu = ch[ci], at = cu.seed;
-      const toks = P.toks.slice(cu.from, cu.to).flat();
+      let toks = P.toks.slice(cu.from, cu.to).flat();
       if (!toks.length) return null;
-      const words = toks.map(t => t.w.toLocaleUpperCase()), text = words.join(" ");
       const t0 = cu.t, t1 = ci + 1 < ch.length ? ch[ci + 1].t : lines[cu.to - 1].t + 5000;
       const name = cu.style, S = styles[name];
       const fam = (S.keepFont && S.font) || (o.family && o.family()) || S.font || FALLBACK, weight = S.weight || "";
@@ -1154,9 +1153,11 @@
       // leaving the last word on screen 350 ms or so (at least half the line's time goes to words coming in).
       const times = [], holds = []; let end = t0;
       const med = wordMedianOf(song, P.toks);
+      const segs = []; // each line's words: [first, past the last, latest a word may come in]
       for (let k = cu.from; k < cu.to; k++) {
         const ws = P.toks[k].map(t => t.w);
         if (!ws.length) continue;
+        segs.push([times.length, times.length + ws.length, (k + 1 < cu.to ? lines[k + 1].t : t1) - 150]);
         const s0 = lines[k].t, gap = (k + 1 < cu.to ? lines[k + 1].t : t1) - s0, d = lines[k].d;
         if (Array.isArray(d) && d.length === ws.length) {
           const next = k + 1 < lines.length ? lines[k + 1].t - s0 : Infinity;
@@ -1176,6 +1177,31 @@
         for (const x of ws) { times.push(s0 + span * done / all); done += weightOf(x); }
         end = s0 + span;
       }
+      // Words in brackets (backing vocals, ad-libs) go after their line's main words, on a row of their own, and come
+      // in after them: "(oh) I love you (love you)" shows I LOVE YOU, then OH LOVE YOU below. A line all in brackets
+      // stays as it is.
+      if (toks.some(t => t.aside)) {
+        const order = [];
+        for (const [a, b] of segs) {
+          const idx = Array.from({ length: b - a }, (_, j) => a + j), main = idx.filter(i => !toks[i].aside);
+          order.push(...(main.length && main.length < idx.length ? [...main, ...idx.filter(i => toks[i].aside)] : idx));
+        }
+        const nt = [], ntimes = [], nholds = [];
+        for (const [a, b, last] of segs) {
+          const part = order.slice(a, b);
+          part.forEach((i, j) => {
+            const tk = { ...toks[i] }, moved = tk.aside && part.slice(0, j).some(x => x > i);
+            const next = part[j + 1]; // a row breaks where the brackets start and at the line's end
+            tk.brk = toks[i].brk || next == null || !!toks[next].aside !== !!tk.aside;
+            const prev = ntimes.length > a ? ntimes[ntimes.length - 1] : -Infinity;
+            const t = moved ? Math.min(last, Math.max(times[i], prev + 220)) : Math.max(times[i], prev);
+            nt.push(tk); ntimes.push(t); nholds.push(t === times[i] ? holds[i] : null);
+          });
+        }
+        toks = nt; times.splice(0, times.length, ...ntimes); holds.splice(0, holds.length, ...nholds);
+        end = Math.max(end, Math.min(t1, Math.max(...ntimes) + 300));
+      }
+      const words = toks.map(t => t.w.toLocaleUpperCase()), text = words.join(" ");
       rnd(); // (was the line's colour pick: kept so each line's layout stays as it was)
       // White text; the song's tint, its hue drifting up to 25° either way through the song; flash: the tint, lighter.
       const tag = `${song.title}\0${song.artist}`, songEnd = Math.max(60000, lines[lines.length - 1].t);
