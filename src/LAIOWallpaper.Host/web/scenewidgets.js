@@ -11,7 +11,8 @@
 // Trakt server's Spotify feed.
 //
 // Widget fields: widget ("title", "artist", "song" = title · artist, "lyrics", "lyricsNext"), x and y (the text's
-// anchor, 0-1 across and down the scene), size (point size in scene pixels), behind, style, align ("left", "center",
+// anchor, 0-1 across and down the scene), valign ("top": y is the top of the text and more lines go down; "bottom":
+// they go up; "center", the default: both ways), size (point size in scene pixels), behind, style, align ("left", "center",
 // "right"), width (0-1 of the scene: longer text wraps), rows (most lines, 1-4; text beyond ends in "…"), color
 // ("r g b", 0-1), alpha (0-1), and for a look of its own: font (a font file in the scene or in WE's assets, e.g.
 // "fonts/Lazer84.ttf", or an installed font by name, e.g. "Impact"), effectsFrom (a layer whose effects the text gets too, e.g. the scene's audio-reactive colour
@@ -49,6 +50,7 @@ export function update(value) {
       x: num(w.x, 0.5, 0, 1), y: num(w.y, 0.5, 0, 1), size: num(w.size, 32, 4, 400), width: num(w.width, 0.6, 0.05, 1),
       rows: Math.round(num(w.rows, w.widget.startsWith("lyrics") ? 2 : 1, 1, 4)),
       align: ["left", "center", "right"].includes(w.align) ? w.align : "center",
+      valign: ["top", "center", "bottom"].includes(w.valign) ? w.valign : "center",
       behind: typeof w.behind === "string" ? w.behind : null, style: typeof w.style === "string" ? w.style : null,
       color: typeof w.color === "string" ? w.color : null, alpha: typeof w.alpha === "number" ? num(w.alpha, 1, 0, 1) : null,
       font: typeof w.font === "string" && /^(fonts\/[^\\:]+\.(ttf|otf)|systemfont_[a-z]+|[A-Za-z0-9][A-Za-z0-9 -]{0,40})$/.test(w.font) ? w.font : null,
@@ -73,16 +75,19 @@ export function update(value) {
       for (const k of ["parent", "attachment", "instance", "effects", "animationlayers", "config", "dependencies"]) delete base[k];
       for (const k of Object.keys(base)) base[k] = plain(base[k]);
       const alpha = w.alpha ?? (typeof base.alpha === "number" ? base.alpha : 1);
+      // A point is about 3.4 scene pixels high in WebWallGL; rows of 1.3 lines' height each, plus room for effects. The
+      // box is centred on the anchor, so text that hangs from it (or stands on it) needs twice the height.
+      const boxH = w.size * 3.4 * 1.3 * w.rows * (w.valign === "center" ? 1 : 2) + w.size * 2;
       const o = Object.assign(base, {
         id: ++id, name: `LAIO ${w.widget}`, visible: true,
-        // WE's scene space: origin at the bottom left, y up.
+        // WE's scene space: origin at the bottom left, y up. The origin is the text's anchor: "top" text hangs from it.
         origin: `${(w.x * W).toFixed(3)} ${((1 - w.y) * H).toFixed(3)} 0`,
         scale: "1 1 1", angles: "0 0 0", pointsize: w.size,
-        // A point is about 3.4 scene pixels high in WebWallGL; rows of 1.3 lines' height each, plus room for effects.
-        size: `${(w.width * W).toFixed(1)} ${(w.size * 3.4 * 1.3 * w.rows + w.size * 2).toFixed(1)}`,
-        horizontalalign: w.align, verticalalign: "center", padding: 0,
-        // WE's text box options: wrap at the box width, at most `rows` lines, "…" after the last.
-        limitwidth: true, maxwidth: Math.round(w.width * W), limitrows: true, maxrows: w.rows, limituseellipsis: true,
+        size: `${(w.width * W).toFixed(1)} ${boxH.toFixed(1)}`,
+        horizontalalign: w.align, verticalalign: w.valign, padding: 0,
+        // WE's text box options: wrap a little inside the box (slanted and brush fonts reach past their measured
+        // width), at most `rows` lines, "…" after the last.
+        limitwidth: true, maxwidth: Math.round(w.width * W * 0.9), limitrows: true, maxrows: w.rows, limituseellipsis: true,
         alpha: 0, text: { value: "", script: script(i, alpha) },
       });
       if (w.color) o.color = w.color;

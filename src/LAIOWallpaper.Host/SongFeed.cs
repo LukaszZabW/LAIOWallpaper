@@ -121,12 +121,18 @@ internal sealed class SongFeed : IDisposable
             if (t <= now.AddSeconds(5) && now - t < TimeSpan.FromMilliseconds(Math.Max(Num("durationMs"), 0) + 10000)) at = t > now ? now : t;
         }
         bool newSong = last == null || (string?)last["title"] != Str("name") || (string?)last["artist"] != Str("artist");
+        // The Spotify extension sends a song's first event before its lyrics and a "lyrics_update" once they are in;
+        // an event without lyrics for the same song keeps the ones it has.
+        bool gotLyrics = lines.Count > 0;
+        if (!gotLyrics && !newSong && last!["lines"] is JsonArray had && had.Count > 0) { lines = (JsonArray)had.DeepClone(); sync = (string?)last["sync"]; }
+        bool lyricsNow = gotLyrics && !newSong && !(last!["lines"] is JsonArray h2 && h2.Count > 0);
         last = new JsonObject
         {
             ["t"] = "song", ["playing"] = playing, ["title"] = Str("name"), ["artist"] = Str("artist"),
             ["progressMs"] = Num("progressMs"), ["durationMs"] = Num("durationMs"), ["sync"] = sync, ["lines"] = lines,
         };
         anchor = at;
+        if (lyricsNow) Log.Write($"song feed: lyrics arrived: {lines.Count} lines, {sync ?? "?"}");
         if (newSong) Log.Write($"song feed: {(playing ? "playing" : "not playing")}; lyrics: {(lines.Count > 0 ? $"{lines.Count} lines, {sync ?? "?"}" : "none")}");
         broadcast(Message());
     }
