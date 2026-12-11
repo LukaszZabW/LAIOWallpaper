@@ -550,6 +550,20 @@ leaves.
 every launch. Mikasa's ash (1858185932) was absent in WE in both launches, including from the original package.
 Nothing here was checked in WE's real wallpaper mode.
 
+**What decides the drop (2026-12-11):** black test projects, WE's test window only, 4–8 launches per setting.
+- **Blending.** Systems with `normal` blending were drawn in every launch (20 of 20). `additive` and `translucent`
+  systems went missing in most launches. The missing area changes per launch: the left half, the bottom half, a
+  diagonal piece (the shape a half-drawn full-screen quad would leave), or everything. Systems sharing a material
+  usually go together; a system with another material can be drawn in the same area.
+- **Not the window:** asked for 1920×1080 the window comes out 1936×1119 (a title bar and border added). Without
+  `-borderless`, or sized to come out at exactly 1920×1080, it drops the same way. Resizing after launch restarts
+  the scene and picks a new missing area.
+- **Not the capture:** a plain copy of the window's screen area matches PrintWindow's copy.
+- **Not the colour keys** (none, `min` only, `min` and `max`).
+- **Not the user's own WE running alongside:** with it quit, 9 of 10 launches still dropped.
+- Corner markers can't flag a bad launch: drawn with `normal` blending they always show, and the missing area
+  differs per material.
+
 **Snow (2084207616, 2026-12-11):** with each system on its own, the whole gap (3.4–4.6) is the two `Fog` systems
 (wind-blur, sprite trails 1500–2400 units wide, alpha 0.02, emitters off-screen left at x −1157 and −797). Everything
 else, water effects included, is within 0.2. WE drew no fog in 5 launches; ours adds up to 17 levels in bands along
