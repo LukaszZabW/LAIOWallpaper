@@ -1153,6 +1153,10 @@
         // Rows of words [from, to): at most `most` words or `letters` letters (a longer word gets a row of its own); a
         // row ends where a phrase does (a comma, a full stop, the end of a line...).
         rowsOf(from, to, most = 2, letters = 13) {
+          // The area's shape stretches rows: a wide, flat area (wider than 2.2:1) takes longer rows, up to 4 times, so a
+          // long line isn't stacked tall and shrunk to nothing; a thin upright one (narrower than 0.8:1) shorter ones.
+          const shape = W / Math.max(1, H), k = shape > 2.2 ? Math.min(4, shape / 2.2) : shape < 0.8 ? Math.max(0.45, shape / 0.8) : 1;
+          most = Math.max(1, Math.round(most * k)); letters = Math.max(6, Math.round(letters * k));
           const rows = [];
           for (let k = from; k < to; k++) {
             const r = rows[rows.length - 1];

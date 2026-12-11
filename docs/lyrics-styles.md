@@ -209,3 +209,11 @@ editor turns into areas when it opens. Before that, the config is copied to `con
 
 How it's drawn: every area is drawn by the scene page on a canvas layer the size of the scene, one layer per
 depth/effects pair. That is why areas can change while the scene runs.
+
+A scene wider or taller than its monitor is cropped (only its middle shows: a 5760x1080 scene on a 16:9 monitor shows
+its middle third). Text goes in the part of an area the monitor shows, so it isn't cut off at the screen's edge; this
+holds for areas at 0, 90 or 180 degrees (a tilted area keeps its whole size). The editor's outline is the area as set.
+
+An area's shape changes how lyrics break into rows: wider than 2.2:1, rows get longer (up to 4 times as many words and
+letters), so a long line in a flat strip runs along it instead of shrinking into a tall stack; narrower than 0.8:1,
+rows get shorter (down to one word).

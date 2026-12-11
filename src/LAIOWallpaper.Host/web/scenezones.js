@@ -201,21 +201,38 @@
       return e < 1;
     }
 
+    // The part of a zone the monitor shows, where text goes: a scene wider or taller than the monitor is cropped
+    // (only its middle shows), so text fitted to a zone that runs past the crop would be cut off or unseen. For zones
+    // at 0, 90 or 180 degrees: the zone cut to the visible part (when at least 8 px of it shows); others as they are.
+    // Returns [centre x, centre y, width, height] in the zone's own turn.
+    function shownPart(z, W, H, v) {
+      const zw = z.w * W, zh = z.h * H, cx = z.x * W, cy = z.y * H, a = ((z.angle % 180) + 180) % 180;
+      const turned = Math.abs(a - 90) < 1;
+      if (!turned && a > 1 && a < 179) return [cx, cy, zw, zh];
+      const bw = turned ? zh : zw, bh = turned ? zw : zh;
+      const l = Math.max(cx - bw / 2, v.x0 * W), r = Math.min(cx + bw / 2, v.x1 * W), t = Math.max(cy - bh / 2, v.y0 * H), b = Math.min(cy + bh / 2, v.y1 * H);
+      if (r - l < 8 || b - t < 8) return [cx, cy, zw, zh];
+      return [(l + r) / 2, (t + b) / 2, turned ? b - t : r - l, turned ? r - l : b - t];
+    }
+
     function drawGroup(g, ctx, W, H) {
       if (hidden) return;
-      const now = performance.now(), chosen = lyricZone();
+      const now = performance.now(), chosen = lyricZone(), v = info().view;
       for (const st of state) {
         if (st.g !== g) continue;
-        const z = st.z, zw = z.w * W, zh = z.h * H;
-        ctx.save();
-        ctx.translate(z.x * W, z.y * H); ctx.rotate(-z.angle * DEG);
-        if (editing) {
+        const z = st.z;
+        if (editing) { // the zone as set
+          const zw = z.w * W, zh = z.h * H;
           ctx.save();
+          ctx.translate(z.x * W, z.y * H); ctx.rotate(-z.angle * DEG);
           ctx.setLineDash([zw / 60, zw / 90]); ctx.lineWidth = Math.max(2, W / 900);
           ctx.strokeStyle = st.missing ? "rgba(255,170,60,0.9)" : "rgba(255,255,255,0.75)";
           ctx.strokeRect(-zw / 2, -zh / 2, zw, zh);
           ctx.restore();
         }
+        const [cx, cy, zw, zh] = shownPart(z, W, H, v);
+        ctx.save();
+        ctx.translate(cx, cy); ctx.rotate(-z.angle * DEG);
         if (st.r) { if (st === chosen) { ctx.translate(-zw / 2, -zh / 2); st.r.draw(ctx, zw, zh); } }
         else drawText(ctx, st, zw, zh, now);
         ctx.restore();
