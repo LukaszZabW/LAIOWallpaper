@@ -233,7 +233,7 @@ const TextZones = (() => {
       body.append(sliderRow("Show early", z.lead ?? 250, { min: -500, max: 1500, step: 50, format: x => `${x} ms`, hint: "Raise it if the lyrics come late, lower it if early." },
         x => set("lead", x === 250 ? null : x, false)));
       const snd = switchRow("Move with the music", z.sound !== false, v => set("sound", v ? null : false, false));
-      snd.title = "A small kick on each bass hit, and in loud parts the words lean to the tint and glow in it.";
+      snd.title = "In the loud parts of a song the words lean to the tint and glow in it.";
       body.append(snd);
     } else {
       body.append(el("div", "dr-sec", "Text"));

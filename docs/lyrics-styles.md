@@ -76,15 +76,14 @@ the line's main word. Songs with estimated word times have no held words.
 ## Moving with the music
 
 In a scene, the lyrics also follow what the speakers play: the 64 bands per channel the host sends every scene page
-(`AudioSpectrum`, about 30 times a second; `listenerOf` in `lyricsengine.js`). Both effects are relative to the song,
-since the levels depend on the volume (music at a normal headphone volume peaks near 0.15 of 1):
+(`AudioSpectrum`, about 30 times a second; `listenerOf` in `lyricsengine.js`). It's relative to the song, since the
+levels depend on the volume (music at a normal headphone volume peaks near 0.15 of 1): the loudness of the last ~1.5 s
+against the loudest of the last ~45 s. Below three quarters of it nothing changes; towards the loudest parts the white
+leans up to 30% into the song's tint and the drop shadow turns into a glow of the tint. It comes in over the first 8 s
+of sound and is off in silence.
 
-- **Beat kick**: on a bass hit (bands 0-5, about 20-140 Hz, jumping past 1.3 times their last half second and by a
-  quarter of the loudest bass of the last 20 s) the whole line grows 3% and falls back over ~150 ms. On real music that
-  is 60 to 90 kicks a minute, on the beat. The line is fitted with room for it, so a kick never pushes it off the area.
-- **Loudness glow**: the loudness of the last ~1.5 s against the loudest of the last ~45 s. Below three quarters of it
-  nothing changes; towards the loudest parts the white leans up to 30% into the song's tint and the drop shadow turns
-  into a glow of the tint. It comes in over the first 8 s of sound and is off in silence.
+A beat kick (the line growing 3% on each bass hit) was tried and taken out: the text pulsing on every beat was too
+much. The glow follows the loudness over seconds, so it never pulses.
 
 It's on by default; a text area's "Move with the music" switch (`"sound": false`) turns it off. The sound is everything
 the PC plays, not only Spotify, and the full mix: it can't tell when a word is sung.

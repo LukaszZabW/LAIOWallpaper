@@ -966,38 +966,30 @@
   // Sound: what the speakers play, as Wallpaper Engine's 64 bands per channel (0..1), ~30 times a second.
   // ---------------------------------------------------------------------------------------------------------------
 
-  // A listener on get() ({ left, right } Float32Array(64), or null): { pulse, loud } at a moment, read once per frame
-  // and shared by every renderer on the same get (a scene's text areas). Levels depend on the volume (music at a
-  // normal headphone volume peaks near 0.15), so both are relative to the song itself:
-  // pulse: 1 on a bass hit (bands 0-5, about 20-140 Hz: rising past 1.3 times their last half second, by a quarter of
-  // the loudest bass of the last ~20 s, at most one per 200 ms), falling off over ~150 ms. On real music the hits come
-  // on the beat (400 ms apart at 150 bpm), 60 to 90 a minute.
-  // loud: the loudness of the last ~1.5 s (all bands) against the loudest of the last ~45 s: 0 below three quarters of
-  // it, rising (squared) to 1 at it; it comes in over the first 8 s of sound, and is 0 in silence.
-  const PULSE = 0.03;
+  // A listener on get() ({ left, right } Float32Array(64), or null): { loud } at a moment, read once per frame and
+  // shared by every renderer on the same get (a scene's text areas). Levels depend on the volume (music at a normal
+  // headphone volume peaks near 0.15), so it is relative to the song itself: the loudness of the last ~1.5 s (all bands)
+  // against the loudest of the last ~45 s, 0 below three quarters of it, rising (squared) to 1 at it. It comes in over
+  // the first 8 s of sound, and is 0 in silence. It moves slowly on purpose: no beat, no pulsing.
   const listeners = new WeakMap();
   function listenerOf(get) {
     if (typeof get !== "function") return null;
     if (listeners.has(get)) return listeners.get(get);
-    let last = -1, avg = 0, prev = 0, beatAt = -1e9, bassTop = 0, slow = 0, top = 0, heard = 0, out = { pulse: 0, loud: 0 };
+    let last = -1, slow = 0, top = 0, heard = 0, out = { loud: 0 };
     const at = now => {
       if (now - last < 12) return out;
       const sp = get(), dt = last < 0 ? 33 : Math.min(250, now - last); last = now;
-      if (!sp || !sp.left || !sp.right) return (out = { pulse: 0, loud: 0 });
-      let bass = 0, all = 0;
-      for (let i = 0; i < 6; i++) bass += sp.left[i] + sp.right[i];
+      if (!sp || !sp.left || !sp.right) return (out = { loud: 0 });
+      let all = 0;
       for (let i = 0; i < 64; i++) all += sp.left[i] + sp.right[i];
-      bass /= 12; all /= 128;
-      bassTop = Math.max(bass, bassTop * Math.exp(-dt / 20000));
-      if (bass > 0.01 && bass > avg * 1.3 && bass - avg > 0.25 * bassTop && bass > prev && now - beatAt > 200) beatAt = now;
-      prev = bass; avg += (bass - avg) * (1 - Math.exp(-dt / 500));
+      all /= 128;
       slow += (all - slow) * (1 - Math.exp(-dt / 1500));
       top = Math.max(slow, top * Math.exp(-dt / 45000));
       heard = slow < 0.004 ? 0 : heard + dt;
       const x = slow < 0.004 ? 0 : clamp01((slow - 0.75 * top) / (0.25 * top));
-      return (out = { pulse: now >= beatAt ? Math.exp(-(now - beatAt) / 150) : 0, loud: x * x * clamp01(heard / 8000) });
+      return (out = { loud: x * x * clamp01(heard / 8000) });
     };
-    const L = { at, debug: () => ({ bass: prev, avg, slow, top }) };
+    const L = { at, debug: () => ({ slow, top }) };
     listeners.set(get, L);
     return L;
   }
@@ -1285,7 +1277,7 @@
       const bw2 = (x1 - x0) / 2, bh2 = (y1 - y0) / 2, ang = Math.abs(st.tilt) + brot;
       const c = Math.abs(Math.cos(ang)), s = Math.abs(Math.sin(ang));
       const reachX = (bw2 * c + bh2 * s) * zmax, reachY = (bw2 * s + bh2 * c) * zmax;
-      st.fit = Math.min(1, (W * SAFE - shake) / reachX, (H * SAFE - shake) / reachY) / (ear ? 1 + PULSE : 1); // room for the beat
+      st.fit = Math.min(1, (W * SAFE - shake) / reachX, (H * SAFE - shake) / reachY);
       // Where in the area: with room to spare (a big area, a short line), one of nine spots (a corner, an edge's middle,
       // the middle), never the last line's; otherwise a little off the middle.
       const roomX = Math.max(0, W * SAFE - shake - reachX * st.fit), roomY = Math.max(0, H * SAFE - shake - reachY * st.fit);
@@ -1339,11 +1331,11 @@
       if (!st) return false;
       const ms = msOverride ?? nowMs();
       const b = blockAt(st, (ms - st.t0) / Math.max(1, st.t1 - st.t0), ms);
-      // The sound: the block kicks a little on a bass hit; in loud parts words lean to the tint and glow in it.
-      const snd = ear ? ear.at(performance.now()) : { pulse: 0, loud: 0 }, kick = 1 + PULSE * snd.pulse;
+      // The sound: in loud parts words lean to the tint and glow in it.
+      const snd = ear ? ear.at(performance.now()) : { loud: 0 };
       ctx.save();
       ctx.translate(W / 2 + st.jx + b.dx, H / 2 + st.jy + b.dy); ctx.rotate(st.tilt + b.rot);
-      ctx.scale(b.zoom * st.fit * kick, b.zoom * st.fit * kick);
+      ctx.scale(b.zoom * st.fit, b.zoom * st.fit);
       ctx.translate(-st.cx, -st.cy);
       for (const it of st.items) {
         const a = look(st, it, ms);
@@ -1407,7 +1399,7 @@
 
     return {
       draw,
-      // The sound as the renderer hears it, for tests: { pulse, loud } now, and the listener's state.
+      // The sound as the renderer hears it, for tests: { loud } now, and the listener's state.
       sound: () => ear && { ...ear.at(performance.now()), ...ear.debug() },
       // The line playing's layout, for tests: { style, pace, t0, t1, times: [t...], held: [[text, ms held]...], reach: [x, y], fit, center }.
       info(W, H) {

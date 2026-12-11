@@ -10,8 +10,8 @@
 //   font: an installed font ("Impact") or a scene font file ("fonts/Lazer84.ttf"); size: the biggest point size
 //     (about 3.4 scene px a point; text shrinks to fit the zone); color: a CSS colour (title, artist, song);
 //     align: "left", "center", "right"; upper: capitals; shadow: true/false
-//   lyrics: styles, mix, colors, lead, as for "lyricsPop" (lyricsengine.js); sound: false turns off the beat kick
-//     and loudness glow (on by default: the sound the host sends the scene, lyricsengine.js listenerOf). With several lyrics zones each line
+//   lyrics: styles, mix, colors, lead, as for "lyricsPop" (lyricsengine.js); sound: false turns off the loudness
+//     glow (on by default: the sound the host sends the scene, lyricsengine.js listenerOf). With several lyrics zones each line
 //     picks one (by a seed from the song and line), so lines move around the scene.
 //
 // Every zone is drawn by this page on a canvas layer the size of the scene (a WebWallGL patch: a text layer with
