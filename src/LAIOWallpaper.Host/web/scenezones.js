@@ -37,7 +37,7 @@
       font: str(z.font, FONT_RE), size: num(z.size, z.show === "lyrics" ? 56 : 32, 4, 400),
       color: str(z.color, COLOR_RE), align: ["left", "center", "right"].includes(z.align) ? z.align : "center",
       upper: z.upper === true, shadow: z.shadow !== false,
-      styles: (Array.isArray(z.styles) ? z.styles : []).filter(n => typeof n === "string" && window.LaioLyrics?.styles[n]).slice(0, 16),
+      styles: [...new Set((Array.isArray(z.styles) ? z.styles : []).filter(n => typeof n === "string" && window.LaioLyrics?.styles[n]))], // none: all
       mix: z.mix === "song" ? "song" : "line",
       colors: (Array.isArray(z.colors) ? z.colors : []).filter(c => typeof c === "string" && COLOR_RE.test(c)).slice(0, 8),
       lead: num(z.lead, 250, -2000, 2000),
