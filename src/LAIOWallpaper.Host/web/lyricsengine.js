@@ -235,6 +235,16 @@
     return a;
   }
 
+  // A held word swells slowly (to 1.12) while it is held, with a soft glow in the song's tint, and eases back
+  // over 400 ms after. Its colour: the tint through the hold, then white (draw()).
+  function holdLook(a, it, ms) {
+    const h = it.hold, e = ms < h.end ? easeOut((ms - h.t) / Math.max(1, h.end - h.t)) : 1 - easeOut((ms - h.end) / 400);
+    if (e <= 0) return a;
+    a.sc = (a.sc ?? 1) * (1 + 0.12 * e);
+    if (!a.glow) { a.glow = "tint"; a.halo = Math.max(a.halo || 0, it.px * 0.3); }
+    return a;
+  }
+
   // Line-timed lyrics: the line playing at `ms` (the last one that has started), or -1 before the first.
   function lineAt(lines, ms) {
     let lo = 0, hi = lines.length - 1, at = -1;
@@ -966,7 +976,7 @@
     const use = names.length ? names : Object.keys(styles);
     const meas = document.createElement("canvas").getContext("2d");
     meas.textAlign = "center"; meas.textBaseline = "middle";
-    let cur = null, key = "", paceKey = "", pace = 0, lastSpot = -1;
+    let cur = null, key = "", paceKey = "", pace = 0, lastSpot = -1, wordKey = "", wordMed = 0;
 
     // How fast a song is sung, in ms per letter (a word counts its letters + 2, for the gap between words). Spotify
     // gives only when each line starts; a line with no pause after it is sung through most of the time until the
@@ -1080,6 +1090,21 @@
       return plan;
     }
 
+    // Held words. Where the host has word times, the time from a word to the next one in its line is mostly the word
+    // being sung, so a word that takes much longer than the song's usual word is held: at least 2.4 times the median
+    // gap inside lines (counted over the song's word-timed lines, 20 gaps or more), at least 650 ms, at least 1.5 times
+    // the median per syllable (long words take longer anyway), at most 6 s. A line's last word counts only when its
+    // line has a real end ("e" at least 150 ms before the next line starts). Estimated times say nothing: no word is held.
+    function wordMedianOf(song, toks) {
+      const k = `${song.title}\0${song.artist}\0${song.lines.length}\0${song.words || ""}`;
+      if (k === wordKey) return wordMed;
+      const gaps = [];
+      song.lines.forEach((l, i) => { const d = l.d; if (Array.isArray(d) && d.length === toks[i].length) for (let j = 1; j < d.length; j++) if (d[j] > d[j - 1]) gaps.push(d[j] - d[j - 1]); });
+      gaps.sort((a, b) => a - b);
+      wordKey = k; wordMed = gaps.length >= 20 ? gaps[gaps.length >> 1] : 0;
+      return wordMed;
+    }
+
     function layout(song, ci, W, H) {
       const lines = song.lines, P = planOf(song), ch = P.chunks, cu = ch[ci], at = cu.seed;
       const toks = P.toks.slice(cu.from, cu.to).flat();
@@ -1093,13 +1118,21 @@
       // When each word comes in: line by line, when it is sung where the host knows (a line's "d": ms after its start,
       // per word, from LRCLIB; "e": when its last word ends), otherwise at the song's own pace (paceOf), by length,
       // leaving the last word on screen 350 ms or so (at least half the line's time goes to words coming in).
-      const times = []; let end = t0;
+      const times = [], holds = []; let end = t0;
+      const med = wordMedianOf(song, P.toks);
       for (let k = cu.from; k < cu.to; k++) {
         const ws = P.toks[k].map(t => t.w);
         if (!ws.length) continue;
         const s0 = lines[k].t, gap = (k + 1 < cu.to ? lines[k + 1].t : t1) - s0, d = lines[k].d;
         if (Array.isArray(d) && d.length === ws.length) {
-          for (const x of d) times.push(s0 + Math.max(0, Math.min(+x || 0, gap - 150)));
+          const next = k + 1 < lines.length ? lines[k + 1].t - s0 : Infinity;
+          d.forEach((x, j) => {
+            const at = Math.max(0, Math.min(+x || 0, gap - 150)), e = +lines[k].e || 0;
+            const to = j + 1 < d.length ? +d[j + 1] : e && e <= next - 150 ? e : NaN, dur = to - x;
+            holds[times.length] = med && dur >= Math.max(650, 2.4 * med) && dur <= 6000 && dur >= (syllablesOf(ws[j]) || 1) * med * 1.5
+              ? { t: s0 + at, end: s0 + Math.min(to, gap) } : null;
+            times.push(s0 + at);
+          });
           end = s0 + Math.min(gap, Math.max(d[d.length - 1] + 300, +lines[k].e || 0));
           continue;
         }
@@ -1170,6 +1203,7 @@
           if (tk.aside && !it.sized) it.px *= ASIDE;
         }
         it.t ??= times[it.word] ?? t0; it.rot ??= 0; it.font ??= fam;
+        if (holds[it.word] && one && it.t === holds[it.word].t) it.hold = holds[it.word];
         // key: the word as sung, when the text is spaced out or recased
         it.kw = keywordOf(it.key ?? it.text) || (one && tk.hook ? HOOK : null);
         it.w = width(it.text, it.px, it.font, it.weight);
@@ -1232,6 +1266,7 @@
       if (!a) return a;
       if (it.kw) a = keywordLook({ ...a }, it, ms);
       if (it.mk) a = markLook(it.kw ? a : { ...a }, it, ms);
+      if (it.hold && ms >= it.t) a = holdLook(it.kw || it.mk ? a : { ...a }, it, ms);
       return a;
     }
     function colorOf(st, role, ms) {
@@ -1279,9 +1314,10 @@
         a.plain = !a.kwColor && !a.keep && (role === "main" || role === "accent" || role === "flash" || (isHex(color) && whitish(color)));
         if (a.plain) {
           // A word shown alone until the next (one-word styles) turns white in half its time, so they settle too.
-          const age = ms - it.t, accent = role === "accent" || it.color === "accent";
-          const dur = Math.min(accent ? SETTLE : FADE, it.end ? Math.max(180, (it.end - it.t) * 0.5) : Infinity);
-          color = age < 0 ? WHITE : mixHex(accent ? st.colors.accent : st.colors.flash, WHITE, easeOut(age / dur));
+          // A held word keeps the full tint until the hold ends, then settles like the line's main word.
+          const h = it.hold, age = ms - (h ? h.end : it.t), accent = !!h || role === "accent" || it.color === "accent";
+          const dur = Math.min(accent ? SETTLE : FADE, it.end && !h ? Math.max(180, (it.end - it.t) * 0.5) : Infinity);
+          color = ms < it.t ? WHITE : age < 0 ? st.colors.accent : mixHex(accent ? st.colors.accent : st.colors.flash, WHITE, easeOut(age / dur));
         }
         if (a.glow) { // soft: the colour at half strength, close to the letters
           const g = a.glow === true ? color : a.glow === "tint" ? st.colors.accent : a.glow, m = /^#([0-9a-f]{6})$/i.exec(g);
@@ -1316,10 +1352,10 @@
 
     return {
       draw,
-      // The line playing's layout, for tests: { style, pace, t0, t1, times: [t...], reach: [x, y], fit, center }.
+      // The line playing's layout, for tests: { style, pace, t0, t1, times: [t...], held: [[text, ms held]...], reach: [x, y], fit, center }.
       info(W, H) {
         const st = current(W, H);
-        return st && { style: st.name, pace, t0: st.t0, t1: st.t1, times: st.items.map(it => it.t), reach: st.reach, fit: st.fit, center: [W / 2 + st.jx, H / 2 + st.jy] };
+        return st && { style: st.name, pace, t0: st.t0, t1: st.t1, times: st.items.map(it => it.t), held: st.items.filter(it => it.hold).map(it => [it.text, it.hold.end - it.hold.t]), reach: st.reach, fit: st.fit, center: [W / 2 + st.jx, H / 2 + st.jy] };
       },
       // The song's plan, for tests: its hook and blocks { from, to, n, style, ref }, and every line's words as drawn.
       plan() {

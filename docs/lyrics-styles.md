@@ -63,6 +63,16 @@ Repeats (worked out once per song):
 - **The hook**: the title when the lyrics sing it in 2+ lines, else the run of 2 to 4 words sung in the most lines (3+,
   longer runs favoured). Its words glow, in their own colour, through the whole song. A keyword of the user's wins.
 
+## Held words
+
+Where the host has word times (LRCLIB), the time from a word to the next one in its line is mostly the word being
+sung, so a word that takes much longer than the song's usual word is held: at least 2.4 times the median gap inside
+lines, at least 650 ms, at least 1.5 times that median per syllable (long words take longer anyway), at most 6 s. A
+line's last word counts only when the line has a real end (150 ms or more before the next line). That marks about 3 to
+12% of a song's words: every "halo" in Halo, "bittersweet" and "yesterday" in Someone Like You. A held word keeps the
+song's tint for as long as it is held, swells slowly to 1.12 with a soft glow in the tint, then settles to white like
+the line's main word. Songs with estimated word times have no held words.
+
 ## Styles
 
 | name | look |
