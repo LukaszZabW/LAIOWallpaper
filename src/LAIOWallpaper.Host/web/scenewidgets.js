@@ -10,7 +10,7 @@
 // attach() then sets those properties from the host's {t:"song"} messages: the song and line-timed lyrics from the
 // Trakt server's Spotify feed.
 //
-// Widget fields: widget ("title", "artist", "song" = title · artist, "lyrics", "lyricsNext", "lyricsPop": the line
+// Widget fields (x is where left-aligned text starts and right-aligned text ends): widget ("title", "artist", "song" = title · artist, "lyrics", "lyricsNext", "lyricsPop": the line
 // playing as moving lettering, see below), x and y (the text's
 // anchor, 0-1 across and down the scene), valign ("top": y is the top of the text and more lines go down; "bottom":
 // they go up; "center", the default: both ways), size (point size in scene pixels), behind, style, align ("left", "center",
@@ -97,7 +97,9 @@ export function update(value) {
         // WE's scene space: origin at the bottom left, y up. The origin is the text's anchor: "top" text hangs from it.
         origin: `${(w.x * W).toFixed(3)} ${((1 - w.y) * H).toFixed(3)} 0`,
         scale: "1 1 1", angles: "0 0 0", pointsize: w.size,
-        size: `${(w.width * W).toFixed(1)} ${boxH.toFixed(1)}`,
+        // Text aligned left starts at the anchor and runs right (right: ends at it), so its box, centred on the anchor,
+        // needs twice the width.
+        size: `${(w.width * W * (w.align === "center" ? 1 : 2)).toFixed(1)} ${boxH.toFixed(1)}`,
         horizontalalign: w.align, verticalalign: w.valign, padding: 0,
         // WE's text box options: wrap a little inside the box (slanted and brush fonts reach past their measured
         // width), at most `rows` lines, "…" after the last.
@@ -118,7 +120,8 @@ export function update(value) {
       if (w.angle) o.angles = `0 0 ${(w.angle * Math.PI / 180).toFixed(5)}`;
       // Another layer's effects (WE's angles are radians, effects keep their user-property bindings, so a scene setting
       // that drives the original drives the copy too); every effect and pass gets a fresh id.
-      const from = w.effectsFrom && objects.find(x => x && x.name === w.effectsFrom);
+      // Not for left- or right-aligned text: WebWallGL's effect pass cuts such text where it starts.
+      const from = w.effectsFrom && w.align === "center" && objects.find(x => x && x.name === w.effectsFrom);
       if (from && Array.isArray(from.effects) && from.effects.length) {
         o.effects = JSON.parse(JSON.stringify(from.effects));
         for (const e of o.effects) { e.id = ++id; for (const ps of e.passes || []) ps.id = ++id; }
@@ -127,7 +130,7 @@ export function update(value) {
       if (at < 0) at = objects.length;
       objects.splice(at, 0, o);
       notes.push(`${w.widget}: ${tpl ? `styled like "${tpl.name}"` : "no text layer to copy"}, ${at < objects.length - 1 ? `before "${objects[at + 1].name}"` : "on top"}`
-        + (w.effectsFrom ? `, effects of "${w.effectsFrom}": ${o.effects ? o.effects.length : "none found"}` : ""));
+        + (w.effectsFrom ? `, effects of "${w.effectsFrom}": ${w.align !== "center" ? "not with left/right alignment" : o.effects ? o.effects.length : "none found"}` : ""));
     });
     return notes;
   }
