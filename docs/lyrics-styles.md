@@ -24,7 +24,8 @@ same song always looks the same.
 
 | name | look |
 |---|---|
-| `classic` | stacked rows of mixed sizes (stairs, mirrored stairs, centred, one big word, a word up the side); words pop, slide or zoom in |
+| `classic` | stacked rows of mixed sizes (stairs, mirrored stairs, centred, one big word); words pop, slide or zoom in |
+| `side` | the first word standing up the left side, the rest stacked beside it; words pop, slide or zoom in |
 | `oneword` | one big word at a time, slammed in with a shake; each word replaces the last |
 | `karaoke` | the whole line shows dim; each word lights up and hops as it is sung |
 | `outline` | words come in as outlines that fill from the left |
@@ -46,6 +47,8 @@ handle timing, colours or fitting:
   few words would show under 0.8 s), so a block stays long enough to read instead of flashing by. Each word still
   comes in on its own line's time. A style lays out the whole block as one line.
 - **Colours.** Each line gets `main`, `accent` and `flash` colours, sometimes swapped halfway through a long line.
+- **Place.** When the line leaves room in its area (a big area, a short line), it goes to one of nine spots (a
+  corner, an edge's middle, the middle), never the same as the line before; otherwise a little off the middle.
 - **Fit.** The engine samples every word's look through its animation (and the block's motion), measures the real ink,
   and scales the line to stay inside the safe area (6% in from each edge). Effects such as the scene's colour split
   shift the picture by a few percent.

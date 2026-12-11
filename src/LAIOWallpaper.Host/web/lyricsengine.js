@@ -120,11 +120,10 @@
   }
 
   // Stacked rows of mixed sizes: stairs, mirrored stairs, centred, one big word, a word standing up the side.
-  styles.classic = {
-    layout(L) {
-      const { words, base, rnd, pick } = L;
-      let shape = pick(["stairs", "mirror", "center", "big", "side"]);
-      if (shape === "side" && (words.length < 3 || words[0].length > 8)) shape = "center";
+  // shape: "stairs", "mirror", "center", "big" (the longest word large) or "side" (the first word standing up the side).
+  function stackLayout(L, shape) {
+      const { words, base, pick } = L;
+      if (shape === "side" && words.length < 2) shape = "center";
       if (shape === "big" && words.length < 2) shape = "center";
       let side = null, rows;
       if (shape === "side") { side = 0; rows = L.rowsOf(1, words.length).map((r, k) => ({ ...r, f: [1.05, 0.8, 1.15, 0.9][k % 4] })); }
@@ -144,7 +143,15 @@
         items.push({ word: 0, text: words[0], px, rot: -90 * DEG, cx: left - base * 0.25 - px * 0.42, cy: 0, color: "accent" });
       }
       return { items, entrance: pick(["pop", "pop", "slide", "zoom"]) };
-    },
+  }
+  styles.classic = {
+    layout: L => stackLayout(L, L.pick(["stairs", "mirror", "center", "big"])),
+    animate: (it, ms, st) => entranceLook(it, ms, st.entrance),
+  };
+
+  // The first word standing up the left side, the rest stacked beside it.
+  styles.side = {
+    layout: L => stackLayout(L, "side"),
     animate: (it, ms, st) => entranceLook(it, ms, st.entrance),
   };
 
@@ -293,7 +300,7 @@
     const use = names.length ? names : Object.keys(styles);
     const meas = document.createElement("canvas").getContext("2d");
     meas.textAlign = "center"; meas.textBaseline = "middle";
-    let cur = null, key = "", paceKey = "", pace = 0;
+    let cur = null, key = "", paceKey = "", pace = 0, lastSpot = -1;
 
     // How fast a song is sung, in ms per letter (a word counts its letters + 2, for the gap between words). Spotify
     // gives only when each line starts; a line with no pause after it is sung through most of the time until the
@@ -317,12 +324,24 @@
     }
 
     const fontOf = (px, fam, weight) => `${weight ? weight + " " : ""}${px}px ${fam}`;
-    const styleOf = (song, at) => {
+    // A style per block, dealt like cards: every style once (in an order shuffled per song) before any comes again,
+    // and never the same twice in a row. "song" mix: one per song.
+    let deckKey = "", decks = [];
+    const deck = (song, round) => {
+      const k = `${song.title}\0${song.artist}`;
+      if (k !== deckKey) { deckKey = k; decks = []; }
+      for (let r = decks.length; r <= round; r++) {
+        const rnd = random(hash(`${k}\0${r}\0deck`)), d = [...use];
+        for (let i = d.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [d[i], d[j]] = [d[j], d[i]]; }
+        if (r > 0 && d[0] === decks[r - 1][d.length - 1]) [d[0], d[1]] = [d[1], d[0]];
+        decks.push(d);
+      }
+      return decks[round];
+    };
+    const styleOf = (song, ci) => {
       if (use.length === 1) return use[0];
-      const pickAt = k => use[hash(`${song.title}\0${song.artist}\0${o.mix === "song" ? "" : k}\0style`) % use.length];
-      const s = pickAt(at);
-      if (o.mix === "song" || at === 0 || s !== pickAt(at - 1)) return s;
-      return use[(use.indexOf(s) + 1) % use.length]; // not the same style twice in a row
+      if (o.mix === "song") return use[hash(`${song.title}\0${song.artist}\0style`) % use.length];
+      return deck(song, Math.floor(ci / use.length))[ci % use.length];
     };
 
     // What shows together: a line, or a run of short lines (each on screen under MIN_SHOW ms, together at most
@@ -353,7 +372,7 @@
       const text = lines.slice(cu.from, cu.to).map(l => String(l.w || "").replace(/♪/g, "").trim()).filter(Boolean).join(" ");
       if (!text) return null;
       const t0 = cu.t, t1 = ci + 1 < ch.length ? ch[ci + 1].t : lines[cu.to - 1].t + 5000;
-      const name = styleOf(song, at), S = styles[name];
+      const name = styleOf(song, ci), S = styles[name];
       const fam = (S.keepFont && S.font) || (o.family && o.family()) || S.font || FALLBACK, weight = S.weight || "";
       const rnd = random(hash(`${song.title}\0${song.artist}\0${at}`)), pick = a => a[Math.floor(rnd() * a.length)];
       const words = text.toLocaleUpperCase().split(/\s+/).filter(Boolean);
@@ -450,9 +469,19 @@
       const c = Math.abs(Math.cos(ang)), s = Math.abs(Math.sin(ang));
       const reachX = (bw2 * c + bh2 * s) * zmax, reachY = (bw2 * s + bh2 * c) * zmax;
       st.fit = Math.min(1, (W * SAFE - shake) / reachX, (H * SAFE - shake) / reachY);
-      // Moved a little within what room is left.
-      st.jx = (rnd() - 0.5) * 2 * Math.max(0, W * SAFE - shake - reachX * st.fit) * 0.6;
-      st.jy = (rnd() - 0.5) * 2 * Math.max(0, H * SAFE - shake - reachY * st.fit) * 0.6;
+      // Where in the area: with room to spare (a big area, a short line), one of nine spots (a corner, an edge's middle,
+      // the middle), never the last line's; otherwise a little off the middle.
+      const roomX = Math.max(0, W * SAFE - shake - reachX * st.fit), roomY = Math.max(0, H * SAFE - shake - reachY * st.fit);
+      if (roomX > W * 0.08 || roomY > H * 0.08) {
+        let spot = Math.floor(rnd() * 9);
+        if (spot === lastSpot) spot = (spot + 1 + Math.floor(rnd() * 8)) % 9;
+        lastSpot = spot;
+        st.jx = ((spot % 3) - 1) * roomX * 0.85 + (rnd() - 0.5) * roomX * 0.15;
+        st.jy = (Math.floor(spot / 3) - 1) * roomY * 0.85 + (rnd() - 0.5) * roomY * 0.15;
+      } else {
+        st.jx = (rnd() - 0.5) * 2 * roomX * 0.6;
+        st.jy = (rnd() - 0.5) * 2 * roomY * 0.6;
+      }
       st.reach = [reachX * st.fit + shake, reachY * st.fit + shake];
       return st;
     }
