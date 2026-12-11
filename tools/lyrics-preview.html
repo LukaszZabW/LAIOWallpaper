@@ -37,6 +37,16 @@ const TEXT = [
   "say it", "nothing at all to hold on to", "we keep falling through the upside down sky",
   "la la la la la la", "counting every second", "yeah", "turn it up", "the night is young and so are we",
 ];
+// ?marks: lines with punctuation and repeats (brackets, quotes, ! ?, a lone dash, a starred word, a line of only
+// punctuation, a line sung three times running, a chorus coming back, na na na).
+const MARKS = [
+  "hey, (hey!) we light the city up tonight", "\"don't you stop,\" she said - don't you stop", "what are we waiting for?",
+  "we light the city up tonight", "we light the city up tonight", "we light the city up tonight", "...!",
+  "f**k it, we're runnin' 24/7 (ooh-ooh, yeah)", "na na na na na", "oh - oh - oh!", "counting every second",
+  "\"tonight\" — she said tonight", "every window, every door", "we light the city up tonight", "(we light the city up)",
+  "and i do not know if i can keep on running, running from the shadows (of the city lights) tonight!",
+];
+if (new URLSearchParams(location.search).has("marks")) TEXT.splice(0, TEXT.length, ...MARKS);
 // ?fast: a rap-speed song (a line every 0.5 to 1.1 s), to see short lines joined.
 const FAST = new URLSearchParams(location.search).has("fast");
 const lines = []; let t = 1000;

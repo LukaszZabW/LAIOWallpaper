@@ -63,6 +63,7 @@
     // No colour of its own: the line's other colour (its accent, or the third one on an accent word), so it stands out
     // and still matches. The white pop as a word comes in stays.
     if (k.color) { a.color = k.color; a.kwColor = true; }
+    else if (k.own) { /* keeps the word's colour */ }
     else if (a.color !== "flash") a.color = it.color === "accent" ? "flash" : "accent";
     const col = k.color || true; // a glow of true takes the word's colour
     switch (k.effect) {
@@ -90,6 +91,124 @@
         break;
       }
     }
+    return a;
+  }
+
+  // ---------------------------------------------------------------------------------------------------------------
+  // Words of a line: punctuation comes off the ends of each word (it is never drawn) and is kept as marks.
+  // ---------------------------------------------------------------------------------------------------------------
+
+  // [{ w (the word as drawn), brk (a phrase ends after it: , . ; : ! ? - … a closing bracket or quote, or the line's
+  // end), bang (!), ask (?), aside (in brackets: a backing vocal or an ad-lib), quote (in quotes) }]. Inside a word
+  // ' - * / . : stay (don't, twenty-one, f**k, 24/7, 3:00), and so do a trailing ' (runnin') and * (sh*).
+  const LEAD = /^[^\p{L}\p{N}$#@&]+/u, TRAIL = /[^\p{L}\p{N}%'’*&]+$/u;
+  const OPENS = /[(\[{]/g, CLOSES = /[)\]}]/g, QUOTES = /["“”„«»]/, ENDS = /[,.;:!?…–—\-)\]}"”»]/;
+  const count = (s, re) => (s.match(re) || []).length;
+  function toksOf(raw) {
+    const out = []; let aside = 0, quote = false;
+    for (const piece of String(raw || "").replace(/♪/g, " ").replace(/[–—]/g, " $& ").split(/\s+/)) {
+      if (!piece) continue;
+      const lead = (piece.match(LEAD) || [""])[0], rest = piece.slice(lead.length);
+      const trail = (rest.match(TRAIL) || [""])[0], w = rest.slice(0, rest.length - trail.length), prev = out[out.length - 1];
+      if (!w) { // punctuation on its own ("-", "!", "(" ...): it marks the word before, or opens for the words after
+        if (prev && ENDS.test(lead)) { prev.brk = true; prev.bang ||= lead.includes("!"); prev.ask ||= lead.includes("?"); }
+        aside = Math.max(0, aside + count(lead, OPENS) - count(lead, CLOSES));
+        if (QUOTES.test(lead)) quote = !quote;
+        continue;
+      }
+      aside += count(lead, OPENS);
+      if (QUOTES.test(lead)) quote = true;
+      const t = { w, aside: aside > 0, quote };
+      if (trail) {
+        t.brk = ENDS.test(trail); t.bang = trail.includes("!"); t.ask = trail.includes("?");
+        aside = Math.max(0, aside - count(trail, CLOSES));
+        if (QUOTES.test(trail)) quote = false;
+      }
+      out.push(t);
+    }
+    if (out.length) out[out.length - 1].brk = true;
+    return out;
+  }
+
+  // Repeats. A line sung again right away (the same as one of the last two lines, or at least half of it sung there):
+  // its words get `again` (2, 3, 4 as it keeps coming). Otherwise `rep` counts how often a word was said earlier in
+  // its own line or within the last two lines, up to 4: a word of 4+ letters, a word right after itself (na na na), or
+  // a run of 2 to 4 words with a word of 4+ letters in it.
+  function markRepeats(toks) {
+    const keys = toks.map(ts => ts.map(t => norm(t.w))), lineKey = keys.map(ks => ks.join(" "));
+    const again = [];
+    const runs = (ks, p, n, arr, upto) => { let c = 0; const g = ks.slice(p, p + n).join(" "); for (let q = 0; q + n <= upto; q++) if (arr.slice(q, q + n).join(" ") === g) c++; return c; };
+    toks.forEach((ts, i) => {
+      if (!ts.length) return;
+      const back = [], prev = [];
+      for (let j = i - 1; j >= 0 && prev.length < 2; j--) if (keys[j].length) { back.unshift(...keys[j]); prev.push(j); }
+      if (prev.length && lineKey[prev[0]] === lineKey[i]) again[i] = (again[prev[0]] || 1) + 1;
+      else if (prev.length > 1 && lineKey[prev[1]] === lineKey[i]) again[i] = 2;
+      if (again[i]) { for (const t of ts) t.again = Math.min(4, again[i]); return; }
+      const ks = keys[i], inl = ks.map(() => 1), x = ks.map(() => 1);
+      ks.forEach((k, p) => {
+        if (!k) return;
+        const a = ks.slice(0, p).filter(w => w === k).length, b = back.filter(w => w === k).length;
+        if (a && (k.length >= 4 || ks[p - 1] === k)) inl[p] = 1 + a;
+        if (b && k.length >= 4) x[p] = 1 + b;
+      });
+      for (let n = 4; n >= 2; n--) for (let p = 0; p + n <= ks.length; p++) {
+        if (!ks.slice(p, p + n).some(w => w.length >= 4)) continue;
+        const a = runs(ks, p, n, ks, p), b = runs(ks, p, n, back, back.length);
+        for (let q = p; q < p + n; q++) { if (a) inl[q] = Math.max(inl[q], 1 + a); if (b) x[q] = Math.max(x[q], 1 + b); }
+      }
+      const variant = x.filter(v => v > 1).length >= ks.length / 2; // mostly sung just before: the line again, changed a little
+      ts.forEach((t, p) => {
+        const r = Math.max(inl[p], variant ? 1 : x[p]);
+        if (r > 1) t.rep = Math.min(4, r);
+        if (variant && x[p] > 1) t.again = 2;
+      });
+    });
+  }
+  // The song's hook: the title when the lyrics sing it (in 2+ lines), else the run of 2 to 4 words sung in 3+ lines
+  // (with a word of 4+ letters) that scores best: lines x (1 + a quarter per extra word), so a longer phrase beats a
+  // short one inside it that is sung only a little more. Its words get `hook`. Returns it, or null.
+  function markHook(toks, title) {
+    const keys = toks.map(ts => ts.map(t => norm(t.w)));
+    const find = (ks, g) => { const at = []; for (let p = 0; p + g.length <= ks.length; p++) if (g.every((w, x) => ks[p + x] === w)) at.push(p); return at; };
+    const clean = String(title || "").replace(/\(.*?\)|\[.*?\]/g, " ").replace(/\s[-–—]\s.*$/, "").replace(/\b(feat|ft)\b.*$/i, "");
+    let hook = clean.split(/\s+/).map(norm).filter(Boolean);
+    if (!(hook.length && hook.join("").length >= 4 && keys.filter(ks => find(ks, hook).length).length >= 2)) {
+      const lines = new Map();
+      for (const ks of keys) {
+        const seen = new Set();
+        for (let n = 2; n <= 4; n++) for (let p = 0; p + n <= ks.length; p++) {
+          const g = ks.slice(p, p + n).join(" ");
+          if (!seen.has(g)) { seen.add(g); lines.set(g, (lines.get(g) || 0) + 1); }
+        }
+      }
+      let best = null, most = 0;
+      for (const [g, c] of lines) {
+        const ws = g.split(" "), score = c * (1 + 0.25 * (ws.length - 1));
+        if (c < 3 || !ws.some(w => w.length >= 4)) continue;
+        if (score > most) { best = ws; most = score; }
+      }
+      hook = best;
+    }
+    if (!hook) return null;
+    keys.forEach((ks, i) => { for (const p of find(ks, hook)) for (let x = 0; x < hook.length; x++) toks[i][p + x].hook = true; });
+    return hook.join(" ");
+  }
+  const HOOK = { color: null, effect: "glow", own: true }; // the hook's words (keeping their colour), unless a keyword of the user's says otherwise
+  const ASIDE = 0.65; // a word in brackets: this size, dimmer
+
+  // What a word's marks do to its look `a` (from the style, after keywords): in brackets dimmer; in quotes, or said
+  // again in a different line, the line's other colour; "!" lands with a punch and a shake; "?" sways; a repeat, or a
+  // line sung again right away, pops harder each time.
+  function markLook(a, it, ms) {
+    const m = it.mk, age = ms - it.t;
+    if (m.aside) a.alpha = (a.alpha ?? 1) * 0.72;
+    if ((m.quote || m.rep > 1) && !it.kw && a.color !== "flash") a.color = it.color === "accent" ? (m.quote ? "main" : "flash") : "accent";
+    if (age < 0) return a;
+    const pop = Math.max(m.bang ? 0.38 : 0, m.rep > 1 ? 0.12 * m.rep : 0, m.again > 1 ? 0.08 * m.again : 0);
+    if (pop) { const e = clamp01(age / 320); a.sc = (a.sc ?? 1) * (1 + pop * (1 - e) * (1 - e)); }
+    if (m.bang && age < 240) { const k = it.px * 0.045 * (1 - age / 240); a.dx = (a.dx || 0) + k * noise(ms, 35, it.word || 0); a.dy = (a.dy || 0) + k * noise(ms, 35, (it.word || 0) + 7); }
+    if (m.ask) a.rot = (a.rot || 0) + 7 * DEG * Math.sin(age / 260) * Math.max(0, 1 - age / 1600);
     return a;
   }
 
@@ -157,6 +276,7 @@
 
   // One word at a time, big, slammed in with a shake; each word replaces the last.
   styles.oneword = {
+    slow: 200,
     layout(L) {
       const items = L.words.map((text, k) => {
         const px = Math.min(L.base * 2.3, L.W * 0.8 / Math.max(1, L.width(text, 1)), L.H * 0.62);
@@ -302,6 +422,7 @@
   // One giant word at a time, filling the area, slammed in; words take turns between an elegant serif and a heavy
   // condensed face. Set the area behind a scene layer for the TikTok "word behind the subject" look.
   styles.giant = {
+    slow: 230,
     layout(L) {
       const flip = L.rnd() < 0.5;
       const items = L.words.map((text, k) => {
@@ -325,6 +446,7 @@
   // Neon: words light up like tubes (a few flickers as they come on, a dip now and then), either hollow tubes with a
   // white-hot core or white letters in a coloured halo.
   styles.neon = {
+    most: 14,
     font: UI, weight: "600",
     layout(L) {
       const rows = L.rowsOf(0, L.words.length, 3, 18).map(r => ({ ...r, f: 1 }));
@@ -407,6 +529,7 @@
     ice: { stops: ["#F4FDFF", "#9FD8F2", "#245C7A", "#BFE9FA", "#EFFBFF"], edge: "#12344A", line: "#0A1F2C" },
   };
   styles.chrome = {
+    most: 12,
     font: CONDENSED,
     layout(L) {
       const rows = L.rowsOf(0, L.words.length, 3, 16).map((r, k) => ({ ...r, f: [1.05, 0.85, 1.15, 0.95][k % 4] }));
@@ -446,6 +569,7 @@
   // it lands and fade with distance.
   const ECHOES = [-2, -1, 1, 2];
   styles.echo = {
+    slow: 230,
     font: CONDENSED,
     layout(L) {
       const items = [];
@@ -475,6 +599,7 @@
   // Stacked: a small italic serif lead-in over one huge heavy word (a keyword, or the longest), then the rest small
   // in a heavy sans; left-aligned or centred. Lead-in words fade in, the big word slams, the rest pops.
   styles.stacked = {
+    most: 12,
     layout(L) {
       const { words } = L;
       // The big word: a keyword in the first two thirds of the line, or the longest (so the lead-in stays short).
@@ -521,6 +646,7 @@
   // behind it; words pop onto the band as they are sung, and the whole thing drifts slowly sideways.
   const lum = c => { const m = /^#([0-9a-f]{6})$/i.exec(c); if (!m) return 0.5; const v = parseInt(m[1], 16); return (0.299 * (v >> 16) + 0.587 * ((v >> 8) & 255) + 0.114 * (v & 255)) / 255; };
   styles.ribbon = {
+    most: 14,
     font: UI, weight: "900",
     layout(L) {
       const rows = L.rowsOf(0, L.words.length, 4, 24).map(r => ({ ...r, f: 0.9 }));
@@ -571,6 +697,7 @@
   // Orbit: the line wrapped round a circle (an arch over the top when short; a long line on two or three rings
   // turning opposite ways), letters bent along it, spinning into place and turning slowly while it is on screen.
   styles.orbit = {
+    most: 16,
     font: UI, weight: "800",
     layout(L) {
       const px = L.base * 0.78, space = L.width(" ", px), step = px * 1.3, FULL = 2 * Math.PI * 0.85;
@@ -671,6 +798,7 @@
   const SLAB = `"Rockwell Extra Bold", Rockwell, "Roboto Slab", Georgia, serif`;
   const WOOD = ["#C8102E", "#F2B705", "#F4EBDD", "#2E9E44", "#E8742A"];
   styles.western = {
+    slow: 200,
     layout(L) {
       const font = L.ownFont ? L.family : SLAB, weight = L.ownFont ? "" : "bold", items = [];
       const c0 = Math.floor(L.rnd() * WOOD.length);
@@ -699,6 +827,7 @@
   // black outline, bouncing in.
   const ROUND = `"Arial Rounded MT Bold", "Segoe UI Black", "Arial Black", sans-serif`;
   styles.sticker = {
+    slow: 230,
     layout(L) {
       const font = L.ownFont ? L.family : ROUND, fill = L.rnd() < 0.35 ? "#FFF1A6" : "#FFFFFF";
       const items = L.words.map((w, k) => {
@@ -723,6 +852,7 @@
   // Tracking: one serif word at a time, its letters slowly drifting apart while it is sung; the line's longest word
   // in the accent colour.
   styles.tracking = {
+    slow: 260,
     layout(L) {
       const font = L.ownFont ? L.family : SERIF, hero = L.words.reduce((b, x, k) => (x.length > L.words[b].length ? k : b), 0);
       const items = L.words.map((w, k) => {
@@ -750,6 +880,7 @@
   // Drip: graffiti words in a glowing colour (hot pink when the line's is white), stacked at odd angles and sizes,
   // paint dripping from them while they are on screen.
   styles.drip = {
+    most: 8,
     font: CONDENSED,
     layout(L) {
       const rows = L.rowsOf(0, L.words.length, 2, 12).map(r => ({ ...r, f: 0.8 + L.rnd() * 0.45 }));
@@ -786,6 +917,7 @@
   // middle of the area, as if around the subject.
   const MARKER = `"Ink Free", "Segoe Print", "Comic Sans MS", cursive`;
   styles.marker = {
+    most: 12,
     font: MARKER, weight: "bold",
     layout(L) {
       const n = L.words.length, half = n < 3 ? n : Math.ceil(n / 2), gap = L.base * 1.5;
@@ -820,6 +952,7 @@
   // Shatter: heavy glowing words that fly together from shards as they come in and burst into pieces and sparks
   // as the line leaves.
   styles.shatter = {
+    most: 12,
     font: UI, weight: "900",
     layout(L) {
       const rows = L.rowsOf(0, L.words.length, 2, 12).map((r, k) => ({ ...r, f: [1.05, 0.9, 1.15, 0.95][k % 4] }));
@@ -894,12 +1027,12 @@
       return Math.max(1, v.length - (v.length > 1 && /[^aeiouy]e$/.test(w) && !/[^aeiouy]le$/.test(w) ? 1 : 0)); // silent e
     };
     const weightOf = x => { const s = syllablesOf(x); return s ? 2 + (x.length + 4 * s) / 2 : x.length + 2; };
-    function paceOf(song) {
+    function paceOf(song, toks) {
       const lines = song.lines, k = `${song.title}\0${song.artist}\0${lines.length}\0${lines[0].t}`;
       if (k === paceKey) return pace;
       const rates = [];
       for (let i = 0; i + 1 < lines.length; i++) {
-        const ws = String(lines[i].w || "").replace(/♪/g, "").split(/\s+/).filter(Boolean);
+        const ws = toks[i].map(t => t.w);
         const gap = lines[i + 1].t - lines[i].t;
         if (ws.length && gap > 0) rates.push(gap / ws.reduce((a, x) => a + weightOf(x), 0));
       }
@@ -910,65 +1043,98 @@
     }
 
     const fontOf = (px, fam, weight) => `${weight ? weight + " " : ""}${px}px ${fam}`;
-    // A style per block, dealt like cards: every style once (in an order shuffled per song) before any comes again,
-    // and never the same twice in a row. "song" mix: one per song.
-    let deckKey = "", decks = [];
-    const deck = (song, round) => {
-      const k = `${song.title}\0${song.artist}`;
-      if (k !== deckKey) { deckKey = k; decks = []; }
-      for (let r = decks.length; r <= round; r++) {
-        const rnd = random(hash(`${k}\0${r}\0deck`)), d = [...use];
-        for (let i = d.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [d[i], d[j]] = [d[j], d[i]]; }
-        if (r > 0 && d[0] === decks[r - 1][d.length - 1]) [d[0], d[1]] = [d[1], d[0]];
-        decks.push(d);
-      }
-      return decks[round];
-    };
-    const styleOf = (song, ci) => {
-      if (use.length === 1) return use[0];
-      if (o.mix === "song") return use[hash(`${song.title}\0${song.artist}\0style`) % use.length];
-      return deck(song, Math.floor(ci / use.length))[ci % use.length];
-    };
-
-    // What shows together: a line, or a run of short lines (each on screen under MIN_SHOW ms, together at most
-    // MOST_WORDS words), so fast parts don't flash by a line at a time. [{ from, to (lines [from, to)), t }]
+    // The song's plan, worked out once: its words (toksOf, with repeats and the hook marked), its blocks and a style
+    // for each block.
+    // Blocks: a line, or a run of short lines (each on screen under MIN_SHOW ms, together at most MOST_WORDS words), so
+    // fast parts don't flash by a line at a time. [{ from, to (lines [from, to)), t, n (words), dur, seed, ref, style }]
+    // Styles are dealt like cards: every style once (in an order shuffled per song) before any comes again, never the
+    // same twice in a row, and each to a block it suits (`most` words, at least `slow` ms a word): a card that doesn't
+    // suit waits for one that does. A chorus coming back (a line sung more than 3 lines before) gets the style it had,
+    // and the same layout when the whole block is the same. "song" mix: one style per song.
     const MIN_SHOW = 1500, MOST_WORDS = 12;
-    const wordsOf = l => String(l.w || "").replace(/♪/g, "").split(/\s+/).filter(Boolean);
-    let chunkKey = "", chunks = [];
-    function chunksOf(song) {
+    let planKey = "", plan = null;
+    const suits = (name, cu) => { const S = styles[name]; return (!S.most || cu.n <= S.most) && (!S.slow || cu.dur / Math.max(1, cu.n) >= S.slow); };
+    function planOf(song) {
       const lines = song.lines, k = `${song.title}\0${song.artist}\0${lines.length}\0${lines[0].t}\0${lines[lines.length - 1].t}`;
-      if (k === chunkKey) return chunks;
-      chunkKey = k; chunks = [];
+      if (k === planKey) return plan;
+      planKey = k;
+      const toks = lines.map(l => toksOf(l.w));
+      markRepeats(toks);
+      const hook = markHook(toks, song.title);
+      const chunks = [], chunkOf = [];
       for (let i = 0; i < lines.length;) {
-        let j = i + 1, n = wordsOf(lines[i]).length;
+        let j = i + 1, n = toks[i].length;
         if (n) while (j < lines.length && lines[j].t - lines[i].t < MIN_SHOW) {
-          const m = wordsOf(lines[j]).length;
+          const m = toks[j].length;
           // A few words on screen under 0.8 s join the next line even when that makes a long block.
           if (!m || n + m > (lines[j].t - lines[i].t < 800 && n <= 4 ? 2 * MOST_WORDS : MOST_WORDS)) break;
           n += m; j++;
         }
-        chunks.push({ from: i, to: j, t: lines[i].t });
+        for (let x = i; x < j; x++) chunkOf[x] = chunks.length;
+        chunks.push({ from: i, to: j, t: lines[i].t, n, seed: i, ref: null });
         i = j;
       }
-      return chunks;
+      chunks.forEach((cu, c) => { cu.dur = (c + 1 < chunks.length ? chunks[c + 1].t : lines[cu.to - 1].t + 5000) - cu.t; });
+      const keyOf = i => toks[i].map(t => norm(t.w)).join(" ");
+      chunks.forEach(cu => {
+        const key = keyOf(cu.from);
+        if (!key) return;
+        for (let j = cu.from - 4; j >= 0; j--) if (keyOf(j) === key) {
+          const ref = chunks[chunkOf[j]];
+          cu.ref = chunkOf[j];
+          const same = ref.to - ref.from === cu.to - cu.from && Array.from({ length: cu.to - cu.from }, (_, x) => keyOf(cu.from + x) === keyOf(ref.from + x)).every(Boolean);
+          if (same) cu.seed = ref.seed;
+          break;
+        }
+      });
+      const tag = `${song.title}\0${song.artist}`;
+      if (use.length === 1 || o.mix === "song") {
+        const one = use[use.length === 1 ? 0 : hash(`${tag}\0style`) % use.length];
+        for (const cu of chunks) cu.style = one;
+      } else {
+        let hand = [], round = 0, prev = null;
+        const used = {};
+        chunks.forEach(cu => {
+          if (!cu.n) { cu.style = use[0]; return; } // nothing to show (a line of only punctuation)
+          let name = cu.ref != null && suits(chunks[cu.ref].style, cu) ? chunks[cu.ref].style : null;
+          if (!name) {
+            if (!hand.length) {
+              const rnd = random(hash(`${tag}\0${round++}\0deck`));
+              hand = [...use];
+              for (let i = hand.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [hand[i], hand[j]] = [hand[j], hand[i]]; }
+              if (hand[0] === prev) [hand[0], hand[1]] = [hand[1], hand[0]];
+            }
+            let i = hand.findIndex(x => x !== prev && suits(x, cu));
+            if (i < 0) { // no card left this round suits it: the least used style that does, else the next card anyway
+              const ok = use.filter(x => x !== prev && suits(x, cu)).sort((a, b) => (used[a] || 0) - (used[b] || 0));
+              name = ok[0] || hand[0];
+              i = hand.indexOf(name);
+            } else name = hand[i];
+            if (i >= 0) hand.splice(i, 1);
+          }
+          cu.style = name; used[name] = (used[name] || 0) + 1; prev = name;
+        });
+      }
+      plan = { toks, chunks, hook };
+      return plan;
     }
 
     function layout(song, ci, W, H) {
-      const lines = song.lines, ch = chunksOf(song), cu = ch[ci], at = cu.from;
-      const text = lines.slice(cu.from, cu.to).map(l => String(l.w || "").replace(/♪/g, "").trim()).filter(Boolean).join(" ");
-      if (!text) return null;
+      const lines = song.lines, P = planOf(song), ch = P.chunks, cu = ch[ci], at = cu.seed;
+      const toks = P.toks.slice(cu.from, cu.to).flat();
+      if (!toks.length) return null;
+      const words = toks.map(t => t.w.toLocaleUpperCase()), text = words.join(" ");
       const t0 = cu.t, t1 = ci + 1 < ch.length ? ch[ci + 1].t : lines[cu.to - 1].t + 5000;
-      const name = styleOf(song, ci), S = styles[name];
+      const name = cu.style, S = styles[name];
       const fam = (S.keepFont && S.font) || (o.family && o.family()) || S.font || FALLBACK, weight = S.weight || "";
       const rnd = random(hash(`${song.title}\0${song.artist}\0${at}`)), pick = a => a[Math.floor(rnd() * a.length)];
-      const words = text.toLocaleUpperCase().split(/\s+/).filter(Boolean);
       const width = (s, px, f, wt) => { meas.font = fontOf(px, f || fam, wt ?? weight); return meas.measureText(s).width; };
       // When each word comes in: line by line, when it is sung where the host knows (a line's "d": ms after its start,
       // per word, from LRCLIB; "e": when its last word ends), otherwise at the song's own pace (paceOf), by length,
       // leaving the last word on screen 350 ms or so (at least half the line's time goes to words coming in).
       const times = []; let end = t0;
       for (let k = cu.from; k < cu.to; k++) {
-        const ws = wordsOf(lines[k]);
+        const ws = P.toks[k].map(t => t.w);
         if (!ws.length) continue;
         const s0 = lines[k].t, gap = (k + 1 < cu.to ? lines[k + 1].t : t1) - s0, d = lines[k].d;
         if (Array.isArray(d) && d.length === ws.length) {
@@ -977,7 +1143,7 @@
           continue;
         }
         const all = ws.reduce((a, x) => a + weightOf(x), 0) || 1, room = Math.max(gap * 0.5, Math.min(gap * 0.9, gap - 350));
-        const span = Math.max(Math.min(300, room), Math.min(all * paceOf(song), room));
+        const span = Math.max(Math.min(300, room), Math.min(all * paceOf(song, P.toks), room));
         let done = 0;
         for (const x of ws) { times.push(s0 + span * done / all); done += weightOf(x); }
         end = s0 + span;
@@ -986,14 +1152,15 @@
       const main = colors[c0], accent = colors[(c0 + 1) % colors.length];
       const flash = main.toUpperCase() === "#FFFFFF" ? colors[(c0 + 2) % colors.length] : "#FFFFFF";
       const L = {
-        text, words, t0, t1, end, times, W, H, base: o.size * 3.4, rnd, pick, width, family: fam,
+        text, words, marks: toks, t0, t1, end, times, W, H, base: o.size * 3.4, rnd, pick, width, family: fam,
         ownFont: !!(o.family && o.family()) && !S.keepFont, // the area has a font set: styles keep to it
-        // Rows of words [from, to): at most `most` words or `letters` letters (a longer word gets a row of its own).
+        // Rows of words [from, to): at most `most` words or `letters` letters (a longer word gets a row of its own); a
+        // row ends where a phrase does (a comma, a full stop, the end of a line...).
         rowsOf(from, to, most = 2, letters = 13) {
           const rows = [];
           for (let k = from; k < to; k++) {
             const r = rows[rows.length - 1];
-            if (r && r.to - r.from < most && words.slice(r.from, k + 1).join(" ").length <= letters) r.to = k + 1;
+            if (r && r.to - r.from < most && !toks[k - 1].brk && words.slice(r.from, k + 1).join(" ").length <= letters) r.to = k + 1;
             else rows.push({ from: k, to: k + 1 });
           }
           return rows;
@@ -1001,7 +1168,13 @@
         // Words of rows {from, to, f (size factor)} as items, rows stacked around 0; align: "center", "left", "right",
         // "stairs" (rows step right up to the widest), "mirror" (the other way).
         placeRows(rows, base, align) {
-          for (const r of rows) { r.px = base * r.f; r.w = width(words.slice(r.from, r.to).join(" "), r.px); }
+          // Each word's size: a "big" keyword gets room to grow, a word in brackets is smaller.
+          const grow = i => (keywordOf(words[i])?.effect === "big" ? BIG : 1), size = i => (toks[i].aside ? ASIDE : 1);
+          for (const r of rows) {
+            r.px = base * r.f;
+            r.w = width(" ", r.px) * (r.to - r.from - 1);
+            for (let i = r.from; i < r.to; i++) r.w += width(words[i], r.px * size(i)) * grow(i);
+          }
           const total = rows.reduce((a, r) => a + r.px * 0.95, 0), bw = Math.max(...rows.map(r => r.w));
           const big = rows.findIndex(r => r.w === bw);
           const items = []; let y = -total / 2;
@@ -1011,8 +1184,8 @@
               : align === "stairs" || align === "mirror" ? ((align === "stairs") === (k < big) ? bw / 2 - r.w : -bw / 2) : -r.w / 2;
             const space = width(" ", r.px);
             for (let i = r.from; i < r.to; i++) {
-              const ww = width(words[i], r.px) * (keywordOf(words[i])?.effect === "big" ? BIG : 1); // room for a "big" keyword
-              items.push({ word: i, text: words[i], cx: x + ww / 2, cy: y - r.px * 0.35, px: r.px, w: ww, row: k });
+              const ww = width(words[i], r.px * size(i)) * grow(i);
+              items.push({ word: i, text: words[i], cx: x + ww / 2, cy: y - r.px * 0.35, px: r.px * size(i), w: ww, row: k, sized: true });
               x += ww + space;
             }
           });
@@ -1027,8 +1200,15 @@
         swapAt: out.swap !== false && t1 - t0 > 3500 && rnd() < 0.5 ? t0 + (t1 - t0) * 0.6 : Infinity,
       };
       for (const it of st.items) {
+        // Marks (punctuation, repeats, the hook) go to items that show one word (not a streak, not two words at once).
+        const tk = toks[it.word], one = !!tk && String(it.key ?? it.text).toLocaleUpperCase() === words[it.word];
+        if (one && (tk.aside || tk.quote || tk.bang || tk.ask || tk.rep > 1 || tk.again > 1 || tk.hook)) {
+          it.mk = tk;
+          if (tk.aside && !it.sized) it.px *= ASIDE;
+        }
         it.t ??= times[it.word] ?? t0; it.rot ??= 0; it.font ??= fam;
-        it.kw = keywordOf(it.key ?? it.text); // key: the word as sung, when the text is spaced out or recased
+        // key: the word as sung, when the text is spaced out or recased
+        it.kw = keywordOf(it.key ?? it.text) || (one && tk.hook ? HOOK : null);
         it.w = width(it.text, it.px, it.font, it.weight);
         meas.font = fontOf(it.px, it.font, it.weight ?? weight);
         const m = meas.measureText(it.text);
@@ -1085,8 +1265,11 @@
       return { zoom: b.zoom ?? 1 + st.zoom * clamp01(prog), dx: b.dx || 0, dy: b.dy || 0, rot: b.rot || 0, shake: b.shake || 0 };
     };
     function look(st, it, ms) {
-      const a = st.S.animate ? st.S.animate(it, ms, st) : entranceLook(it, ms, st.entrance);
-      return a && it.kw ? keywordLook({ ...a }, it, ms) : a;
+      let a = st.S.animate ? st.S.animate(it, ms, st) : entranceLook(it, ms, st.entrance);
+      if (!a) return a;
+      if (it.kw) a = keywordLook({ ...a }, it, ms);
+      if (it.mk) a = markLook(it.kw ? a : { ...a }, it, ms);
+      return a;
     }
     function colorOf(st, role, ms) {
       const swapped = ms >= st.swapAt;
@@ -1099,7 +1282,7 @@
     function current(W, H) {
       const song = getSong();
       if (!song || !song.playing || song.sync !== "LINE_SYNCED" || !Array.isArray(song.lines) || !song.lines.length) return null;
-      const ch = chunksOf(song), ci = lineAt(ch, nowMs());
+      const ch = planOf(song).chunks, ci = lineAt(ch, nowMs());
       if (ci < 0) return null;
       const k = `${song.title}\0${song.artist}\0${ci}\0${ch[ci].t}\0${W | 0}x${H | 0}\0${kwVersion}\0${song.words || ""}`;
       if (k !== key) { key = k; cur = layout(song, ci, W, H); }
@@ -1165,8 +1348,15 @@
         const st = current(W, H);
         return st && { style: st.name, pace, t0: st.t0, t1: st.t1, times: st.items.map(it => it.t), reach: st.reach, fit: st.fit, center: [W / 2 + st.jx, H / 2 + st.jy] };
       },
+      // The song's plan, for tests: its hook and blocks { from, to, n, style, ref }, and every line's words as drawn.
+      plan() {
+        const song = getSong();
+        if (!song || !Array.isArray(song.lines) || !song.lines.length) return null;
+        const P = planOf(song);
+        return { hook: P.hook, chunks: P.chunks.map(({ from, to, n, style, ref }) => ({ from, to, n, style, ref })), words: P.toks.map(ts => ts.map(t => t.w)), marks: P.toks };
+      },
     };
   }
 
-  window.LaioLyrics = { renderer, styles, lineAt, SAFE, setKeywords, keywordOf, EFFECTS };
+  window.LaioLyrics = { renderer, styles, lineAt, SAFE, setKeywords, keywordOf, EFFECTS, toksOf };
 })();

@@ -11,14 +11,39 @@ In `sceneWidgets` (see `config.example.json`), a `lyricsPop` widget takes:
 | field | meaning |
 |---|---|
 | `styles` | names to mix, e.g. `["classic", "glitch"]`; all of them when left out |
-| `mix` | `"line"` (default): a style per line, never the same twice in a row; `"song"`: one style per song |
+| `mix` | `"line"` (default): a style per line, never the same twice in a row, each to lines it suits; `"song"`: one style per song |
 | `size` | base point size (a point is about 3.4 scene px); styles make words bigger or smaller from it |
 | `font` | an installed font (`"Impact"`) or a scene font file (`"fonts/Lazer84.ttf"`); each style's own when left out |
 | `colors` | CSS colours; each line takes a pair (main, accent) and a flash colour from them |
 | `lead` | ms to show lyrics early, for the delay from Spotify (default 250) |
 
 Each line's choices (style, layout, tilt, colours) come from a seed of the song title, artist and line number, so the
-same song always looks the same.
+same song always looks the same. A chorus that comes back takes the style it had (and the same layout when the whole
+block is the same), so it is recognisable.
+
+## Punctuation and repeats
+
+Punctuation is never drawn: it comes off the ends of words (`,` `.` `!` `?` `"` brackets, dashes...) and is kept as a
+mark on the word. Inside a word `'` `-` `*` `/` stay (`don't`, `twenty-one`, `f**k`, `24/7`); so do a trailing `'`
+(`runnin'`) and `&`. A dash joining two words splits them. A line of only punctuation shows nothing.
+
+| mark | what it does |
+|---|---|
+| a phrase ends (`, . ; : ! ? -` a closing bracket or quote, a line's end in a joined block) | rows break there |
+| in brackets: a backing vocal or an ad-lib | smaller (65%) and dimmer |
+| in quotes | the line's other colour |
+| `!` | lands with a punch and a short shake |
+| `?` | sways a little as it comes in |
+
+Repeats (worked out once per song):
+
+- **A word said again**: earlier in its own line, or in the last two lines (a word of 4+ letters, a word right after
+  itself as in "na na na", or a run of 2 to 4 words with a word of 4+ letters): the line's other colour, and it pops
+  harder each time (up to the 4th).
+- **A line sung again right away** (the same as one of the last two lines, or mostly the same): its words pop a little
+  harder each time it comes, with no change of colour.
+- **The hook**: the title when the lyrics sing it in 2+ lines, else the run of 2 to 4 words sung in the most lines (3+,
+  longer runs favoured). Its words glow, in their own colour, through the whole song. A keyword of the user's wins.
 
 ## Styles
 
@@ -92,6 +117,12 @@ The style supplies:
   block moves sideways, so the fit leaves room for it.
 - `font`, `keepFont`, `weight`, optional: the style's font (used when the widget sets none), whether it wins over
   the widget's, and a CSS weight.
+- `most`, `slow`, optional: the most words a block may have for this style, and the fewest ms a word (on average)
+  it needs (one-word-at-a-time styles). Blocks it doesn't suit get another style; the card waits for one it suits.
+  Preferences only: with one style chosen, or `mix: "song"`, every block gets it.
+
+Words reach a style as capitals with punctuation off (`L.words`); `L.marks[k]` has word k's marks (see Punctuation
+and repeats). The engine applies them to items showing one word, so a style needn't.
 
 ## Testing
 
