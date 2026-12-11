@@ -563,6 +563,15 @@ Nothing here was checked in WE's real wallpaper mode.
 - **Not the user's own WE running alongside:** with it quit, 9 of 10 launches still dropped.
 - Corner markers can't flag a bad launch: drawn with `normal` blending they always show, and the missing area
   differs per material.
+- **WE's real wallpaper mode does it too.** With the user's OK, the probe was loaded as WE's wallpaper on the LEN
+  monitor (screen copy; PrintWindow returns black there) and the user's wallpaper put back afterwards. Without a
+  background, 4 loads drew different sets of blended systems. With an opaque solid layer under everything, the
+  additive systems were still missing in 3 of 4 loads, so it isn't the frame's alpha.
+
+So on this PC WE itself skips blended particle systems at random when a wallpaper loads. What a viewer sees in WE
+changes from load to load. Ours draws them every time, which is what the authors' previews show. Particle
+comparisons can only use loads where WE drew the system in question, and a missing system in one WE frame proves
+nothing.
 
 **Snow (2084207616, 2026-12-11):** with each system on its own, the whole gap (3.4–4.6) is the two `Fog` systems
 (wind-blur, sprite trails 1500–2400 units wide, alpha 0.02, emitters off-screen left at x −1157 and −797). Everything
