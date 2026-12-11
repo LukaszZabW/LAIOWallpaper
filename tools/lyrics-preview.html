@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<!-- Moving-lyrics preview and clip check (made-up lyrics only). Serve the repo root and open this page, e.g.
+       python -m http.server 8765 --bind 127.0.0.1   ->   http://127.0.0.1:8765/tools/lyrics-preview.html
+     ?w=&h= sets the layer size in px (default: the Spider-Verse scene's lyrics layer), ?size= the base point size.
+     In the console: check() draws every line of every style frame by frame and counts frames whose ink comes within
+     3% of the layer's edge (the engine keeps 6% clear); sheet(ms) draws every style at `ms` into a line. -->
+<html><head><meta charset="utf-8"><title>Lyrics preview</title>
+<style>
+  body { margin: 0; background: #111; color: #ddd; font: 13px "Segoe UI", sans-serif; }
+  #bar { display: flex; gap: 10px; align-items: center; padding: 8px 12px; flex-wrap: wrap; }
+  canvas { display: block; margin: 0 12px; background: linear-gradient(160deg, #26304a, #4a3550 60%, #a87a7a); }
+  #out { padding: 8px 12px; white-space: pre; font-family: Consolas, monospace; }
+  button, select, input { font: inherit; }
+</style></head>
+<body>
+<div id="bar">
+  <label>Style <select id="style"><option value="">all, a new one each line</option></select></label>
+  <label>Font <input id="font" placeholder="the style's own" size="14"></label>
+  <button id="play">Pause</button> <button id="prev">◀ line</button> <button id="next">line ▶</button>
+  <label><input type="checkbox" id="guide" checked> safe area</label>
+  <span id="now"></span>
+</div>
+<canvas id="c"></canvas>
+<div id="out"></div>
+<script src="../src/LAIOWallpaper.Host/web/lyricsengine.js"></script>
+<script>
+const q = new URLSearchParams(location.search);
+const W = +q.get("w") || 2380.8, H = +q.get("h") || 875.8, SIZE = +q.get("size") || 56, SCALE = 0.5;
+const c = document.getElementById("c"), ctx = c.getContext("2d");
+c.width = Math.round(W * SCALE); c.height = Math.round(H * SCALE);
+
+// Made-up lines of every shape: short, long, one long word, many short words.
+const TEXT = [
+  "we light the city up tonight", "oh", "running running running", "unbelievable",
+  "and i do not know if i can keep on running from the shadows of the city lights tonight",
+  "hold on", "extraordinarily incomprehensible misunderstandings", "every window on the way back down",
+  "say it", "nothing at all to hold on to", "we keep falling through the upside down sky",
+  "la la la la la la", "counting every second", "yeah", "turn it up", "the night is young and so are we",
+];
+const lines = []; let t = 1000;
+for (let i = 0; i < 32; i++) { lines.push({ t, w: TEXT[i % TEXT.length] }); t += [2000, 1200, 3500, 2600, 6000][i % 5]; }
+const song = { playing: true, title: "Preview Song", artist: "The Placeholders", sync: "LINE_SYNCED", lines };
+
+let pos = 0, playing = true, last = performance.now(), r;
+const make = () => {
+  const style = document.getElementById("style").value, font = document.getElementById("font").value.trim();
+  r = LaioLyrics.renderer({ size: SIZE, family: () => (font ? `"${font}"` : null), styles: style ? [style] : [] }, () => song, () => pos);
+};
+for (const n of Object.keys(LaioLyrics.styles)) document.getElementById("style").add(new Option(n, n));
+document.getElementById("style").onchange = document.getElementById("font").onchange = make;
+document.getElementById("play").onclick = e => { playing = !playing; e.target.textContent = playing ? "Pause" : "Play"; };
+const jump = d => { const at = Math.max(0, LaioLyrics.lineAt(lines, pos) + d); pos = lines[Math.min(at, lines.length - 1)].t; };
+document.getElementById("prev").onclick = () => jump(-1);
+document.getElementById("next").onclick = () => jump(1);
+make();
+
+function frame(now) {
+  if (playing) pos += now - last;
+  last = now;
+  if (pos > lines[lines.length - 1].t + 5000) pos = 0;
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, c.width, c.height);
+  if (document.getElementById("guide").checked) {
+    const m = 1 - 2 * LaioLyrics.SAFE;
+    ctx.setLineDash([6, 6]); ctx.strokeStyle = "rgba(255,255,255,0.35)";
+    ctx.strokeRect(c.width * m / 2, c.height * m / 2, c.width * (1 - m), c.height * (1 - m));
+  }
+  ctx.setTransform(SCALE, 0, 0, SCALE, 0, 0);
+  r.draw(ctx, W, H);
+  const i = r.info(W, H);
+  document.getElementById("now").textContent = i ? `line ${LaioLyrics.lineAt(lines, pos) + 1}: ${i.style}, fit ${i.fit.toFixed(2)}` : "";
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+// Every style, every line, every 33 ms: frames whose ink reaches within `edge` of the layer's edge.
+window.check = (names = Object.keys(LaioLyrics.styles), edge = 0.03) => {
+  const k = 0.25, cw = Math.ceil(W * k), ch = Math.ceil(H * k);
+  const cc = document.createElement("canvas"); cc.width = cw; cc.height = ch;
+  const x = cc.getContext("2d", { willReadFrequently: true });
+  const mx = Math.ceil(cw * edge), my = Math.ceil(ch * edge);
+  const report = {};
+  for (const name of names) {
+    let p = 0;
+    const rr = LaioLyrics.renderer({ size: SIZE, styles: [name] }, () => song, () => p);
+    const res = { frames: 0, hits: 0, lines: [], minFit: 1 };
+    lines.forEach((ln, li) => {
+      const end = li + 1 < lines.length ? lines[li + 1].t : ln.t + 5000;
+      for (p = ln.t; p < end; p += 33) {
+        x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, cw, ch); x.setTransform(k, 0, 0, k, 0, 0);
+        if (!rr.draw(x, W, H)) continue;
+        res.frames++;
+        const d = x.getImageData(0, 0, cw, ch).data;
+        let hit = false;
+        for (let yy = 0; yy < ch && !hit; yy++) for (let xx = 0; xx < cw; xx++) {
+          if (xx >= mx && xx < cw - mx && yy >= my && yy < ch - my) { xx = cw - mx - 1; continue; }
+          if (d[(yy * cw + xx) * 4 + 3] > 40) { hit = true; break; }
+        }
+        if (hit) { res.hits++; if (!res.lines.includes(li)) res.lines.push(li); }
+        res.minFit = Math.min(res.minFit, rr.info(W, H).fit);
+      }
+    });
+    report[name] = res;
+  }
+  document.getElementById("out").textContent = JSON.stringify(report, null, 1);
+  return report;
+};
+
+// Every style drawing line `li` at `into` ms after it starts, stacked into the page (for a screenshot).
+window.sheet = (li = 4, into = 1500) => {
+  const names = Object.keys(LaioLyrics.styles), k = 0.25;
+  const sc = document.createElement("canvas"); sc.width = Math.ceil(W * k) * 2; sc.height = Math.ceil(H * k) * Math.ceil(names.length / 2);
+  const x = sc.getContext("2d");
+  names.forEach((n, i) => {
+    let p = lines[li].t + into;
+    const rr = LaioLyrics.renderer({ size: SIZE, styles: [n] }, () => song, () => p);
+    const ox = (i % 2) * W * k, oy = Math.floor(i / 2) * H * k;
+    x.setTransform(1, 0, 0, 1, 0, 0);
+    x.fillStyle = i % 3 ? "#2a3350" : "#3b2c45"; x.fillRect(ox, oy, W * k, H * k);
+    x.fillStyle = "#aaa"; x.font = "14px Segoe UI"; x.fillText(n, ox + 6, oy + 16);
+    x.setTransform(k, 0, 0, k, ox, oy);
+    rr.draw(x, W, H);
+  });
+  sc.style.margin = "8px 12px"; sc.className = "sheet";
+  document.querySelectorAll(".sheet").forEach(e => e.remove());
+  document.body.appendChild(sc);
+  return names;
+};
+</script>
+</body></html>

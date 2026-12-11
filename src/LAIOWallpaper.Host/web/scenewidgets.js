@@ -21,12 +21,11 @@
 // background colour, "r g b": a caption box around the text) and boxPadding (its margin, in the text's height; 0.5).
 //
 // "lyricsPop" is drawn by this page rather than as WE text (a WebWallGL patch: a text layer with "laiocanvas" is drawn
-// by window.__laioCanvas[name]), still in the scene's layer stack and with the layer's effects. The line playing is
-// set in capitals in short rows; its words come in one by one across the line's time (Spotify gives line times only,
-// so the words are spread by length) and the block slowly zooms while the line lasts. Each line varies: layout
-// (stairs, mirrored stairs, centred, one big word, a word standing up the side), tilt, offset, entrance and colours
-// (a pair from "colors" per line, sometimes swapped halfway; words land in a flash colour). Fields: x, y (the block's centre), width (0-1), size (the base point
-// size; rows are bigger or smaller), font (an installed font, e.g. "Impact"), colors (CSS colours to pair up), behind, effectsFrom, angle, alpha.
+// by window.__laioCanvas[name]), still in the scene's layer stack and with the layer's effects: the line playing as
+// moving lettering, drawn by lyricsengine.js in one of its styles (classic, oneword, karaoke, outline, glitch,
+// typewriter; docs/lyrics-styles.md). Fields: x, y (the block's centre), width (0-1), size (the base point size),
+// font (an installed font or a scene font file), colors (CSS colours to pair up), styles (names to mix; all by
+// default), mix ("line": a style per line, "song": one per song), lead, behind, effectsFrom, angle, alpha.
 (() => {
   let sceneWidth = 0; // the patched scene's width (scene px), for fitting text in attach()
   const KINDS = ["title", "artist", "song", "lyrics", "lyricsNext", "lyricsPop"];
@@ -56,6 +55,16 @@ export function update(value) {
   return shown;
 }`;
 
+  // A widget's font as a CSS family: an installed font by name, or a font file of the scene's, which WebWallGL adds to
+  // the page as "wefont_<id>_<file name>" once a text layer uses it. Null for none (or not loaded yet).
+  function family(w) {
+    if (!w.font || /^systemfont_/i.test(w.font)) return null;
+    if (!/\.(ttf|otf)$/i.test(w.font)) return `"${w.font}"`;
+    const tail = "_" + w.font.split("/").pop().replace(/[^a-zA-Z0-9]/g, "_");
+    for (const f of document.fonts) if (f.family.replace(/"/g, "").endsWith(tail)) return `"${f.family.replace(/"/g, "")}"`;
+    return null;
+  }
+
   const num = (v, d, lo, hi) => (typeof v === "number" && isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d);
   const plain = v => (v && typeof v === "object" && !Array.isArray(v) && "value" in v ? v.value : v); // drop a {user, value} binding
 
@@ -78,6 +87,10 @@ export function update(value) {
       box: typeof w.box === "string" && /^\s*[\d.]+\s+[\d.]+\s+[\d.]+\s*$/.test(w.box) ? w.box.trim() : null,
       boxPadding: num(w.boxPadding, 0.5, 0, 3),
       colors: (Array.isArray(w.colors) ? w.colors : []).filter(c => typeof c === "string" && /^#[0-9a-f]{3,8}$/i.test(c)).slice(0, 8),
+      // lyricsPop: the styles to mix (lyricsengine.js; all when none), a new one each line or one per song.
+      styles: (Array.isArray(w.styles) ? w.styles : typeof w.styles === "string" ? [w.styles] : [])
+        .filter(n => typeof n === "string" && window.LaioLyrics?.styles[n]).slice(0, 16),
+      mix: w.mix === "song" ? "song" : "line",
     }));
   }
 
@@ -117,7 +130,7 @@ export function update(value) {
       if (pop) Object.assign(o, { laiocanvas: `laio_k${i}`, text: { value: " " }, alpha, color: "1 1 1", castshadow: false,
         verticalalign: "center", horizontalalign: "center", limitwidth: false, limitrows: false });
       else if (w.color) o.color = w.color;
-      if (w.font && !pop) o.font = w.font;
+      if (w.font && (!pop || /\.(ttf|otf)$/i.test(w.font))) o.font = w.font; // a font file on the pop layer: WebWallGL loads it for the page
       if (w.shadow != null) o.castshadow = w.shadow;
       if (w.brightness != null) o.brightness = w.brightness;
       // A caption box: WE's text background, fitted to the lines by a WebWallGL patch (laiobackgroundfit, in px).
@@ -188,12 +201,7 @@ export function update(value) {
     };
   }
 
-  // Line-timed lyrics: the line playing at `ms` (the last one that has started), or -1 before the first.
-  function lineAt(lines, ms) {
-    let lo = 0, hi = lines.length - 1, at = -1;
-    while (lo <= hi) { const mid = (lo + hi) >> 1; if (lines[mid].t <= ms) { at = mid; lo = mid + 1; } else hi = mid - 1; }
-    return at;
-  }
+  const lineAt = (lines, ms) => window.LaioLyrics.lineAt(lines, ms);
 
   // Feeds the widget layers from {t:"song", playing, title, artist, progressMs, age, sync, lines:[{t, w}]} messages.
   function attach(inst, list) {
@@ -222,15 +230,7 @@ export function update(value) {
         return "";
       }
     };
-    // One-line text shrinks (to half its size at most) to fit its box before WE's "…" cuts it: measured in the
-    // scene's own font, which WebWallGL adds to the page as "wefont_<id>_<file name>".
-    const family = w => {
-      if (!w.font || /^systemfont_/i.test(w.font)) return null;
-      if (!/\.(ttf|otf)$/i.test(w.font)) return `"${w.font}"`;
-      const tail = "_" + w.font.split("/").pop().replace(/[^a-zA-Z0-9]/g, "_");
-      for (const f of document.fonts) if (f.family.replace(/"/g, "").endsWith(tail)) return `"${f.family.replace(/"/g, "")}"`;
-      return null;
-    };
+    // One-line text shrinks (to half its size at most) to fit its box before WE's "…" cuts it, measured in its font.
     const meas = document.createElement("canvas").getContext("2d");
     const fitSize = (w, text) => {
       const fam = text && w.rows === 1 && w.widget !== "lyricsPop" ? family(w) : null;
@@ -257,170 +257,14 @@ export function update(value) {
     };
   }
 
-  // A "lyricsPop" widget: lays out the line playing and draws it into its layer (window.__laioCanvas[laio_k<i>]).
-  // Every line looks different, chosen by a seed from the song and line number (so a reload shows the same): one of
-  // five layouts, its own tilt and offset, one of three entrances, a colour pair, and sometimes a colour swap
-  // halfway through. Words flash another colour as they land.
-  // The words come in at singing pace (Spotify gives only when each line starts): about 0.28 s a word, weighted by
-  // length, within 85% of the time until the next line. The block is measured by its ink (each word's real outline,
-  // its entrance, shadow, the zoom and the tilt) and scaled down if it would not fit its layer.
+  // A "lyricsPop" widget: the line playing, drawn by lyricsengine.js into its layer (window.__laioCanvas[laio_k<i>]),
+  // redrawn (a new frame value) at up to FPS while there is lyric to show, and once more to clear it.
   function popLayer(w, i, getSong, nowMs) {
-    const POP = 160, FPS = 30, DEG = Math.PI / 180, POP_SCALE = 1.3, ZOOM = 0.06;
-    const family = `"${w.font || "Impact"}", Impact, "Arial Black", sans-serif`;
-    const colors = w.colors.length ? w.colors : ["#FFD60A", "#FF5FA2", "#FFFFFF"];
-    const meas = document.createElement("canvas").getContext("2d");
-    meas.textAlign = "center"; meas.textBaseline = "middle";
-    let cur = null, key = "", drawn = false, lastBump = 0;
-    const layer = { frame: 0, draw };
+    const FPS = 30;
+    const r = window.LaioLyrics.renderer({ size: w.size, family: () => family(w), colors: w.colors, styles: w.styles, mix: w.mix }, getSong, nowMs);
+    let drawn = false, lastBump = 0;
+    const layer = { frame: 0, draw: (ctx, W, H) => { drawn = r.draw(ctx, W, H); }, renderer: r };
     (window.__laioCanvas ??= {})[`laio_k${i}`] = layer;
-
-    const hash = s => { let h = 2166136261; for (let k = 0; k < s.length; k++) h = Math.imul(h ^ s.charCodeAt(k), 16777619); return h >>> 0; };
-    const random = seed => () => { seed = (seed + 0x6D2B79F5) >>> 0; let t = seed; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
-    const widthAt = (text, px) => { meas.font = `${px}px ${family}`; return meas.measureText(text).width; };
-    // A word's ink around its centre (as drawn: centred, middle baseline): [left, top, right, bottom].
-    const inkOf = (text, px) => {
-      meas.font = `${px}px ${family}`;
-      const m = meas.measureText(text);
-      return [-(m.actualBoundingBoxLeft || m.width / 2), -(m.actualBoundingBoxAscent || px * 0.45), m.actualBoundingBoxRight || m.width / 2, m.actualBoundingBoxDescent || px * 0.45];
-    };
-    // Rows of at most two words or ~13 letters.
-    const rowsOf = words => {
-      const rows = [];
-      for (const word of words) {
-        const r = rows[rows.length - 1];
-        if (r && r.length < 2 && (r.join(" ") + " " + word).length <= 13) r.push(word); else rows.push([word]);
-      }
-      return rows;
-    };
-
-    function layout(text, t0, t1, W, H, seed) {
-      const rnd = random(seed), pick = a => a[Math.floor(rnd() * a.length)];
-      const words = text.toLocaleUpperCase().split(/\s+/).filter(Boolean);
-      const base = w.size * 3.4;
-      let style = pick(["stairs", "mirror", "center", "big", "side"]);
-      if (style === "side" && (words.length < 3 || words[0].length > 8)) style = "center";
-      if (style === "big" && words.length < 2) style = "center";
-      let side = null, rows;
-      if (style === "side") { side = words[0]; rows = rowsOf(words.slice(1)).map((r, k) => ({ words: r, f: [1.05, 0.8, 1.15, 0.9][k % 4] })); }
-      else if (style === "big") {
-        const at = words.reduce((b, x, k) => (x.length > words[b].length ? k : b), 0);
-        rows = [...rowsOf(words.slice(0, at)).map(r => ({ words: r, f: 0.72 })), { words: [words[at]], f: 1.6, hero: true },
-          ...rowsOf(words.slice(at + 1)).map(r => ({ words: r, f: 0.72 }))];
-      } else rows = rowsOf(words).map((r, k) => ({ words: r, f: [0.78, 1.25, 0.9, 1.1][k % 4] }));
-      for (const r of rows) { r.px = base * r.f; r.w = widthAt(r.words.join(" "), r.px); }
-      const lh = r => r.px * 0.95;
-      const total = rows.reduce((a, r) => a + lh(r), 0);
-      const big = rows.reduce((b, r, k) => (r.hero || (!rows[b].hero && r.w > rows[b].w) ? k : b), 0), bw = rows[big].w;
-      const c0 = Math.floor(rnd() * colors.length);
-      const main = colors[c0], accent = colors[(c0 + 1) % colors.length];
-      const flash = main.toUpperCase() === "#FFFFFF" ? colors[(c0 + 2) % colors.length] : "#FFFFFF";
-      const entrance = pick(["pop", "pop", "slide", "zoom"]);
-      // When each word comes in.
-      const weight = x => x.length + 2, all = words.reduce((a, x) => a + weight(x), 0) || 1;
-      const span = Math.min(Math.max(300, (t1 - t0) * 0.85), 280 * words.length + 200);
-      let done = 0;
-      const timeOf = word => { const t = t0 + span * done / all; done += weight(word); return t; };
-      const placed = [];
-      let sideItem = null;
-      if (side) {
-        const px = Math.min(base * 1.7, total * 0.98 / Math.max(1, widthAt(side, 1)));
-        sideItem = { text: side, w: widthAt(side, px), px, rot: -90 * DEG, t: timeOf(side), color: accent, flash };
-      }
-      let y = -total / 2;
-      rows.forEach((r, k) => {
-        y += lh(r);
-        let x = style === "center" || style === "big" || style === "side" ? -r.w / 2
-          : (style === "stairs") === (k < big) ? bw / 2 - r.w : -bw / 2;
-        const space = widthAt(" ", r.px);
-        for (const word of r.words) {
-          const ww = widthAt(word, r.px);
-          placed.push({ text: word, cx: x + ww / 2, cy: y - r.px * 0.35, w: ww, px: r.px, rot: 0, t: timeOf(word),
-            color: k === big && !side ? accent : main, flash });
-          x += ww + space;
-        }
-      });
-      if (sideItem) {
-        const left = Math.min(...placed.map(p => p.cx - p.w / 2));
-        sideItem.cx = left - base * 0.25 - sideItem.px * 0.42; sideItem.cy = 0;
-        placed.push(sideItem);
-      }
-      // The ink of every word at its biggest moment (the pop's start, the slide's start), shadow included.
-      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-      for (const p of placed) {
-        let [l, t, r, b] = inkOf(p.text, p.px);
-        const grow = entrance === "pop" ? POP_SCALE : 1;
-        [l, t, r, b] = [l * grow, t * grow, r * grow, b * grow];
-        if (entrance === "slide") b += p.px * 0.6;
-        const sh = p.px * 0.16;
-        [l, t, r, b] = [l - sh, t - sh, r + sh, b + sh];
-        // Rotated -90°: x' = y, y' = -x.
-        const xs = p.rot ? [t, b] : [l, r], ys = p.rot ? [-r, -l] : [t, b];
-        x0 = Math.min(x0, p.cx + Math.min(...xs)); x1 = Math.max(x1, p.cx + Math.max(...xs));
-        y0 = Math.min(y0, p.cy + Math.min(...ys)); y1 = Math.max(y1, p.cy + Math.max(...ys));
-      }
-      const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, bw2 = (x1 - x0) / 2, bh2 = (y1 - y0) / 2;
-      // Tilted and at full zoom, how far it reaches from its centre; then the scale that fits it in the layer.
-      const tilt = (rnd() - 0.5) * 9 * DEG, c = Math.abs(Math.cos(tilt)), s = Math.abs(Math.sin(tilt));
-      const reachX = (bw2 * c + bh2 * s) * (1 + ZOOM), reachY = (bw2 * s + bh2 * c) * (1 + ZOOM);
-      const SAFE = 0.44, fit = Math.min(1, W * SAFE / reachX, H * SAFE / reachY); // 6% in from each edge: effects such as a colour split shift the picture by a few percent of the layer
-      // Moved a little within what room is left.
-      const jx = (rnd() - 0.5) * 2 * Math.max(0, W * SAFE - reachX * fit) * 0.6;
-      const jy = (rnd() - 0.5) * 2 * Math.max(0, H * SAFE - reachY * fit) * 0.6;
-      placed.sort((a, b) => a.t - b.t);
-      return {
-        words: placed, t0, t1, tilt, entrance, fit, cx, cy, jx, jy, main, accent,
-        swapAt: t1 - t0 > 3500 && rnd() < 0.5 ? t0 + (t1 - t0) * 0.6 : Infinity,
-      };
-    }
-
-    function current(W, H) {
-      const song = getSong();
-      if (!song || !song.playing || song.sync !== "LINE_SYNCED" || !Array.isArray(song.lines)) return null;
-      const ms = nowMs(), at = lineAt(song.lines, ms);
-      if (at < 0) return null;
-      const text = String(song.lines[at].w || "").replace(/♪/g, "").trim();
-      if (!text) return null;
-      const t0 = song.lines[at].t, t1 = at + 1 < song.lines.length ? song.lines[at + 1].t : t0 + 5000;
-      const k = `${song.title}\0${at}\0${t0}\0${W | 0}x${H | 0}`;
-      if (k !== key) { key = k; cur = layout(text, t0, t1, W, H, hash(`${song.title}\0${song.artist}\0${at}`)); }
-      return cur;
-    }
-
-    function draw(ctx, W, H) {
-      const st = current(W, H);
-      drawn = !!st;
-      if (!st) return;
-      const ms = nowMs();
-      const zoom = 1 + ZOOM * Math.min(1, Math.max(0, (ms - st.t0) / Math.max(1, st.t1 - st.t0)));
-      const swapped = ms >= st.swapAt;
-      ctx.save();
-      ctx.translate(W / 2 + st.jx, H / 2 + st.jy); ctx.rotate(st.tilt); ctx.scale(zoom * st.fit, zoom * st.fit);
-      ctx.translate(-st.cx, -st.cy);
-      ctx.textBaseline = "middle"; ctx.textAlign = "center";
-      for (const wd of st.words) {
-        const p = (ms - wd.t) / POP;
-        if (p < 0) continue;
-        const e = Math.min(1, p), out = 1 - Math.pow(1 - e, 3);
-        let sc = 1, dy = 0;
-        if (st.entrance === "pop") sc = 1 + (POP_SCALE - 1) * Math.pow(1 - e, 3);
-        else if (st.entrance === "zoom") sc = 0.35 + 0.65 * out;
-        else dy = (1 - out) * wd.px * 0.6;
-        let color = wd.color;
-        if (swapped) color = color === st.main ? st.accent : color === st.accent ? st.main : color;
-        if (p < 1.6) color = wd.flash; // the word lands in a flash colour, then takes its own
-        ctx.save();
-        ctx.globalAlpha = Math.min(1, e * 1.8);
-        ctx.translate(wd.cx, wd.cy + dy); ctx.rotate(wd.rot); ctx.scale(sc, sc);
-        ctx.font = `${wd.px}px ${family}`;
-        ctx.shadowColor = "rgba(0,0,0,0.45)"; ctx.shadowBlur = wd.px * 0.12; ctx.shadowOffsetY = wd.px * 0.04;
-        ctx.fillStyle = color;
-        ctx.fillText(wd.text, 0, 0);
-        ctx.restore();
-      }
-      ctx.restore();
-    }
-
-    // Redraw (a new frame value) at up to FPS while there is lyric to show, and once more to clear it.
     (function tick(now) {
       const song = getSong();
       const live = !!(song && song.playing && song.sync === "LINE_SYNCED" && song.lines?.length);

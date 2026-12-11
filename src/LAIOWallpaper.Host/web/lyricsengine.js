@@ -1,0 +1,396 @@
+// LAIOWallpaper moving lyrics: an engine and the styles it draws with (docs/lyrics-styles.md has the contract).
+//
+// The engine does what every style needs, once: it finds the line playing, times its words (Spotify gives only when
+// each line starts, so words come in at singing pace), seeds the line's choices from the song and line number (a
+// reload shows the same), picks the line's colours, measures every word's ink through its whole animation and scales
+// the block to stay inside the layer, and draws. A style only lays the words out and says how each one moves and
+// looks at a given moment.
+//
+// Used by scenewidgets.js (the "lyricsPop" widget, drawn into a scene layer) and tools/lyrics-preview.html.
+(() => {
+  const DEG = Math.PI / 180;
+  const SAFE = 0.44;      // the block stays 6% in from each edge: effects such as a colour split shift the picture
+  const COLORS = ["#FFD60A", "#FF5FA2", "#FFFFFF"];
+  const FALLBACK = `Impact, "Arial Black", sans-serif`;
+
+  const hash = s => { let h = 2166136261; for (let k = 0; k < s.length; k++) h = Math.imul(h ^ s.charCodeAt(k), 16777619); return h >>> 0; };
+  const random = seed => () => { seed = (seed + 0x6D2B79F5) >>> 0; let t = seed; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const clamp01 = v => Math.min(1, Math.max(0, v));
+  const easeOut = e => 1 - Math.pow(1 - clamp01(e), 3);
+
+  // Line-timed lyrics: the line playing at `ms` (the last one that has started), or -1 before the first.
+  function lineAt(lines, ms) {
+    let lo = 0, hi = lines.length - 1, at = -1;
+    while (lo <= hi) { const mid = (lo + hi) >> 1; if (lines[mid].t <= ms) { at = mid; lo = mid + 1; } else hi = mid - 1; }
+    return at;
+  }
+
+  // ---------------------------------------------------------------------------------------------------------------
+  // Styles. Each is { layout(L), animate?(item, ms, st), paint?(ctx, item, look, color, st), block?(prog, ms, st),
+  // font?, keepFont?, weight? }: see docs/lyrics-styles.md.
+  // ---------------------------------------------------------------------------------------------------------------
+  const styles = {};
+
+  // The default look of a word at `ms`: it pops in over POP ms (or slides up, or zooms), in the flash colour first.
+  const POP = 160;
+  function entranceLook(it, ms, entrance) {
+    const age = ms - it.t;
+    if (age < 0) return null;
+    const e = clamp01(age / POP), out = easeOut(e);
+    const a = { alpha: Math.min(1, e * 1.8), color: age < POP * 1.6 ? "flash" : it.color };
+    if (entrance === "zoom") a.sc = 0.35 + 0.65 * out;
+    else if (entrance === "slide") a.dy = (1 - out) * it.px * 0.6;
+    else a.sc = 1 + 0.3 * Math.pow(1 - e, 3);
+    return a;
+  }
+
+  // Stacked rows of mixed sizes: stairs, mirrored stairs, centred, one big word, a word standing up the side.
+  styles.classic = {
+    layout(L) {
+      const { words, base, rnd, pick } = L;
+      let shape = pick(["stairs", "mirror", "center", "big", "side"]);
+      if (shape === "side" && (words.length < 3 || words[0].length > 8)) shape = "center";
+      if (shape === "big" && words.length < 2) shape = "center";
+      let side = null, rows;
+      if (shape === "side") { side = 0; rows = L.rowsOf(1, words.length).map((r, k) => ({ ...r, f: [1.05, 0.8, 1.15, 0.9][k % 4] })); }
+      else if (shape === "big") {
+        const at = words.reduce((b, x, k) => (x.length > words[b].length ? k : b), 0);
+        rows = [...L.rowsOf(0, at).map(r => ({ ...r, f: 0.72 })), { from: at, to: at + 1, f: 1.6, hero: true },
+          ...L.rowsOf(at + 1, words.length).map(r => ({ ...r, f: 0.72 }))];
+      } else rows = L.rowsOf(0, words.length).map((r, k) => ({ ...r, f: [0.78, 1.25, 0.9, 1.1][k % 4] }));
+      const items = L.placeRows(rows, base, shape === "stairs" ? "stairs" : shape === "mirror" ? "mirror" : "center");
+      const bigRow = Math.max(0, rows.findIndex(r => r.hero));
+      const widest = rows.reduce((b, r, k) => (r.w > rows[b].w ? k : b), 0);
+      for (const it of items) it.color = side == null && it.row === (shape === "big" ? bigRow : widest) ? "accent" : "main";
+      if (side != null) {
+        const total = rows.reduce((a, r) => a + r.px * 0.95, 0);
+        const px = Math.min(base * 1.7, total * 0.98 / Math.max(1, L.width(words[0], 1)));
+        const left = Math.min(...items.map(p => p.cx - p.w / 2));
+        items.push({ word: 0, text: words[0], px, rot: -90 * DEG, cx: left - base * 0.25 - px * 0.42, cy: 0, color: "accent" });
+      }
+      return { items, entrance: pick(["pop", "pop", "slide", "zoom"]) };
+    },
+    animate: (it, ms, st) => entranceLook(it, ms, st.entrance),
+  };
+
+  // One word at a time, big, slammed in with a shake; each word replaces the last.
+  styles.oneword = {
+    layout(L) {
+      const items = L.words.map((text, k) => {
+        const px = Math.min(L.base * 2.3, L.W * 0.8 / Math.max(1, L.width(text, 1)), L.H * 0.62);
+        return { word: k, text, px, cx: 0, cy: 0, rot: (L.rnd() - 0.5) * 12 * DEG, color: k % 3 === 2 ? "flash" : k % 2 ? "accent" : "main" };
+      });
+      items.forEach((it, k) => { it.end = k + 1 < items.length ? L.times[k + 1] : L.t1; });
+      return { items, tilt: 0, zoom: 0 };
+    },
+    animate(it, ms) {
+      const age = ms - it.t;
+      if (age < 0 || ms >= it.end) return null;
+      const e = clamp01(age / 110);
+      return { sc: 1 + 0.6 * Math.pow(1 - e, 2), alpha: Math.min(1, e * 3) };
+    },
+    // A shake when each word lands, dying out in 180 ms.
+    block(prog, ms, st) {
+      let last = -Infinity;
+      for (const it of st.items) if (it.t <= ms) last = it.t;
+      const k = Math.max(0, 1 - (ms - last) / 180), amp = st.base * 0.08 * k;
+      const r = random(Math.floor(ms / 33));
+      return { dx: (r() - 0.5) * 2 * amp, dy: (r() - 0.5) * 2 * amp, shake: st.base * 0.08 };
+    },
+  };
+
+  // The whole line shows dim; each word lights up and hops as it is sung.
+  styles.karaoke = {
+    layout(L) {
+      const rows = L.rowsOf(0, L.words.length, 3, 18).map(r => ({ ...r, f: 0.95 }));
+      const items = L.placeRows(rows, L.base, "center");
+      for (const it of items) it.color = "main";
+      return { items, tilt: (L.rnd() - 0.5) * 4 * DEG, zoom: 0.03 };
+    },
+    animate(it, ms, st) {
+      const age = ms - it.t;
+      const show = clamp01((ms - st.t0) / 150);
+      if (age < 0) return { alpha: 0.45 * show, color: "#FFFFFF" };
+      const e = clamp01(age / 240);
+      return { dy: -it.px * 0.2 * Math.sin(Math.PI * e), sc: 1 + 0.12 * (1 - e), color: age < 380 ? "accent" : "main" };
+    },
+  };
+
+  // Words come in as outlines that fill from the left.
+  styles.outline = {
+    layout(L) {
+      const rows = L.rowsOf(0, L.words.length).map((r, k) => ({ ...r, f: [1, 1.2, 0.85, 1.1][k % 4] }));
+      const items = L.placeRows(rows, L.base, L.pick(["center", "left", "right"]));
+      const hero = rows.reduce((b, r, k) => (r.w > rows[b].w ? k : b), 0);
+      for (const it of items) it.color = it.row === hero ? "accent" : "main";
+      return { items };
+    },
+    animate(it, ms) {
+      const age = ms - it.t;
+      if (age < 0) return null;
+      const e = easeOut(age / 180);
+      return { dx: -(1 - e) * it.px * 0.35, alpha: Math.min(1, age / 120), fill: clamp01((age - 120) / 280), pad: it.px * 0.05 };
+    },
+    paint(ctx, it, look, color) {
+      ctx.lineWidth = it.px * 0.045; ctx.lineJoin = "round"; ctx.strokeStyle = color;
+      ctx.strokeText(it.text, 0, 0);
+      if (look.fill > 0) {
+        ctx.save();
+        ctx.beginPath(); ctx.rect(-it.w / 2 - it.px * 0.1, -it.px, (it.w + it.px * 0.2) * look.fill, it.px * 2); ctx.clip();
+        ctx.fillStyle = color; ctx.fillText(it.text, 0, 0);
+        ctx.restore();
+      }
+    },
+  };
+
+  // Words land with a red/cyan split that jitters and settles, and glitch again now and then.
+  styles.glitch = {
+    layout(L) {
+      const rows = L.rowsOf(0, L.words.length).map((r, k) => ({ ...r, f: [1.1, 0.85, 1.2, 0.9][k % 4] }));
+      const items = L.placeRows(rows, L.base, "center");
+      items.forEach(it => { it.color = "main"; it.seed = Math.floor(L.rnd() * 1e9); });
+      return { items };
+    },
+    animate(it, ms) {
+      const age = ms - it.t;
+      if (age < 0) return null;
+      // A blip of 90 ms about every 1.3 s after it lands.
+      const blip = age > 400 && (age + it.seed % 1300) % 1300 < 90;
+      const k = blip ? 0.6 : Math.max(0, 1 - age / 260);
+      const r = random(it.seed + Math.floor(ms / 40));
+      return { split: it.px * 0.12 * k, dx: (r() - 0.5) * it.px * 0.25 * k, alpha: Math.min(1, age / 60),
+        color: age < 200 ? "flash" : it.color, pad: it.px * 0.14 };
+    },
+    paint(ctx, it, look, color) {
+      if (look.split > 0.5) {
+        ctx.save();
+        ctx.globalAlpha *= 0.85; ctx.shadowColor = "transparent";
+        ctx.fillStyle = "#FF2A6D"; ctx.fillText(it.text, -look.split, 0);
+        ctx.fillStyle = "#05D9E8"; ctx.fillText(it.text, look.split, 0);
+        ctx.restore();
+      }
+      ctx.fillStyle = color; ctx.fillText(it.text, 0, 0);
+    },
+  };
+
+  // Typed letter by letter on strips of tape, with a blinking cursor.
+  styles.typewriter = {
+    font: `"Consolas", "Courier New", monospace`, keepFont: true, // typed letters need a monospaced font
+    weight: "bold",
+    layout(L) {
+      const rows = L.rowsOf(0, L.words.length, 3, 16).map(r => ({ ...r, f: 0.8 }));
+      const items = L.placeRows(rows, L.base, "left");
+      items.forEach((it, k) => {
+        it.color = "main";
+        it.dur = Math.max(60, (k + 1 < items.length ? L.times[k + 1] : L.end) - L.times[k]);
+        it.last = k === items.length - 1;
+      });
+      return { items, tilt: (L.rnd() - 0.5) * 3 * DEG, zoom: 0.02 };
+    },
+    animate(it, ms) {
+      const age = ms - it.t;
+      if (age < 0) return null;
+      const shown = Math.min(it.text.length, Math.floor(it.text.length * age / Math.min(it.dur * 0.9, it.text.length * 55)) + 1);
+      return { shown, cursor: it.last && Math.floor(ms / 400) % 2 === 0, pad: it.px * 0.6 };
+    },
+    paint(ctx, it, look, color, st) {
+      const text = it.text.slice(0, look.shown), w = st.width(text, it.px, it.font);
+      const x = -it.w / 2;
+      ctx.fillStyle = color;
+      ctx.fillRect(x - it.px * 0.07, -it.px * 0.58, w + it.px * 0.14, it.px * 1.12);
+      ctx.shadowColor = "transparent";
+      ctx.textAlign = "left"; ctx.fillStyle = "#111111";
+      ctx.fillText(text, x, 0);
+      if (look.cursor) { ctx.fillStyle = st.colors.accent; ctx.fillRect(x + w + it.px * 0.18, -it.px * 0.5, it.px * 0.32, it.px); }
+    },
+  };
+
+  // ---------------------------------------------------------------------------------------------------------------
+  // The engine.
+  // ---------------------------------------------------------------------------------------------------------------
+
+  // o: { size (base point size; a point is ~3.4 px), family() (the CSS font family, or null for each style's own),
+  //      colors (CSS colours to pair up), styles (names to mix), mix ("line": a style per line, "song": one per song) }
+  // getSong(): { playing, title, artist, sync, lines: [{t, w}] }; nowMs(): the song position to draw.
+  function renderer(o, getSong, nowMs) {
+    const colors = o.colors && o.colors.length ? o.colors : COLORS;
+    const names = (o.styles || []).filter(n => styles[n]);
+    const use = names.length ? names : Object.keys(styles);
+    const meas = document.createElement("canvas").getContext("2d");
+    meas.textAlign = "center"; meas.textBaseline = "middle";
+    let cur = null, key = "";
+
+    const fontOf = (px, fam, weight) => `${weight ? weight + " " : ""}${px}px ${fam}`;
+    const styleOf = (song, at) => {
+      if (use.length === 1) return use[0];
+      const pickAt = k => use[hash(`${song.title}\0${song.artist}\0${o.mix === "song" ? "" : k}\0style`) % use.length];
+      const s = pickAt(at);
+      if (o.mix === "song" || at === 0 || s !== pickAt(at - 1)) return s;
+      return use[(use.indexOf(s) + 1) % use.length]; // not the same style twice in a row
+    };
+
+    function layout(song, at, W, H) {
+      const lines = song.lines, text = String(lines[at].w || "").replace(/♪/g, "").trim();
+      if (!text) return null;
+      const t0 = lines[at].t, t1 = at + 1 < lines.length ? lines[at + 1].t : t0 + 5000;
+      const name = styleOf(song, at), S = styles[name];
+      const fam = (S.keepFont && S.font) || (o.family && o.family()) || S.font || FALLBACK, weight = S.weight || "";
+      const rnd = random(hash(`${song.title}\0${song.artist}\0${at}`)), pick = a => a[Math.floor(rnd() * a.length)];
+      const words = text.toLocaleUpperCase().split(/\s+/).filter(Boolean);
+      const width = (s, px, f) => { meas.font = fontOf(px, f || fam, weight); return meas.measureText(s).width; };
+      // When each word comes in: about 0.28 s a word, by length, within 85% of the line's time.
+      const weightOf = x => x.length + 2, all = words.reduce((a, x) => a + weightOf(x), 0) || 1;
+      const span = Math.min(Math.max(300, (t1 - t0) * 0.85), 280 * words.length + 200);
+      const times = []; let done = 0;
+      for (const x of words) { times.push(t0 + span * done / all); done += weightOf(x); }
+      const c0 = Math.floor(rnd() * colors.length);
+      const main = colors[c0], accent = colors[(c0 + 1) % colors.length];
+      const flash = main.toUpperCase() === "#FFFFFF" ? colors[(c0 + 2) % colors.length] : "#FFFFFF";
+      const L = {
+        text, words, t0, t1, end: t0 + span, times, W, H, base: o.size * 3.4, rnd, pick, width, family: fam,
+        // Rows of words [from, to): at most `most` words or `letters` letters (a longer word gets a row of its own).
+        rowsOf(from, to, most = 2, letters = 13) {
+          const rows = [];
+          for (let k = from; k < to; k++) {
+            const r = rows[rows.length - 1];
+            if (r && r.to - r.from < most && words.slice(r.from, k + 1).join(" ").length <= letters) r.to = k + 1;
+            else rows.push({ from: k, to: k + 1 });
+          }
+          return rows;
+        },
+        // Words of rows {from, to, f (size factor)} as items, rows stacked around 0; align: "center", "left", "right",
+        // "stairs" (rows step right up to the widest), "mirror" (the other way).
+        placeRows(rows, base, align) {
+          for (const r of rows) { r.px = base * r.f; r.w = width(words.slice(r.from, r.to).join(" "), r.px); }
+          const total = rows.reduce((a, r) => a + r.px * 0.95, 0), bw = Math.max(...rows.map(r => r.w));
+          const big = rows.findIndex(r => r.w === bw);
+          const items = []; let y = -total / 2;
+          rows.forEach((r, k) => {
+            y += r.px * 0.95;
+            let x = align === "left" ? -bw / 2 : align === "right" ? bw / 2 - r.w
+              : align === "stairs" || align === "mirror" ? ((align === "stairs") === (k < big) ? bw / 2 - r.w : -bw / 2) : -r.w / 2;
+            const space = width(" ", r.px);
+            for (let i = r.from; i < r.to; i++) {
+              const ww = width(words[i], r.px);
+              items.push({ word: i, text: words[i], cx: x + ww / 2, cy: y - r.px * 0.35, px: r.px, w: ww, row: k });
+              x += ww + space;
+            }
+          });
+          return items;
+        },
+      };
+      const out = S.layout(L);
+      const st = {
+        name, S, family: fam, weight, items: out.items, t0, t1, base: L.base, width,
+        colors: { main, accent, flash }, extra: out,
+        entrance: out.entrance,
+        swapAt: out.swap !== false && t1 - t0 > 3500 && rnd() < 0.5 ? t0 + (t1 - t0) * 0.6 : Infinity,
+      };
+      for (const it of st.items) {
+        it.t ??= times[it.word] ?? t0; it.rot ??= 0; it.font ??= fam;
+        it.w = width(it.text, it.px, it.font);
+        meas.font = fontOf(it.px, it.font, weight);
+        const m = meas.measureText(it.text);
+        it.ink = [-(m.actualBoundingBoxLeft || m.width / 2), -(m.actualBoundingBoxAscent || it.px * 0.45),
+          m.actualBoundingBoxRight || m.width / 2, m.actualBoundingBoxDescent || it.px * 0.45];
+      }
+      // The ink of every word through its animation (sampled), shadow included; then of the block as it moves.
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (const it of st.items) {
+        for (const ms of [t0, ...[0, 20, 45, 80, 120, 160, 220, 300, 450, 700, 1200].map(a => it.t + a), t1 - 1]) {
+          const a = look(st, it, ms);
+          if (!a) continue;
+          const sc = a.sc ?? 1, pad = (a.pad || 0) + it.px * 0.16 + Math.abs(a.split || 0), r = it.rot + (a.rot || 0);
+          const [l, t, rr, b] = it.ink, c = Math.cos(r), s = Math.sin(r);
+          for (const [u, v] of [[l - pad, t - pad], [rr + pad, t - pad], [l - pad, b + pad], [rr + pad, b + pad]]) {
+            const X = it.cx + (a.dx || 0) + (u * c - v * s) * sc, Y = it.cy + (a.dy || 0) + (u * s + v * c) * sc;
+            x0 = Math.min(x0, X); x1 = Math.max(x1, X); y0 = Math.min(y0, Y); y1 = Math.max(y1, Y);
+          }
+        }
+      }
+      if (!isFinite(x0)) return null;
+      st.tilt = out.tilt ?? (rnd() - 0.5) * 9 * DEG;
+      st.zoom = out.zoom ?? 0.06;
+      let zmax = 1, shake = 0, brot = 0;
+      for (let k = 0; k <= 8; k++) {
+        const b = blockAt(st, k / 8, t0 + (t1 - t0) * k / 8);
+        zmax = Math.max(zmax, b.zoom); shake = Math.max(shake, b.shake || 0, Math.abs(b.dx || 0), Math.abs(b.dy || 0)); brot = Math.max(brot, Math.abs(b.rot || 0));
+      }
+      st.cx = (x0 + x1) / 2; st.cy = (y0 + y1) / 2;
+      const bw2 = (x1 - x0) / 2, bh2 = (y1 - y0) / 2, ang = Math.abs(st.tilt) + brot;
+      const c = Math.abs(Math.cos(ang)), s = Math.abs(Math.sin(ang));
+      const reachX = (bw2 * c + bh2 * s) * zmax, reachY = (bw2 * s + bh2 * c) * zmax;
+      st.fit = Math.min(1, (W * SAFE - shake) / reachX, (H * SAFE - shake) / reachY);
+      // Moved a little within what room is left.
+      st.jx = (rnd() - 0.5) * 2 * Math.max(0, W * SAFE - shake - reachX * st.fit) * 0.6;
+      st.jy = (rnd() - 0.5) * 2 * Math.max(0, H * SAFE - shake - reachY * st.fit) * 0.6;
+      st.reach = [reachX * st.fit + shake, reachY * st.fit + shake];
+      return st;
+    }
+
+    const blockAt = (st, prog, ms) => {
+      const b = st.S.block ? st.S.block(prog, ms, st) : {};
+      return { zoom: b.zoom ?? 1 + st.zoom * clamp01(prog), dx: b.dx || 0, dy: b.dy || 0, rot: b.rot || 0, shake: b.shake || 0 };
+    };
+    function look(st, it, ms) {
+      return st.S.animate ? st.S.animate(it, ms, st) : entranceLook(it, ms, st.entrance);
+    }
+    function colorOf(st, role, ms) {
+      const swapped = ms >= st.swapAt;
+      if (role === "main") return swapped ? st.colors.accent : st.colors.main;
+      if (role === "accent") return swapped ? st.colors.main : st.colors.accent;
+      if (role === "flash") return st.colors.flash;
+      return role || st.colors.main;
+    }
+
+    function current(W, H) {
+      const song = getSong();
+      if (!song || !song.playing || song.sync !== "LINE_SYNCED" || !Array.isArray(song.lines) || !song.lines.length) return null;
+      const at = lineAt(song.lines, nowMs());
+      if (at < 0) return null;
+      const k = `${song.title}\0${song.artist}\0${at}\0${song.lines[at].t}\0${W | 0}x${H | 0}`;
+      if (k !== key) { key = k; cur = layout(song, at, W, H); }
+      return cur;
+    }
+
+    // Draws the line playing into ctx (W x H). Returns whether anything was drawn.
+    function draw(ctx, W, H, msOverride) {
+      const st = current(W, H);
+      if (!st) return false;
+      const ms = msOverride ?? nowMs();
+      const b = blockAt(st, (ms - st.t0) / Math.max(1, st.t1 - st.t0), ms);
+      ctx.save();
+      ctx.translate(W / 2 + st.jx + b.dx, H / 2 + st.jy + b.dy); ctx.rotate(st.tilt + b.rot);
+      ctx.scale(b.zoom * st.fit, b.zoom * st.fit);
+      ctx.translate(-st.cx, -st.cy);
+      for (const it of st.items) {
+        const a = look(st, it, ms);
+        if (!a) continue;
+        const sc = a.sc ?? 1;
+        ctx.save();
+        ctx.globalAlpha = clamp01(a.alpha ?? 1);
+        ctx.translate(it.cx + (a.dx || 0), it.cy + (a.dy || 0)); ctx.rotate(it.rot + (a.rot || 0)); ctx.scale(sc, sc);
+        ctx.font = fontOf(it.px, it.font, st.weight);
+        ctx.textBaseline = "middle"; ctx.textAlign = "center";
+        ctx.shadowColor = "rgba(0,0,0,0.45)"; ctx.shadowBlur = it.px * 0.12; ctx.shadowOffsetY = it.px * 0.04;
+        const color = colorOf(st, a.color ?? it.color, ms);
+        if (st.S.paint) st.S.paint(ctx, it, a, color, st);
+        else { ctx.fillStyle = color; ctx.fillText(it.text, 0, 0); }
+        ctx.restore();
+      }
+      ctx.restore();
+      return true;
+    }
+
+    return {
+      draw,
+      // The line playing's layout, for tests: { style, t0, t1, words: [t...], reach: [x, y] from the centre, fit }.
+      info(W, H) {
+        const st = current(W, H);
+        return st && { style: st.name, t0: st.t0, t1: st.t1, times: st.items.map(it => it.t), reach: st.reach, fit: st.fit, center: [W / 2 + st.jx, H / 2 + st.jy] };
+      },
+    };
+  }
+
+  window.LaioLyrics = { renderer, styles, lineAt, SAFE };
+})();

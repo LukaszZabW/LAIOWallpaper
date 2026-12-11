@@ -1,0 +1,86 @@
+# Moving lyrics: engine and styles
+
+The "lyricsPop" scene widget draws the line playing as moving lettering. The code is in
+`src/LAIOWallpaper.Host/web/lyricsengine.js` (the engine and the styles) and `web/scenewidgets.js` (the widget,
+which hands the engine a scene layer to draw into).
+
+## Using it
+
+In `sceneWidgets` (see `config.example.json`), a `lyricsPop` widget takes:
+
+| field | meaning |
+|---|---|
+| `styles` | names to mix, e.g. `["classic", "glitch"]`; all of them when left out |
+| `mix` | `"line"` (default): a style per line, never the same twice in a row; `"song"`: one style per song |
+| `size` | base point size (a point is about 3.4 scene px); styles make words bigger or smaller from it |
+| `font` | an installed font (`"Impact"`) or a scene font file (`"fonts/Lazer84.ttf"`); each style's own when left out |
+| `colors` | CSS colours; each line takes a pair (main, accent) and a flash colour from them |
+| `lead` | ms to show lyrics early, for the delay from Spotify (default 250) |
+
+Each line's choices (style, layout, tilt, colours) come from a seed of the song title, artist and line number, so the
+same song always looks the same.
+
+## Styles
+
+| name | look |
+|---|---|
+| `classic` | stacked rows of mixed sizes (stairs, mirrored stairs, centred, one big word, a word up the side); words pop, slide or zoom in |
+| `oneword` | one big word at a time, slammed in with a shake; each word replaces the last |
+| `karaoke` | the whole line shows dim; each word lights up and hops as it is sung |
+| `outline` | words come in as outlines that fill from the left |
+| `glitch` | words land with a red/cyan split that jitters and settles, and glitch again now and then |
+| `typewriter` | typed letter by letter on strips of tape, with a blinking cursor (always a monospaced font) |
+
+## Writing a style
+
+A style is an object in `styles` in `lyricsengine.js`. The engine does the shared work, so a style never has to
+handle timing, colours or fitting:
+
+- **Timing.** Spotify gives only when each line starts. The engine spreads the words at singing pace (about 0.28 s a
+  word, weighted by length, within 85% of the time to the next line) and gives every word a start time.
+- **Colours.** Each line gets `main`, `accent` and `flash` colours, sometimes swapped halfway through a long line.
+- **Fit.** The engine samples every word's look through its animation (and the block's motion), measures the real ink,
+  and scales the line to stay inside the safe area (6% in from each edge). Effects such as the scene's colour split
+  shift the picture by a few percent.
+
+The style supplies:
+
+- `layout(L)` → `{ items, tilt?, zoom?, swap?, ...anything the style needs later }`
+  - `L` has `words` (capitals), `times` (each word's start), `t0`, `t1` (this line and the next), `end` (the last
+    word's start), `W`, `H` (the layer in px), `base` (the base size in px), `rnd()` and `pick(array)` (seeded),
+    `width(text, px)`, `rowsOf(from, to, mostWords = 2, letters = 13)`, and `placeRows(rows, base, align)`.
+    `align` is `center`, `left`, `right`, `stairs` or `mirror`. Each row gets a size factor `f`.
+  - Each item is `{ text, word (its index, for its start time), cx, cy (its centre), px, rot?, color? }`. `color` is a
+    role (`"main"`, `"accent"`, `"flash"`) or a CSS colour. A style may set its own fields on items (for example
+    `end`).
+  - `tilt`: radians, or leave it out for a random ±4.5°. `zoom`: how much the block grows while the line lasts
+    (default 0.06). `swap: false` keeps colours from swapping.
+- `animate(item, ms, st)` → `null` (not drawn yet, or not any more) or
+  `{ sc, dx, dy, rot, alpha, color, pad, ... }`. `pad` is extra px around the ink, for strokes and offsets. Without
+  it, words pop in using `st.entrance`.
+- `paint(ctx, item, look, color, st)`, optional: draws the word at the origin (centred, middle baseline) with
+  whatever `animate` returned. Without it, the text is filled in `color`.
+- `block(prog, ms, st)`, optional → `{ zoom, dx, dy, rot, shake }` for the whole line. `shake` is the most px the
+  block moves sideways, so the fit leaves room for it.
+- `font`, `keepFont`, `weight`, optional: the style's font (used when the widget sets none), whether it wins over
+  the widget's, and a CSS weight.
+
+## Testing
+
+`tools/lyrics-preview.html` runs the engine on made-up lyrics. Serve the repo root
+(`python -m http.server 8765 --bind 127.0.0.1`) and open `http://127.0.0.1:8765/tools/lyrics-preview.html`.
+
+- Pick a style or font from the bar at the top.
+- In the console, `check()` draws every line of every style every 33 ms and counts frames whose ink comes within 3% of
+  the edge. It should report 0 hits for every style.
+- `sheet(line, ms)` draws every style side by side.
+
+`tools/songfeed/fakesong.py` and `push.py` stand in for the Trakt server's Spotify feed with made-up songs. Point a
+test config's `songServer` at `http://127.0.0.1:6072`. Never test with real lyrics or titles in logs or screenshots.
+
+## Next: zones (planned)
+
+Text areas become zones drawn in the app: rectangles `{ x, y, w, h, angle, depth (behind a scene layer or on top),
+kinds: ["lyrics", "title", "artist", ...] }`. One full-scene canvas layer per depth draws them all, so zones can move
+on the live wallpaper without a reload; each line picks one of the lyric zones by the seed. The current single
+`lyricsPop` box becomes one zone.
