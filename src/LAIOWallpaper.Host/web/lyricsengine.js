@@ -81,8 +81,13 @@
   const noise = (ms, step, seed) => { const v = Math.sin((Math.floor(ms / step) + seed * 17.13) * 12.9898) * 43758.5453; return (v - Math.floor(v)) * 2 - 1; };
 
   // A keyword's effect on a word's look `a` (from the style) at `ms`. `halo`: room the effect needs around the ink.
+  // A keyword comes in like any word and switches to its colour and effect SWITCH ms later, with a kick; as it does,
+  // the words already on screen take its colour and a glow (its shake or beat, for those) for WASH ms (washLook).
+  const SWITCH = 180, WASH = 900;
   function keywordLook(a, it, ms) {
     const k = it.kw, age = ms - it.t, px = it.px, seed = it.word || 0;
+    if (age < SWITCH) return a;
+    { const e = clamp01((age - SWITCH) / 320); a.sc = (a.sc ?? 1) * (1 + 0.22 * (1 - e) * (1 - e)); }
     // No colour of its own: the line's other colour (its accent, or the third one on an accent word), so it stands out
     // and still matches. The white pop as a word comes in stays.
     if (k.color) { a.color = k.color; a.kwColor = true; }
@@ -666,6 +671,7 @@
       if (it.band && look.band > 0) {
         const { l, r } = it.band, x0 = l - it.cx - it.px * 0.35, w = (r - l + it.px * 0.7);
         ctx.save();
+        const k = 1 / (look.sc || 1); ctx.scale(k, k); // the band stays its size when its first word pops or kicks
         ctx.shadowColor = "rgba(0,0,0,0.35)"; ctx.shadowBlur = it.px * 0.15; ctx.shadowOffsetY = it.px * 0.05;
         ctx.fillStyle = back; ctx.fillRect(x0 + it.px * 0.25, -it.px * 0.38, w * clamp01(look.band * 1.2 - 0.2), it.px * 0.95);
         ctx.fillStyle = bandCol; ctx.fillRect(x0, -it.px * 0.62, w * look.band, it.px * 1.2);
@@ -1258,17 +1264,24 @@
             r.w = width(" ", r.px) * (r.to - r.from - 1);
             for (let i = r.from; i < r.to; i++) r.w += wOf(i, r.px);
           }
-          const total = rows.reduce((a, r) => a + r.px * 0.95, 0), bw = Math.max(...rows.map(r => r.w));
+          // Words in brackets after a line hang off it as an add-on: a tag tucked under the end of the line's last row,
+          // sticking out to the right and tilted up 7° (a second row of them under the first, from the same place).
+          const allAside = r => { for (let i = r.from; i < r.to; i++) if (!toks[i].aside) return false; return true; };
+          rows.forEach((r, k) => { r.tag = k > 0 && allAside(r) && (rows[k - 1].tag || !allAside(rows[k - 1])); });
+          const step = r => (r.tag ? r.px * ASIDE * 0.9 : r.px * 0.95), TAG = -7 * DEG;
+          const total = rows.reduce((a, r) => a + step(r), 0), bw = Math.max(...rows.filter(r => !r.tag).map(r => r.w));
           const big = rows.findIndex(r => r.w === bw);
-          const items = []; let y = -total / 2;
+          const items = []; let y = -total / 2, lastX = 0, lastW = 0, tagX = null;
           rows.forEach((r, k) => {
-            y += r.px * 0.95;
+            y += step(r);
             let x = align === "left" ? -bw / 2 : align === "right" ? bw / 2 - r.w
               : align === "stairs" || align === "mirror" ? ((align === "stairs") === (k < big) ? bw / 2 - r.w : -bw / 2) : -r.w / 2;
-            const space = width(" ", r.px);
+            if (r.tag) x = tagX ??= lastX + lastW - r.w * 0.25; else { tagX = null; lastX = x; lastW = r.w; }
+            const x0 = x, space = width(" ", r.px) * (r.tag ? 0.85 : 1);
             for (let i = r.from; i < r.to; i++) {
-              const ww = wOf(i, r.px);
-              items.push({ word: i, text: words[i], cx: x + ww / 2, cy: y - r.px * 0.35, px: r.px * size(i), w: ww, row: k, sized: true,
+              const ww = wOf(i, r.px), cx = x + ww / 2;
+              items.push({ word: i, text: words[i], cx, cy: y - r.px * (r.tag ? ASIDE : 1) * 0.35 + (r.tag ? (cx - x0) * Math.tan(TAG) : 0),
+                px: r.px * size(i), w: ww, row: k, sized: true, ...(r.tag ? { rot: TAG, tag: true } : {}),
                 ...(lookOf(i) ? { font: lookOf(i).font, weight: lookOf(i).weight, quoted: toks[i].quote } : {}) });
               x += ww + space;
             }
@@ -1303,6 +1316,8 @@
         it.ink = [-(m.actualBoundingBoxLeft || m.width / 2), -(m.actualBoundingBoxAscent || it.px * 0.45),
           m.actualBoundingBoxRight || m.width / 2, m.actualBoundingBoxDescent || it.px * 0.45];
       }
+      st.washes = st.items.filter(it => it.kw && !it.kw.own).map(it => ({ item: it, t: it.t + SWITCH, color: it.kw.color && isHex(it.kw.color) ? it.kw.color : null, effect: it.kw.effect }))
+        .filter((w, k, all) => all.findIndex(x => x.item.word === w.item.word) === k); // a word drawn as several items washes once
       // The ink of every word through its animation (sampled), shadow included; then of the block as it moves.
       let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
       for (const it of st.items) {
@@ -1352,9 +1367,25 @@
       const b = st.S.block ? st.S.block(prog, ms, st) : {};
       return { zoom: b.zoom ?? 1 + st.zoom * clamp01(prog), dx: b.dx || 0, dy: b.dy || 0, rot: b.rot || 0, shake: b.shake || 0 };
     };
+    // The words on screen as a keyword switches (keywordLook): its colour (or the tint, for one without), most at
+    // first and gone in WASH ms, with a glow, and a shake for a shaking or glitching keyword, a beat for a pulsing or
+    // big one. Each keyword word washes once; the hook doesn't (it comes too often).
+    function washLook(st, it, ms, a) {
+      let w = null;
+      for (const x of st.washes) if (x.item !== it && ms >= x.t && ms < x.t + WASH && ms >= it.t) w = x;
+      if (!w) return a;
+      const e = Math.pow(1 - (ms - w.t) / WASH, 2), c = w.color || st.colors.accent;
+      a = { ...a, wash: { color: c, k: 0.8 * e } };
+      if (!a.glow && isHex(c)) { a.glow = c; a.halo = Math.max(a.halo || 0, it.px * 0.25 * e); }
+      if (w.effect === "shake" || w.effect === "glitch") {
+        a.dx = (a.dx || 0) + it.px * 0.04 * e * noise(ms, 40, (it.word || 0) + 3); a.dy = (a.dy || 0) + it.px * 0.04 * e * noise(ms, 40, (it.word || 0) + 11);
+      } else if (w.effect === "pulse" || w.effect === "big") a.sc = (a.sc ?? 1) * (1 + 0.1 * e);
+      return a;
+    }
     function look(st, it, ms) {
       let a = st.S.animate ? st.S.animate(it, ms, st) : entranceLook(it, ms, st.entrance);
       if (!a) return a;
+      if (st.washes && st.washes.length && !it.kw) a = washLook(st, it, ms, a);
       if (it.kw) a = keywordLook({ ...a }, it, ms);
       if (it.mk) a = markLook(it.kw ? a : { ...a }, it, ms);
       if (it.hold && ms >= it.t) a = holdLook(it.kw || it.mk ? a : { ...a }, it, ms);
@@ -1420,6 +1451,7 @@
             ctx.shadowBlur = it.px * (0.12 + 0.22 * snd.loud); ctx.shadowOffsetY = it.px * 0.04 * (1 - snd.loud);
           }
         }
+        if (a.wash && isHex(color)) color = mixHex(color, a.wash.color, a.wash.k); // a keyword switching: its colour on the line
         if (a.glow) { // soft: the colour at half strength, close to the letters
           const g = a.glow === true ? color : a.glow === "tint" ? st.colors.accent : a.glow, m = /^#([0-9a-f]{6})$/i.exec(g);
           ctx.shadowColor = m ? `rgba(${parseInt(m[1].slice(0, 2), 16)},${parseInt(m[1].slice(2, 4), 16)},${parseInt(m[1].slice(4), 16)},0.5)` : g;

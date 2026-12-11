@@ -48,7 +48,7 @@ mark on the word. Inside a word `'` `-` `*` `/` stay (`don't`, `twenty-one`, `f*
 | mark | what it does |
 |---|---|
 | a phrase ends (`, . ; : ! ? -` a closing bracket or quote, a line's end in a joined block) | rows break there |
-| in brackets: a backing vocal or an ad-lib | smaller (65%), a touch dimmer and in a colour of its own (the song's tint turned a third of the way round the colour wheel or more: blue gives coral, pink periwinkle, violet peach), moved after its line's other words on a row of its own, and comes in after them ("(oh) I love you" shows I LOVE YOU, then OH below); a line all in brackets stays as it is |
+| in brackets: a backing vocal or an ad-lib | smaller (65%), a touch dimmer and in a colour of its own (the song's tint turned a third of the way round the colour wheel or more: blue gives coral, pink periwinkle, violet peach), moved after its line's other words and comes in after them; where words sit in rows (`placeRows`) it hangs off the line as an add-on: a tag tucked under the end of its last row, sticking out to the right and tilted up 7° ("(oh) I love you" shows I LOVE YOU with a small OH hanging off the end); a line all in brackets stays as it is |
 | in quotes | the line's other colour, and read as spoken: a bold italic serif 8% bigger where words sit in rows (`placeRows`, measured in that font); where the area has a font of its own or the style keeps its own (`keepFont`), that font in italic; a word a style lays out alone keeps its font, in italic, so it fits the room it was given |
 | `!` | shouted: the word with the `!` lands with a punch and a short shake, leans back 5° and glows in the tint; where words sit in rows it is a wide black sans (Segoe UI Black) 15% bigger, or with a font of the area's or the style's own, that font at its heaviest (a word in quotes keeps its spoken font) |
 | `?` | wonders: the word with the `?` is in the tint's light colour and sways as it comes in (7°), then slowly (2.5°) for as long as it shows; where words sit in rows it is a thin, light sans (Segoe UI Light) 10% bigger, or with a font of the area's or the style's own, that font at its lightest (5% bigger); a word a style lays out alone goes light in its own font |
@@ -198,6 +198,11 @@ Effects (`keywordLook` in `lyricsengine.js`): `glow` (soft, close to the letters
 `rainbow`, `glitch`, or none (colour only). A keyword without a colour takes the song's tint, so it stands out and
 still matches. Effects keep the word in place, so the block stays put. An effect changes the word's look after the
 style's, so the engine's fit counts it (`halo` is the room it needs).
+
+A keyword comes in like any other word and switches to its colour and effect 180 ms later (`SWITCH`), with a kick
+(22% bigger, easing back over 320 ms). As it switches, the words already on screen take its colour (or the tint, for
+one without), 80% at first and gone in 900 ms (`WASH`, `washLook`), with a glow, and a short shake for a `shake` or
+`glitch` keyword, a beat for a `pulse` or `big` one. Each keyword word washes the line once; the hook doesn't.
 
 ## Text areas (zones)
 
