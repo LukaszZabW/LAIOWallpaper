@@ -10,7 +10,8 @@
 // attach() then sets those properties from the host's {t:"song"} messages: the song and line-timed lyrics from the
 // Trakt server's Spotify feed.
 //
-// Widget fields: widget ("title", "artist", "song" = title · artist, "lyrics", "lyricsNext"), x and y (the text's
+// Widget fields: widget ("title", "artist", "song" = title · artist, "lyrics", "lyricsNext", "lyricsPop": the line
+// playing as moving lettering, see below), x and y (the text's
 // anchor, 0-1 across and down the scene), valign ("top": y is the top of the text and more lines go down; "bottom":
 // they go up; "center", the default: both ways), size (point size in scene pixels), behind, style, align ("left", "center",
 // "right"), width (0-1 of the scene: longer text wraps), rows (most lines, 1-4; text beyond ends in "…"), color
@@ -18,8 +19,16 @@
 // "fonts/Lazer84.ttf", or an installed font by name, e.g. "Impact"), effectsFrom (a layer whose effects the text gets too, e.g. the scene's audio-reactive colour
 // split), shadow (true/false), angle (degrees, counter-clockwise), brightness, upper (true: capitals), box (a
 // background colour, "r g b": a caption box around the text) and boxPadding (its margin, in the text's height; 0.5).
+//
+// "lyricsPop" is drawn by this page rather than as WE text (a WebWallGL patch: a text layer with "laiocanvas" is drawn
+// by window.__laioCanvas[name]), still in the scene's layer stack and with the layer's effects. The line playing is
+// set in capitals in short staggered rows; its words pop in one by one across the line's time (Spotify gives line
+// times only, so the words are spread by length), the block slowly zooms while the line lasts, and the biggest row
+// takes the next colour of "colors" on each line. Fields: x, y (the block's centre), width (0-1), size (the base point
+// size; rows are bigger or smaller), font (an installed font, e.g. "Impact"), colors (CSS colours: the first for every
+// word, the list in turn for each line's biggest row), behind, effectsFrom, angle, alpha.
 (() => {
-  const KINDS = ["title", "artist", "song", "lyrics", "lyricsNext"];
+  const KINDS = ["title", "artist", "song", "lyrics", "lyricsNext", "lyricsPop"];
 
   // The text script of widget i. WE calls update() every frame for a text layer's "text" value and shows what it
   // returns; applyUserProperties() gets the page's setProperties() values.
@@ -61,6 +70,7 @@ export function update(value) {
       upper: w.upper === true,
       box: typeof w.box === "string" && /^\s*[\d.]+\s+[\d.]+\s+[\d.]+\s*$/.test(w.box) ? w.box.trim() : null,
       boxPadding: num(w.boxPadding, 0.5, 0, 3),
+      colors: (Array.isArray(w.colors) ? w.colors : []).filter(c => typeof c === "string" && /^#[0-9a-f]{3,8}$/i.test(c)).slice(0, 8),
     }));
   }
 
@@ -77,10 +87,11 @@ export function update(value) {
       const base = tpl ? JSON.parse(JSON.stringify(tpl)) : { font: "systemfont_segoeui", color: "1 1 1", brightness: 1, alpha: 1 };
       for (const k of ["parent", "attachment", "instance", "effects", "animationlayers", "config", "dependencies"]) delete base[k];
       for (const k of Object.keys(base)) base[k] = plain(base[k]);
-      const alpha = w.alpha ?? (typeof base.alpha === "number" ? base.alpha : 1);
+      const pop = w.widget === "lyricsPop";
+      const alpha = w.alpha ?? (pop ? 1 : typeof base.alpha === "number" ? base.alpha : 1);
       // A point is about 3.4 scene pixels high in WebWallGL; rows of 1.3 lines' height each, plus room for effects. The
       // box is centred on the anchor, so text that hangs from it (or stands on it) needs twice the height.
-      const boxH = w.size * 3.4 * 1.3 * w.rows * (w.valign === "center" ? 1 : 2) + w.size * 2;
+      const boxH = pop ? w.size * 3.4 * 4.6 : w.size * 3.4 * 1.3 * w.rows * (w.valign === "center" ? 1 : 2) + w.size * 2;
       const o = Object.assign(base, {
         id: ++id, name: `LAIO ${w.widget}`, visible: true,
         // WE's scene space: origin at the bottom left, y up. The origin is the text's anchor: "top" text hangs from it.
@@ -93,8 +104,10 @@ export function update(value) {
         limitwidth: true, maxwidth: Math.round(w.width * W * 0.9), limitrows: true, maxrows: w.rows, limituseellipsis: true,
         alpha: 0, text: { value: "", script: script(i, alpha) },
       });
-      if (w.color) o.color = w.color;
-      if (w.font) o.font = w.font;
+      if (pop) Object.assign(o, { laiocanvas: `laio_k${i}`, text: { value: " " }, alpha, color: "1 1 1", castshadow: false,
+        verticalalign: "center", horizontalalign: "center", limitwidth: false, limitrows: false });
+      else if (w.color) o.color = w.color;
+      if (w.font && !pop) o.font = w.font;
       if (w.shadow != null) o.castshadow = w.shadow;
       if (w.brightness != null) o.brightness = w.brightness;
       // A caption box: WE's text background, fitted to the lines by a WebWallGL patch (laiobackgroundfit, in px).
@@ -204,10 +217,104 @@ export function update(value) {
       if (Object.keys(changed).length) inst.setProperties(changed);
     };
     setInterval(push, 100);
+    widgets.forEach((w, i) => { if (w.widget === "lyricsPop") popLayer(w, i, () => song, () => song ? song.progressMs + (performance.now() - anchor) : 0); });
     return {
       update(d) { song = d; anchor = performance.now() - (+d.age || 0); push(); },
       state: () => ({ widgets: widgets.length, playing: !!song?.playing, sync: song?.sync || null, lines: song?.lines?.length || 0, shown: last.map(v => v ? v.length : 0) }),
     };
+  }
+
+  // A "lyricsPop" widget: lays out the line playing and draws it into its layer (window.__laioCanvas[laio_k<i>]).
+  function popLayer(w, i, getSong, nowMs) {
+    const POP = 150, FPS = 30;
+    const family = `"${w.font || "Impact"}", Impact, "Arial Black", sans-serif`;
+    const colors = w.colors.length ? w.colors : ["#FFD60A", "#FFFFFF", "#FF5FA2"];
+    const meas = document.createElement("canvas").getContext("2d");
+    let cur = null, key = "", lineNo = 0, drawn = false, lastBump = 0;
+    const layer = { frame: 0, draw };
+    (window.__laioCanvas ??= {})[`laio_k${i}`] = layer;
+
+    // Rows of at most two words or ~13 letters; sizes vary by row; rows above the widest one align to its right edge,
+    // rows below to its left, like stacked edit captions.
+    function layout(text, t0, t1, W, H) {
+      const words = text.toLocaleUpperCase().split(/\s+/).filter(Boolean);
+      const rows = [];
+      for (const word of words) {
+        const r = rows[rows.length - 1];
+        if (r && r.length < 2 && (r.join(" ") + " " + word).length <= 13) r.push(word); else rows.push([word]);
+      }
+      const base = w.size * 3.4, pattern = [0.78, 1.25, 0.9, 1.1];
+      let out = rows.map((r, k) => ({ words: r, px: base * pattern[k % pattern.length] }));
+      const widthOf = (r, px) => { meas.font = `${px}px ${family}`; return meas.measureText(r.words.join(" ")).width; };
+      // Room for the slow zoom (6%) and the pop (words start 50% bigger) inside the layer's box.
+      for (const r of out) { r.w = widthOf(r, r.px); if (r.w > W * 0.82) { r.px *= W * 0.82 / r.w; r.w = widthOf(r, r.px); } }
+      const lh = r => r.px * 0.95;
+      let total = out.reduce((a, r) => a + lh(r), 0);
+      if (total > H * 0.78) { const f = H * 0.78 / total; for (const r of out) { r.px *= f; r.w = widthOf(r, r.px); } total *= f; }
+      const big = out.reduce((b, r, k) => (r.w > out[b].w ? k : b), 0), bw = out[big].w;
+      let y = -total / 2 + out[0].px * 0.08, letters = 0, all = words.join("").length || 1;
+      const span = Math.min(Math.max(400, t1 - t0), 650 * words.length + 400) * 0.8;
+      const placed = [];
+      out.forEach((r, k) => {
+        y += lh(r);
+        let x = k === big ? -bw / 2 : k < big ? bw / 2 - r.w : -bw / 2;
+        meas.font = `${r.px}px ${family}`;
+        const space = meas.measureText(" ").width;
+        for (const word of r.words) {
+          const ww = meas.measureText(word).width;
+          placed.push({ text: word, x, y: y - r.px * 0.12, w: ww, px: r.px, t: t0 + span * letters / all,
+            color: k === big ? colors[lineNo % colors.length] : colors[0] });
+          letters += word.length; x += ww + space;
+        }
+      });
+      return { words: placed, t0, t1 };
+    }
+
+    function current(W, H) {
+      const song = getSong();
+      if (!song || !song.playing || song.sync !== "LINE_SYNCED" || !Array.isArray(song.lines)) return null;
+      const ms = nowMs(), at = lineAt(song.lines, ms);
+      if (at < 0) return null;
+      const text = String(song.lines[at].w || "").replace(/♪/g, "").trim();
+      if (!text) return null;
+      const t0 = song.lines[at].t, t1 = at + 1 < song.lines.length ? song.lines[at + 1].t : t0 + 5000;
+      const k = `${song.title}\0${at}\0${t0}\0${W | 0}x${H | 0}`;
+      if (k !== key) { key = k; lineNo++; cur = layout(text, t0, t1, W, H); }
+      return cur;
+    }
+
+    function draw(ctx, W, H) {
+      const st = current(W, H);
+      drawn = !!st;
+      if (!st) return;
+      const ms = nowMs();
+      const zoom = 1 + 0.06 * Math.min(1, Math.max(0, (ms - st.t0) / Math.max(1, st.t1 - st.t0)));
+      ctx.save();
+      ctx.translate(W / 2, H / 2); ctx.scale(zoom, zoom);
+      ctx.textBaseline = "alphabetic"; ctx.textAlign = "left";
+      for (const wd of st.words) {
+        const p = (ms - wd.t) / POP;
+        if (p < 0) continue;
+        const e = Math.min(1, p), s = 1 + 0.5 * Math.pow(1 - e, 3);
+        ctx.save();
+        ctx.globalAlpha = Math.min(1, e * 1.8);
+        ctx.translate(wd.x + wd.w / 2, wd.y - wd.px * 0.35); ctx.scale(s, s);
+        ctx.font = `${wd.px}px ${family}`;
+        ctx.shadowColor = "rgba(0,0,0,0.45)"; ctx.shadowBlur = wd.px * 0.12; ctx.shadowOffsetY = wd.px * 0.04;
+        ctx.fillStyle = wd.color;
+        ctx.fillText(wd.text, -wd.w / 2, wd.px * 0.35);
+        ctx.restore();
+      }
+      ctx.restore();
+    }
+
+    // Redraw (a new frame value) at up to FPS while there is lyric to show, and once more to clear it.
+    (function tick(now) {
+      const song = getSong();
+      const live = !!(song && song.playing && song.sync === "LINE_SYNCED" && song.lines?.length);
+      if ((live || drawn) && now - lastBump >= 1000 / FPS) { lastBump = now; layer.frame++; }
+      requestAnimationFrame(tick);
+    })(performance.now());
   }
 
   window.LaioSceneWidgets = { wrapSource, attach, patchScene, clean };

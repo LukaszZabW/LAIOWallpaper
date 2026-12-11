@@ -85,7 +85,9 @@
   // Scene widgets: the song playing and its lyrics as text layers inside a scene, styled like the scene's own text and
   // placed in its layer stack, so layers after "behind" (a building, a character) draw over them. Keyed by the
   // wallpaper's folder name (its Workshop id), so they follow it to any monitor and through playlists.
-  //   widget: "title", "artist", "song" (title · artist), "lyrics" (the line playing), "lyricsNext"
+  //   widget: "title", "artist", "song" (title · artist), "lyrics" (the line playing), "lyricsNext", "lyricsPop" (the
+  //   line playing as moving lettering: words pop in one by one in staggered rows of capitals, the biggest row taking
+  //   the next of "colors" each line; font is an installed one, default "Impact")
   //   x, y: where the text is anchored, 0-1 across and down the scene; size: point size (about 3.4 scene px each)
   //   valign: "center" (default), "top" (y is the top of the text; more lines go down), "bottom" (they go up)
   //   behind: a layer name (default: on top); style: a text layer to copy the look of (default: the first one)
@@ -95,14 +97,16 @@
   //   font: a font in the scene or in Wallpaper Engine's assets ("fonts/Lazer84.ttf") or an installed one ("Impact")
   //   effectsFrom: a layer whose effects the text gets too (here the buildings' music-driven colour split)
   //   shadow: true/false; angle: degrees; brightness; upper: true for capitals
+  //   box: "r g b", a caption box behind the text; boxPadding: its margin (0.5 of the text height)
+  //   colors (lyricsPop): CSS colours, default [ "#FFD60A", "#FFFFFF", "#FF5FA2" ]
   // "sceneWidgets": {
   //   "2987520959": [
-  //     { "widget": "artist", "behind": "side", "x": 0.33, "y": 0.742, "size": 22, "width": 0.55, "upper": true,
+  //     { "widget": "artist", "behind": "side", "x": 0.3, "y": 0.885, "size": 20, "width": 0.5, "upper": true,
   //       "font": "fonts/Atami-Regular.otf", "color": "1 1 1", "alpha": 0.8, "shadow": false },
-  //     { "widget": "title", "behind": "side", "x": 0.33, "y": 0.81, "size": 46, "width": 0.6,
-  //       "font": "fonts/Lazer84.ttf", "color": "1 1 1", "alpha": 0.95, "angle": 3, "effectsFrom": "build", "shadow": false },
-  //     { "widget": "lyrics", "behind": "side", "x": 0.33, "y": 0.875, "valign": "top", "size": 28, "width": 0.55,
-  //       "font": "fonts/Atami-Regular.otf", "color": "1 1 1", "alpha": 0.92, "shadow": false }
+  //     { "widget": "title", "behind": "side", "x": 0.3, "y": 0.935, "size": 34, "width": 0.55,
+  //       "font": "fonts/Lazer84.ttf", "color": "1 1 1", "alpha": 0.95, "angle": 2, "effectsFrom": "build", "shadow": false },
+  //     { "widget": "lyricsPop", "behind": "side", "x": 0.36, "y": 0.6, "size": 46, "width": 0.56, "angle": -3,
+  //       "effectsFrom": "build" }
   //   ]
   // },
   // Where scene widgets get the song: a Trakt Revampt server (its Spotify feed, /api/spotify/stream, with line-timed

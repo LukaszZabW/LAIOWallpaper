@@ -674,3 +674,11 @@ Read in the layer parse as `textBackgroundfit` next to `textOpaquebackground` an
 The layer's `color` also tints the whole text image (box included), so a widget with a box keeps `color` white and
 gives its text colour as `laiotextcolor` ("r g b", parsed like `color` into `textLaiocolor`), which only the letters
 are drawn in.
+
+## Local patch: a text layer the page draws (2026-12-11)
+
+For LAIOWallpaper's moving lyrics. A text layer with the non-WE key `laiocanvas` (a name; parsed as `laioCanvas`) is
+drawn by `window.__laioCanvas[name].draw(ctx, boxW, boxH)` instead of `drawTextLayer`, on the same canvas (cleared,
+scaled to the layer's box, margin applied), so it keeps its place in the layer stack and the layer's effects. It is
+redrawn and re-uploaded whenever `window.__laioCanvas[name].frame` changes (part of the layer's cache key), so the
+page redraws only while something moves. Layers without the key are untouched.
