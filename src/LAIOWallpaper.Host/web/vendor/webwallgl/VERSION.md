@@ -556,7 +556,10 @@ else, water effects included, is within 0.2. WE drew no fog in 5 launches; ours 
 the top and bottom. A black test project with one copy of that system, run in several directions, showed WE's light
 stopping at the centre column (or drawn left of it in one launch), the same half-screen drop as above. No direction
 rule held up, so sprite trails are unchanged. The author's preview is brighter than WE's frame where ours adds the
-fog (top right 99 against 94, ours 106), which suggests WE draws it outside the test window. Not settled.
+fog (top right 99 against 94, ours 106), which suggests WE draws it outside the test window. Settled the same day
+on the real desktop: switching Snow's `Fog` option in WE's wallpaper mode visibly changes the picture, so WE does
+draw the fog there, and ours is right to. Snow's gap is the test window's. How closely our fog's strength and shape
+match WE's is not measured: the test window can't show it.
 
 ## Tried and dropped (measured against WE on Jinx, 1920×1080)
 
