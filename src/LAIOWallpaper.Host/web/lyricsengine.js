@@ -10,13 +10,36 @@
 (() => {
   const DEG = Math.PI / 180;
   const SAFE = 0.44;      // the block stays 6% in from each edge: effects such as a colour split shift the picture
-  const COLORS = ["#FFD60A", "#FF5FA2", "#FFFFFF"];
+  // Colours: text settles to white. Each song takes one tint (from the widget's colours that aren't white, else
+  // TINTS), whose hue drifts a little through the song. Every word comes in in it and turns white: a plain word from
+  // the light tint over FADE ms, a line's accent word (its biggest) from the full tint over SETTLE ms. The tint stays
+  // only on glows and halos, repeats and quotes, and keywords without a colour; keywords bring the other colours.
+  const WHITE = "#FFFFFF";
+  const TINTS = ["#7FB8FF", "#FF8FB1", "#B69CFF", "#7FE0C3", "#FFC26B"];
+  const OLD_COLORS = "#FFD60A,#FF5FA2,#FFFFFF"; // the old default, saved by the menu: taken as not set
+  const FADE = 650, SETTLE = 1400;
   const FALLBACK = `Impact, "Arial Black", sans-serif`;
 
   const hash = s => { let h = 2166136261; for (let k = 0; k < s.length; k++) h = Math.imul(h ^ s.charCodeAt(k), 16777619); return h >>> 0; };
   const random = seed => () => { seed = (seed + 0x6D2B79F5) >>> 0; let t = seed; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
   const clamp01 = v => Math.min(1, Math.max(0, v));
   const easeOut = e => 1 - Math.pow(1 - clamp01(e), 3);
+  const isHex = c => typeof c === "string" && /^#[0-9a-f]{6}$/i.test(c);
+  const rgbOf = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+  const hexOf = c => "#" + c.map(v => Math.round(Math.min(255, Math.max(0, v))).toString(16).padStart(2, "0")).join("").toUpperCase();
+  const mixHex = (a, b, t) => { const x = rgbOf(a), y = rgbOf(b); return hexOf(x.map((v, i) => v + (y[i] - v) * t)); };
+  const whitish = c => rgbOf(c).every(v => v >= 225);
+  // A hex colour with its hue turned by deg degrees.
+  function hueTurn(hex, deg) {
+    const [r, g, b] = rgbOf(hex).map(v => v / 255), mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, d = mx - mn;
+    if (!d) return hex;
+    const sat = d / (1 - Math.abs(2 * l - 1));
+    let h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+    h = ((h * 60 + deg) % 360 + 360) % 360;
+    const c = (1 - Math.abs(2 * l - 1)) * sat, x = c * (1 - Math.abs((h / 60) % 2 - 1)), m = l - c / 2;
+    const [r1, g1, b1] = h < 60 ? [c, x, 0] : h < 120 ? [x, c, 0] : h < 180 ? [0, c, x] : h < 240 ? [0, x, c] : h < 300 ? [x, 0, c] : [c, 0, x];
+    return hexOf([r1 + m, g1 + m, b1 + m].map(v => v * 255));
+  }
 
   // ---------------------------------------------------------------------------------------------------------------
   // Keywords: words that get their own colour and effect wherever they come up, in every style.
@@ -64,8 +87,8 @@
     // and still matches. The white pop as a word comes in stays.
     if (k.color) { a.color = k.color; a.kwColor = true; }
     else if (k.own) { /* keeps the word's colour */ }
-    else if (a.color !== "flash") a.color = it.color === "accent" ? "flash" : "accent";
-    const col = k.color || true; // a glow of true takes the word's colour
+    else if (a.color !== "flash") { a.color = it.color === "accent" ? "flash" : "accent"; a.keep = true; }
+    const col = k.color || (k.own ? "tint" : true); // a glow of true takes the word's colour; "tint", the song's tint
     switch (k.effect) {
       case "glow": a.glow = col; a.halo = px * 0.3; break;
       case "flicker":
@@ -203,7 +226,7 @@
   function markLook(a, it, ms) {
     const m = it.mk, age = ms - it.t;
     if (m.aside) a.alpha = (a.alpha ?? 1) * 0.72;
-    if ((m.quote || m.rep > 1) && !it.kw && a.color !== "flash") a.color = it.color === "accent" ? (m.quote ? "main" : "flash") : "accent";
+    if ((m.quote || m.rep > 1) && !it.kw && a.color !== "flash") { a.color = it.color === "accent" ? (m.quote ? "main" : "flash") : "accent"; a.keep = true; }
     if (age < 0) return a;
     const pop = Math.max(m.bang ? 0.38 : 0, m.rep > 1 ? 0.12 * m.rep : 0, m.again > 1 ? 0.08 * m.again : 0);
     if (pop) { const e = clamp01(age / 320); a.sc = (a.sc ?? 1) * (1 + pop * (1 - e) * (1 - e)); }
@@ -254,7 +277,8 @@
       const items = L.placeRows(rows, base, shape === "stairs" ? "stairs" : shape === "mirror" ? "mirror" : "center");
       const bigRow = Math.max(0, rows.findIndex(r => r.hero));
       const widest = rows.reduce((b, r, k) => (r.w > rows[b].w ? k : b), 0);
-      for (const it of items) it.color = side == null && it.row === (shape === "big" ? bigRow : widest) ? "accent" : "main";
+      // The tint on the main row only when there are others (a one-row line stays white).
+      for (const it of items) it.color = side == null && rows.length > 1 && it.row === (shape === "big" ? bigRow : widest) ? "accent" : "main";
       if (side != null) {
         const total = rows.reduce((a, r) => a + r.px * 0.95, 0);
         const px = Math.min(base * 1.7, total * 0.98 / Math.max(1, L.width(words[0], 1)));
@@ -324,7 +348,7 @@
       const rows = L.rowsOf(0, L.words.length).map((r, k) => ({ ...r, f: [1, 1.2, 0.85, 1.1][k % 4] }));
       const items = L.placeRows(rows, L.base, L.pick(["center", "left", "right"]));
       const hero = rows.reduce((b, r, k) => (r.w > rows[b].w ? k : b), 0);
-      for (const it of items) it.color = it.row === hero ? "accent" : "main";
+      for (const it of items) it.color = rows.length > 1 && it.row === hero ? "accent" : "main";
       return { items };
     },
     animate(it, ms) {
@@ -462,12 +486,11 @@
       return { alpha: on, pad: it.px * 0.45 };
     },
     paint(ctx, it, look, color, st) {
-      // Neon needs a colour: white takes the line's first other colour (or hot pink).
-      const white = c => /^#f{3}(f{3})?$/i.test(c);
-      if (white(color)) color = [st.colors.accent, st.colors.main, st.colors.flash].find(c => !white(c)) || "#FF3FD1";
-      ctx.shadowOffsetY = 0; ctx.shadowColor = color;
+      // The halo (and a tube's glass) in the song's tint, the letters settling to white.
+      const glow = look.plain ? st.colors.accent : color;
+      ctx.shadowOffsetY = 0; ctx.shadowColor = glow;
       if (it.tube) {
-        ctx.lineJoin = "round"; ctx.strokeStyle = color; ctx.lineWidth = it.px * 0.07;
+        ctx.lineJoin = "round"; ctx.strokeStyle = look.plain ? mixHex(glow, color, 0.6) : glow; ctx.lineWidth = it.px * 0.07;
         ctx.shadowBlur = it.px * 0.6; ctx.strokeText(it.text, 0, 0);
         ctx.shadowBlur = it.px * 0.18; ctx.strokeText(it.text, 0, 0);
         ctx.shadowBlur = 0; ctx.lineWidth = it.px * 0.024; ctx.strokeStyle = "rgba(255,255,255,0.92)"; ctx.strokeText(it.text, 0, 0);
@@ -636,7 +659,9 @@
       }
       if (look.hide) return;
       ctx.shadowColor = "transparent";
-      ctx.fillStyle = look.kwColor || color !== bandCol ? color : lum(bandCol) > 0.6 ? "#111111" : "#FFFFFF";
+      // A pale keyword colour on the white band darkens, so it still reads.
+      const light = lum(bandCol) > 0.6;
+      ctx.fillStyle = !look.plain ? (light && isHex(color) && lum(color) > 0.6 ? mixHex(color, "#000000", 0.45) : color) : light ? "#111111" : "#FFFFFF";
       ctx.fillText(it.text, 0, 0);
     },
     block: (prog, ms, st) => ({ dx: (prog - 0.5) * st.base * 0.5 * (st.extra.drift || 1), shake: st.base * 0.25 }),
@@ -700,9 +725,9 @@
     },
   };
 
-  // Western: big slab-serif words, one or two at a time, each in its own wood-type colour, printed with a hard shadow.
+  // Western: big slab-serif words, one or two at a time, in white, cream or the line's tint, printed with a hard shadow.
   const SLAB = `"Rockwell Extra Bold", Rockwell, "Roboto Slab", Georgia, serif`;
-  const WOOD = ["#C8102E", "#F2B705", "#F4EBDD", "#2E9E44", "#E8742A"];
+  const WOOD = ["main", "#F4EBDD", "main", "accent", "main", "#F4EBDD"];
   styles.western = {
     slow: 200,
     layout(L) {
@@ -729,13 +754,13 @@
     },
   };
 
-  // Sticker: the CapCut caption, one chunky rounded lowercase word at a time in white (or pale yellow) with a thick
+  // Sticker: the CapCut caption, one chunky rounded lowercase word at a time in white with a thick
   // black outline, bouncing in.
   const ROUND = `"Arial Rounded MT Bold", "Segoe UI Black", "Arial Black", sans-serif`;
   styles.sticker = {
     slow: 230,
     layout(L) {
-      const font = L.ownFont ? L.family : ROUND, fill = L.rnd() < 0.35 ? "#FFF1A6" : "#FFFFFF";
+      const font = L.ownFont ? L.family : ROUND, fill = (L.rnd(), WHITE);
       const items = L.words.map((w, k) => {
         const text = w.toLocaleLowerCase();
         const px = Math.min(L.base * 2.4, L.W * 0.78 / Math.max(1, L.width(text, 1, font, "")), L.H * 0.5);
@@ -783,8 +808,8 @@
     },
   };
 
-  // Drip: graffiti words in a glowing colour (hot pink when the line's is white), stacked at odd angles and sizes,
-  // paint dripping from them while they are on screen.
+  // Drip: graffiti words glowing in the song's tint, stacked at odd angles and sizes, paint in the tint dripping from
+  // them while they are on screen.
   styles.drip = {
     most: 8,
     font: CONDENSED,
@@ -804,8 +829,8 @@
       return { age, alpha: e, sc: 1 + 0.25 * (1 - e) * (1 - e), pad: it.px * 0.85 };
     },
     paint(ctx, it, look, color, st) {
-      color = look.kwColor ? color : tint(st, color, "#FF2E9A");
-      ctx.shadowColor = color; ctx.shadowBlur = it.px * 0.35; ctx.shadowOffsetY = 0; ctx.fillStyle = color;
+      const glow = look.plain ? st.colors.accent : color;
+      ctx.shadowColor = glow; ctx.shadowBlur = it.px * 0.35; ctx.shadowOffsetY = 0; ctx.fillStyle = color;
       ctx.fillText(it.text, 0, 0);
       const [l, , r, b] = it.ink;
       ctx.shadowBlur = it.px * 0.15;
@@ -884,8 +909,8 @@
       const burst = out > 0 ? easeOut(out) : 1 - easeOut(age / 260);
       return { burst, out, alpha: out > 0 ? 1 - out * out : Math.min(1, age / 80), pad: it.px * (0.15 + 0.6 * burst) };
     },
-    paint(ctx, it, look, color) {
-      ctx.shadowColor = color; ctx.shadowBlur = it.px * 0.25; ctx.shadowOffsetY = 0; ctx.fillStyle = color;
+    paint(ctx, it, look, color, st) {
+      ctx.shadowColor = look.plain ? st.colors.accent : color; ctx.shadowBlur = it.px * 0.25; ctx.shadowOffsetY = 0; ctx.fillStyle = color;
       if (look.burst < 0.01) { ctx.fillText(it.text, 0, 0); return; }
       const [l, t, r, b] = it.ink, x0 = l - it.px * 0.08, w = r - l + it.px * 0.16, y0 = t - it.px * 0.1, mid = (t + b) / 2, d = look.burst;
       for (const s of it.shards) {
@@ -932,10 +957,11 @@
   // ---------------------------------------------------------------------------------------------------------------
 
   // o: { size (base point size; a point is ~3.4 px), family() (the CSS font family, or null for each style's own),
-  //      colors (CSS colours to pair up), styles (names to mix), mix ("line": a style per line, "song": one per song) }
+  //      colors (hex tints for songs to take one of; white ones are left out), styles (names to mix), mix ("line": a style per line, "song": one per song) }
   // getSong(): { playing, title, artist, sync, lines: [{t, w}] }; nowMs(): the song position to draw.
   function renderer(o, getSong, nowMs) {
-    const colors = o.colors && o.colors.length ? o.colors : COLORS;
+    const given = (o.colors || []).map(c => String(c).toUpperCase()).join() === OLD_COLORS ? [] : o.colors || [];
+    const own = given.filter(c => isHex(c) && !whitish(c)), tints = own.length ? own : TINTS;
     const names = (o.styles || []).filter(n => styles[n]);
     const use = names.length ? names : Object.keys(styles);
     const meas = document.createElement("canvas").getContext("2d");
@@ -1083,9 +1109,11 @@
         for (const x of ws) { times.push(s0 + span * done / all); done += weightOf(x); }
         end = s0 + span;
       }
-      const c0 = Math.floor(rnd() * colors.length);
-      const main = colors[c0], accent = colors[(c0 + 1) % colors.length];
-      const flash = main.toUpperCase() === "#FFFFFF" ? colors[(c0 + 2) % colors.length] : "#FFFFFF";
+      rnd(); // (was the line's colour pick: kept so each line's layout stays as it was)
+      // White text; the song's tint, its hue drifting up to 25° either way through the song; flash: the tint, lighter.
+      const tag = `${song.title}\0${song.artist}`, songEnd = Math.max(60000, lines[lines.length - 1].t);
+      const accent = hueTurn(tints[hash(`${tag}\0tint`) % tints.length], 25 * Math.sin(2 * Math.PI * t0 / songEnd + hash(tag) % 7));
+      const main = WHITE, flash = mixHex(accent, WHITE, 0.45);
       const L = {
         text, words, marks: toks, t0, t1, end, times, W, H, base: o.size * 3.4, rnd, pick, width, family: fam,
         ownFont: !!(o.family && o.family()) && !S.keepFont, // the area has a font set: styles keep to it
@@ -1132,7 +1160,7 @@
         name, S, family: fam, weight, items: out.items, t0, t1, base: L.base, width,
         colors: { main, accent, flash }, extra: out,
         entrance: out.entrance,
-        swapAt: out.swap !== false && t1 - t0 > 3500 && rnd() < 0.5 ? t0 + (t1 - t0) * 0.6 : Infinity,
+        swapAt: (out.swap !== false && t1 - t0 > 3500 && rnd() < 0.5, Infinity), // colours no longer swap halfway (the draw stays as seeded)
       };
       for (const it of st.items) {
         // Marks (punctuation, repeats, the hook) go to items that show one word (not two words at once).
@@ -1244,9 +1272,19 @@
         ctx.font = fontOf(it.px, it.font, it.weight ?? st.weight);
         ctx.textBaseline = "middle"; ctx.textAlign = "center";
         ctx.shadowColor = "rgba(0,0,0,0.45)"; ctx.shadowBlur = it.px * 0.12; ctx.shadowOffsetY = it.px * 0.04;
-        const color = colorOf(st, a.color ?? it.color, ms);
+        const role = a.color ?? it.color;
+        let color = colorOf(st, role, ms);
+        // Plain words (the line's own colours, or white ones) come in in the tint and turn white; keyword colours,
+        // marks and colourless keywords (keep) don't. a.plain tells a style's paint which it has.
+        a.plain = !a.kwColor && !a.keep && (role === "main" || role === "accent" || role === "flash" || (isHex(color) && whitish(color)));
+        if (a.plain) {
+          // A word shown alone until the next (one-word styles) turns white in half its time, so they settle too.
+          const age = ms - it.t, accent = role === "accent" || it.color === "accent";
+          const dur = Math.min(accent ? SETTLE : FADE, it.end ? Math.max(180, (it.end - it.t) * 0.5) : Infinity);
+          color = age < 0 ? WHITE : mixHex(accent ? st.colors.accent : st.colors.flash, WHITE, easeOut(age / dur));
+        }
         if (a.glow) { // soft: the colour at half strength, close to the letters
-          const g = a.glow === true ? color : a.glow, m = /^#([0-9a-f]{6})$/i.exec(g);
+          const g = a.glow === true ? color : a.glow === "tint" ? st.colors.accent : a.glow, m = /^#([0-9a-f]{6})$/i.exec(g);
           ctx.shadowColor = m ? `rgba(${parseInt(m[1].slice(0, 2), 16)},${parseInt(m[1].slice(2, 4), 16)},${parseInt(m[1].slice(4), 16)},0.5)` : g;
           ctx.shadowBlur = it.px * 0.2; ctx.shadowOffsetY = 0;
         }

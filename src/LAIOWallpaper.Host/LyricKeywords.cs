@@ -9,19 +9,31 @@ internal static class LyricKeywords
 {
     public const int Most = 100;
 
+    // White lyrics get their colour from these: a colour where the word means one (fire, ice, gold, blood, night...),
+    // only an effect where it doesn't (boom, crazy, dance, run).
     static readonly string DefaultJson = """
     [
-      { "words": "love, lover*, loving, heart*, kiss*", "color": "#D6246E", "effect": "pulse" },
-      { "words": "fire, fires, burn*, flame*, hot, heat", "color": "#D9480F", "effect": "flicker" },
-      { "words": "ice, icy, cold, freez*, frozen, snow", "color": "#3FA9D6", "effect": "glow" },
-      { "words": "money, cash, rich, gold*, diamond*", "color": "#D9A514", "effect": "glow" },
-      { "words": "dead, die, dying, kill*, blood*", "color": "#B81414", "effect": "shake" },
-      { "words": "boom, bang, explod*, crash*, loud", "effect": "big" },
-      { "words": "crazy, insane, wild, mad, psycho", "effect": "rainbow" },
-      { "words": "high, fly, flying, sky, heaven*, rise", "color": "#5E9BD6", "effect": "rise" },
-      { "words": "fall*, fell, rain*, tears, cry*, crying", "color": "#2F7FD6", "effect": "fall" },
-      { "words": "night*, dark*, shadow*, midnight", "color": "#7B4FD6", "effect": "glow" },
-      { "words": "broke, broken, break*, glitch*, lost", "effect": "glitch" }
+      { "words": "love, lover*, loving, heart*, kiss*", "color": "#FF4D8D", "effect": "pulse" },
+      { "words": "fire, fires, burn*, flame*, hot, heat, blaze*", "color": "#FF6A1A", "effect": "flicker" },
+      { "words": "ice, icy, cold, freez*, frozen, snow*, winter", "color": "#8FD8FF", "effect": "glow" },
+      { "words": "money, cash, rich, gold*, diamond*, million*", "color": "#FFC83D", "effect": "glow" },
+      { "words": "light, lights, shine*, shining, sun, sunshine, sunlight, bright*", "color": "#FFE48A", "effect": "glow" },
+      { "words": "star, stars, dream*, wish*", "color": "#E2D2FF", "effect": "flicker" },
+      { "words": "night*, dark*, shadow*, midnight, moon", "color": "#A78BFF", "effect": "glow" },
+      { "words": "dead, die, dying, kill*, blood*, grave*", "color": "#E0242B", "effect": "shake" },
+      { "words": "gun, guns, shoot*, bullet*, war, fight*", "color": "#E0242B", "effect": "glitch" },
+      { "words": "devil*, demon*, hell, sin, sins, sinner*, evil", "color": "#C0182F", "effect": "flicker" },
+      { "words": "angel*, pray*, soul*, holy, god", "color": "#FFF1C2", "effect": "glow" },
+      { "words": "storm*, thunder*, lightning, electric*", "color": "#CFE8FF", "effect": "flicker" },
+      { "words": "ocean*, sea, wave*, water*, river*", "color": "#4FC3E8", "effect": "rise" },
+      { "words": "high, fly, flying, sky, heaven*, rise, rising, free, freedom", "color": "#9CCBFF", "effect": "rise" },
+      { "words": "fall*, fell, rain*, tears, cry*, crying", "color": "#5A9BE8", "effect": "fall" },
+      { "words": "alone, lonely, empty, nobody, ghost*", "color": "#AEB8C8", "effect": "none" },
+      { "words": "boom, bang, explod*, crash*, loud, scream*, shout*", "effect": "big" },
+      { "words": "crazy, insane, wild, mad, psycho, chaos", "effect": "shake" },
+      { "words": "dance, dancing, party, club", "effect": "pulse" },
+      { "words": "run, running, ran, chase*, escape*, faster", "effect": "shake" },
+      { "words": "broke, broken, break*, glitch*, lost, shatter*", "effect": "glitch" }
     ]
     """;
 

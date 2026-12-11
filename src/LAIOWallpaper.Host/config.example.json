@@ -99,7 +99,8 @@
   //   lead: lyrics show this many ms early, for the delay from Spotify (default 250; more if they still lag)
   //   One-line text in a scene's font file shrinks to fit (to half size) before it ends in "…"
   //   box: "r g b", a caption box behind the text; boxPadding: its margin (0.5 of the text height)
-  //   colors (lyricsPop): CSS colours to pair up per line, default [ "#FFD60A", "#FF5FA2", "#FFFFFF" ]
+  //   colors (lyricsPop): tints (hex); the text is white and each song takes one of these (white ones are left out),
+  //   default [ "#7FB8FF", "#FF8FB1", "#B69CFF", "#7FE0C3", "#FFC26B" ]
   //   styles (lyricsPop): any of "classic", "oneword", "karaoke", "outline", "glitch", "typewriter" (default: all)
   //   mix (lyricsPop): "line" (a style per line, default) or "song" (one per song)
   //   Text areas, set in the Wallpapers menu (a scene's settings > "Edit text areas…"), are entries with widget "zone":

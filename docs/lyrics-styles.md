@@ -14,7 +14,7 @@ In `sceneWidgets` (see `config.example.json`), a `lyricsPop` widget takes:
 | `mix` | `"line"` (default): a style per line, never the same twice in a row, each to lines it suits (see Picking a style); `"song"`: one style per song |
 | `size` | base point size (a point is about 3.4 scene px); styles make words bigger or smaller from it |
 | `font` | an installed font (`"Impact"`) or a scene font file (`"fonts/Lazer84.ttf"`); each style's own when left out |
-| `colors` | CSS colours; each line takes a pair (main, accent) and a flash colour from them |
+| `colors` | tints (hex): the text is white and each song takes one of these (white ones are left out); default soft blue, pink, lavender, mint and amber |
 | `lead` | ms to show lyrics early, for the delay from Spotify (default 250) |
 
 Each line's choices (style, layout, tilt, colours) come from a seed of the song title, artist and line number, so the
@@ -76,7 +76,7 @@ Repeats (worked out once per song):
 | `stacked` | a small italic serif lead-in over one huge heavy word (a keyword early in the line, or the longest), the rest small in a heavy sans |
 | `ribbon` | the line on a slanted coloured band that wipes in, a thinner band of another colour behind it; words pop onto it and it drifts sideways |
 | `orbit` | the line wrapped round a circle (an arch when short; two or three rings turning opposite ways when long), letters bent along it, spinning into place |
-| `western` | big slab-serif words (Rockwell), one or two at a time, each in its own wood-type colour, printed with a hard shadow |
+| `western` | big slab-serif words (Rockwell), one or two at a time, in white, cream or the song's tint, printed with a hard shadow |
 | `sticker` | the CapCut caption: one chunky rounded lowercase word at a time, white or pale yellow with a thick black outline, bouncing in |
 | `tracking` | one serif word at a time, its letters drifting apart while it is sung; the line's longest word in the accent colour |
 | `drip` | graffiti words in a glowing colour (hot pink when the line's is white) at odd angles and sizes, paint dripping from them |
@@ -102,7 +102,10 @@ handle timing, colours or fitting:
 - **Short lines.** In fast parts, lines on screen under 1.5 s join the lines after them (up to 12 words, or 24 when a
   few words would show under 0.8 s), so a block stays long enough to read instead of flashing by. Each word still
   comes in on its own line's time. A style lays out the whole block as one line.
-- **Colours.** Each line gets `main`, `accent` and `flash` colours, sometimes swapped halfway through a long line.
+- **Colours.** The text is white (`main`). Each song takes one tint (`accent`) from the widget's colours, whose hue
+  drifts up to 25° either way through the song; `flash` is the tint, lighter. Every white word comes in in that light
+  tint and turns white over 0.65 s, so colour moves through the line as it is sung and the screen settles to white.
+  Keywords bring the other colours.
 - **Place.** When the line leaves room in its area (a big area, a short line), it goes to one of nine spots (a
   corner, an edge's middle, the middle), never the same as the line before; otherwise a little off the middle.
 - **Fit.** The engine samples every word's look through its animation (and the block's motion), measures the real ink,
@@ -122,7 +125,7 @@ The style supplies:
     `key` is the word as sung when `text` differs (spaced-out or lowercased letters), so keywords still match. A
     style may set its own fields on items (for example `end`).
   - `tilt`: radians, or leave it out for a random ±4.5°. `zoom`: how much the block grows while the line lasts
-    (default 0.06). `swap: false` keeps colours from swapping.
+    (default 0.06). (`swap` is no longer used: colours don't swap.)
 - `animate(item, ms, st)` → `null` (not drawn yet, or not any more) or
   `{ sc, dx, dy, rot, alpha, color, pad, padX, ... }`. `pad` is extra px around the ink, for strokes and offsets;
   `padX` extra px to the sides only (for an effect wider than its word). Without
@@ -160,13 +163,15 @@ test config's `songServer` at `http://127.0.0.1:6072`. Never test with real lyri
 Words that get their own colour and effect wherever they come up, in every style. They're set under **Keywords** in
 the text areas editor and stored as `lyricKeywords` in the config:
 `[{ "words": "fire, burn*", "color": "#FF6A1A", "effect": "flicker" }]`. Words are matched in capitals, letters and
-digits only; a trailing `*` matches any ending. Leaving the list out uses the starter set in `LyricKeywords.cs`;
-`[]` turns keywords off.
+digits only; a trailing `*` matches any ending. Leaving the list out uses the starter set in `LyricKeywords.cs` (21
+groups: a colour where the word means one, such as fire, ice, gold, blood, night, light, water; only an effect where
+it doesn't, such as boom, crazy, dance, run); `[]` turns keywords off. With white text, keywords are where most of
+the colour comes from.
 
 Effects (`keywordLook` in `lyricsengine.js`): `glow` (soft, close to the letters), `flicker` (fire), `pulse`
 (heartbeat), `big` (rows make room for it), `shake`, `rise` (hovers), `fall` (rain: drops fall from the letters),
-`rainbow`, `glitch`, or none (colour only). A keyword without a colour takes the line's other colour, so it stands out
-and still matches. Effects keep the word in place, so the block stays put. An effect changes the word's look after the
+`rainbow`, `glitch`, or none (colour only). A keyword without a colour takes the song's tint, so it stands out and
+still matches. Effects keep the word in place, so the block stays put. An effect changes the word's look after the
 style's, so the engine's fit counts it (`halo` is the room it needs).
 
 ## Text areas (zones)
