@@ -16,6 +16,9 @@ namespace LAIOWallpaper.Host;
 /// words keep their times relative to that place, so they follow Spotify's line start. Lines that don't fit, or whose
 /// text differs, get null and keep lyricsengine.js's estimate. Looked up once per song and lyrics, and cached on disk
 /// (only times, never lyrics; a miss for a week). What plays is never logged.
+/// For a song whose Spotify lyrics have no times (UNSYNCED), LinesAsync takes the timed lines themselves from LRCLIB
+/// ("syncedLyrics"), only from an entry as long as the song (within 2 s) whose text has most of Spotify's lines; those
+/// are kept in memory only, never on disk.
 /// </summary>
 internal static class WordTimings
 {
@@ -75,6 +78,96 @@ internal static class WordTimings
         if (!reached) return (null, false);
         Write(file, best);
         return (best, true);
+    }
+
+    /// <summary>Timed lines from LRCLIB for a song whose Spotify lyrics have none: Lines (ms from the song's start, text;
+    /// "" is a break) and, where the same entry times its words, Words (per line, as GetAsync's).</summary>
+    public sealed record Filled(List<(long T, string W)> Lines, Timed?[] Words);
+
+    const long FillSlackMs = 2000;
+    static readonly Dictionary<string, Filled?> filled = new();
+
+    /// <summary>The timed lines for a song Spotify has only untimed lyrics for (null: no entry that is surely this
+    /// recording). spotifyText: Spotify's lines, most of which the entry must have. Kept in memory only (lyrics are never
+    /// written to disk); null with Fresh false when LRCLIB can't be reached, so the next event asks again.</summary>
+    public static async Task<(Filled? Lines, bool Fresh)> LinesAsync(string title, string artist, long durationMs,
+        IReadOnlyList<string> spotifyText, CancellationToken stop)
+    {
+        if (durationMs <= 0) return (null, false);
+        var key = $"{title}\0{artist}\0{durationMs / 1000}\0{string.Join("\n", spotifyText)}";
+        lock (filled) if (filled.TryGetValue(key, out var had)) return (had, false);
+        var want = spotifyText.Select(Norm).Where(n => n.Length >= 4).Distinct().ToList();
+        Filled? best = null; (double, long, int) bestRank = default; bool reached = false;
+        foreach (var (t, a) in Queries(title, artist))
+        {
+            JsonArray? results;
+            try
+            {
+                var url = $"{Api}?track_name={Uri.EscapeDataString(t)}&artist_name={Uri.EscapeDataString(a)}";
+                results = JsonNode.Parse(await Http.GetStringAsync(url, stop)) as JsonArray;
+                reached = true;
+            }
+            catch (OperationCanceledException) when (stop.IsCancellationRequested) { throw; }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException) { continue; }
+            foreach (var r in results ?? [])
+            {
+                if (r is not JsonObject o || o["syncedLyrics"]?.GetValueKind() != JsonValueKind.String) continue;
+                var secs = o["duration"]?.GetValueKind() == JsonValueKind.Number ? o["duration"]!.GetValue<double>() : 0;
+                long diff = (long)Math.Abs(secs * 1000 - durationMs);
+                if (secs <= 0 || diff > FillSlackMs) continue; // another version (or unknown): its times would be wrong
+                var lines = ParseLrc(o["syncedLyrics"]!.GetValue<string>());
+                if (lines.Count(l => Norm(l.W).Length > 0) < 3) continue;
+                double match = 1;
+                if (want.Count > 0)
+                {
+                    var all = string.Concat(lines.Select(l => Norm(l.W)));
+                    match = want.Count(w => all.Contains(w, StringComparison.Ordinal)) / (double)want.Count;
+                    if (match < 0.6) continue; // other lyrics, or another song of the same name
+                }
+                var words = new Timed?[lines.Count];
+                if (o["lyricsfile"]?.GetValueKind() == JsonValueKind.String && Parse(o["lyricsfile"]!.GetValue<string>()) is { } run)
+                    words = Fit(lines, run, out _);
+                int timed = words.Count(w => w != null);
+                // The text first, then the length; word times only between entries alike in both.
+                var rank = (Math.Round(match, 1), -diff / 500, timed);
+                if (best == null || rank.CompareTo(bestRank) > 0) { best = new Filled(lines, words); bestRank = rank; }
+            }
+            if (best != null) break;
+        }
+        if (!reached) return (null, false);
+        lock (filled) { if (filled.Count >= 64) filled.Clear(); filled[key] = best; }
+        return (best, true);
+    }
+
+    static string Norm(string s) => string.Concat(s.Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant));
+
+    static readonly System.Text.RegularExpressions.Regex LrcTag = new(@"\G\[(\d{1,3}):(\d{1,2}(?:[.:]\d{1,3})?)\]");
+
+    /// <summary>An LRC text's lines: "[mm:ss.xx]text" (several tags: the line is sung each time; "&lt;mm:ss.xx&gt;" word
+    /// tags dropped; "[offset:±ms]" applied), in time order.</summary>
+    internal static List<(long T, string W)> ParseLrc(string lrc)
+    {
+        var res = new List<(long T, string W)>(); long offset = 0;
+        if (lrc.Length > MaxYaml) return res;
+        foreach (var raw in lrc.Split('\n'))
+        {
+            var line = raw.Trim();
+            var om = System.Text.RegularExpressions.Regex.Match(line, @"^\[offset:\s*([+-]?\d+)\s*\]", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            if (om.Success) { long.TryParse(om.Groups[1].Value, out offset); continue; }
+            var times = new List<long>(); int i = 0;
+            for (var m = LrcTag.Match(line, 0); m.Success; m = LrcTag.Match(line, i))
+            {
+                i = m.Index + m.Length;
+                if (double.TryParse(m.Groups[2].Value.Replace(':', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var sec))
+                    times.Add(long.Parse(m.Groups[1].Value) * 60_000 + (long)Math.Round(sec * 1000));
+            }
+            if (times.Count == 0) continue;
+            var text = System.Text.RegularExpressions.Regex.Replace(line[i..], @"<\d+:\d+(?:[.:]\d+)?>", "").Trim();
+            foreach (var t in times) res.Add((t, text));
+            if (res.Count > 3000) break;
+        }
+        // A positive offset means the lyrics come earlier.
+        return res.Select(x => (Math.Max(0, x.T - offset), x.W)).OrderBy(x => x.Item1).ToList();
     }
 
     // The title and artist as Spotify gives them, then without " - Remastered 2011" / "(feat. …)", then with only the

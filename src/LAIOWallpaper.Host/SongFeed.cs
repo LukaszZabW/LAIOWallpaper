@@ -11,7 +11,8 @@ namespace LAIOWallpaper.Host;
 /// "d" is when each of its words is sung (ms after "t"; "e": when it ends) where LRCLIB knows (WordTimings), and
 /// "words" says they are in; they come a moment after the lyrics, looked up in the background. "age" is how long ago
 /// (ms) the position was taken, so a page that gets the state later (it just loaded, or was paused) still finds the
-/// right line. Runs only while the config has scene widgets; the server feed reconnects after errors. The port answers
+/// right line. A song whose Spotify lyrics have no times (UNSYNCED) gets LRCLIB's timed lines instead, when an entry
+/// surely matches (WordTimings.LinesAsync), marked "from": "lrclib". Runs only while the config has scene widgets; the server feed reconnects after errors. The port answers
 /// only Spotify's own pages (Origin https://xpui.app.spotify.com) and local programs (no Origin), never other websites.
 /// What plays (titles, lyrics) is never logged.
 /// </summary>
@@ -34,6 +35,9 @@ internal sealed class SongFeed : IDisposable
     string? wordsKey;           // the song and lyrics that words are for (WordTimings.KeyOf)
     WordTimings.Timed?[]? words; // when each word of each line is sung, where LRCLIB knows (null: nowhere)
     string? lookingUp;          // the song and lyrics being looked up
+    string? fillKey;            // the untimed song that fill is for
+    JsonArray? fill;            // its timed lines from LRCLIB ({t, w, d?, e?}; null: none)
+    string? filling;            // the untimed song being looked up
 
     public SongFeed(Action<string> broadcast)
     {
@@ -56,7 +60,7 @@ internal sealed class SongFeed : IDisposable
 
     public void Stop()
     {
-        run?.Cancel(); run?.Dispose(); run = null; server = null; port = 0; lookingUp = null;
+        run?.Cancel(); run?.Dispose(); run = null; server = null; port = 0; lookingUp = null; filling = null;
         try { listener?.Stop(); } catch { }
         listener = null;
         if (last != null) { last = null; broadcast(Message()); } // widgets fade out
@@ -214,7 +218,7 @@ internal sealed class SongFeed : IDisposable
         // The Spotify extension sends a song's first event before its lyrics and a "lyrics_update" once they are in;
         // an event without lyrics for the same song keeps the ones it has.
         bool gotLyrics = lines.Count > 0;
-        if (!gotLyrics && !newSong && last!["lines"] is JsonArray had && had.Count > 0) { lines = (JsonArray)had.DeepClone(); sync = (string?)last["sync"]; }
+        if (!gotLyrics && !newSong && last!["from"] == null && last["lines"] is JsonArray had && had.Count > 0) { lines = (JsonArray)had.DeepClone(); sync = (string?)last["sync"]; }
         bool lyricsNow = gotLyrics && !newSong && !(last!["lines"] is JsonArray h2 && h2.Count > 0);
         last = new JsonObject
         {
@@ -222,7 +226,7 @@ internal sealed class SongFeed : IDisposable
             ["progressMs"] = Num("progressMs"), ["durationMs"] = Num("durationMs"), ["sync"] = sync, ["lines"] = lines,
         };
         anchor = at;
-        Words(last);
+        if (sync == "UNSYNCED" && lines.Count > 0) Fill(last, lines); else Words(last);
         if (lyricsNow) Log.Write($"song feed: lyrics arrived: {lines.Count} lines, {sync ?? "?"}");
         if (newSong) Log.Write($"song feed: {(playing ? "playing" : "not playing")}; lyrics: {(lines.Count > 0 ? $"{lines.Count} lines, {sync ?? "?"}" : "none")}");
         broadcast(Message());
@@ -253,9 +257,62 @@ internal sealed class SongFeed : IDisposable
                 lookingUp = null; wordsKey = key; words = r.Lines;
                 int n = words?.Count(w => w != null) ?? 0;
                 if (r.Fresh || n > 0) Log.Write($"song feed: word times for {n} of {lines.Count} lines{(r.Fresh ? "" : " (cached)")}");
-                if (last != null && last["lines"] is JsonArray now && n > 0) { Apply(last, now); broadcast(Message()); }
+                if (last != null && last["from"] == null && last["lines"] is JsonArray now && n > 0) { Apply(last, now); broadcast(Message()); }
             }, null);
         }, stop);
+    }
+
+    static string FillKeyOf(JsonObject s, JsonArray lines) =>
+        $"{(string?)s["title"]}\0{(string?)s["artist"]}\0{(long?)s["durationMs"]}\0{string.Join("\n", lines.Select(l => (string?)l?["w"]))}";
+
+    // Spotify's lyrics for this song have no times: LRCLIB's timed lines in their place, once found (every event brings
+    // the untimed ones again, so this runs on each). Not found yet: looked up in the background and sent when found.
+    void Fill(JsonObject s, JsonArray spotifyLines)
+    {
+        var key = FillKeyOf(s, spotifyLines);
+        if (key == fillKey) { UseFill(s); return; }
+        if (key == filling || run == null) return;
+        filling = key;
+        var stop = run.Token;
+        string title = (string?)s["title"] ?? "", artist = (string?)s["artist"] ?? "";
+        long duration = (long?)s["durationMs"] ?? 0;
+        var text = spotifyLines.Select(l => (string?)l?["w"] ?? "").ToList();
+        _ = Task.Run(async () =>
+        {
+            (WordTimings.Filled? Lines, bool Fresh) r;
+            try { r = await WordTimings.LinesAsync(title, artist, duration, text, stop); }
+            catch (Exception ex) when (ex is not OperationCanceledException) { Log.Write($"song feed: timed lines: {ex.GetType().Name}"); r = (null, false); }
+            catch (OperationCanceledException) { return; }
+            ui.Post(_ =>
+            {
+                if (filling != key || stop.IsCancellationRequested) return;
+                filling = null; fillKey = key; fill = null;
+                if (r.Lines is { } f)
+                {
+                    fill = new JsonArray();
+                    for (int i = 0; i < f.Lines.Count; i++)
+                    {
+                        var l = new JsonObject { ["t"] = f.Lines[i].T, ["w"] = f.Lines[i].W };
+                        if (f.Words[i] is { } w) { l["d"] = new JsonArray(w.D.Select(x => (JsonNode)x).ToArray()); if (w.E is int e) l["e"] = e; }
+                        fill.Add(l);
+                    }
+                }
+                if (r.Fresh || fill != null)
+                    Log.Write(fill == null ? "song feed: lyrics have no times, and LRCLIB has no timed lyrics that match"
+                        : $"song feed: lyrics have no times; LRCLIB's: {fill.Count} lines, word times for {r.Lines!.Words.Count(w => w != null)}{(r.Fresh ? "" : " (cached)")}");
+                if (last != null && (string?)last["sync"] == "UNSYNCED" && last["lines"] is JsonArray now && FillKeyOf(last, now) == key && fill != null)
+                { UseFill(last); broadcast(Message()); }
+            }, null);
+        }, stop);
+    }
+
+    void UseFill(JsonObject s)
+    {
+        if (fill == null) return;
+        s["lines"] = fill.DeepClone();
+        s["sync"] = "LINE_SYNCED";
+        s["from"] = "lrclib";
+        if (fill.Any(l => l?["d"] != null)) s["words"] = "lrclib";
     }
 
     void Apply(JsonObject s, JsonArray la)
