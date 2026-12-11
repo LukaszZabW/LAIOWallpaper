@@ -225,8 +225,9 @@
   // line sung again right away, pops harder each time.
   function markLook(a, it, ms) {
     const m = it.mk, age = ms - it.t;
-    if (m.aside) a.alpha = (a.alpha ?? 1) * 0.72;
+    if (m.aside) a.alpha = (a.alpha ?? 1) * 0.8;
     if ((m.quote || m.rep > 1) && !it.kw && a.color !== "flash") { a.color = it.color === "accent" ? (m.quote ? "main" : "flash") : "accent"; a.keep = true; }
+    if (m.aside && !it.kw) { a.color = "aside"; a.keep = true; } // words in brackets: a colour of their own
     if (age < 0) return a;
     const pop = Math.max(m.bang ? 0.38 : 0, m.rep > 1 ? 0.12 * m.rep : 0, m.again > 1 ? 0.08 * m.again : 0);
     if (pop) { const e = clamp01(age / 320); a.sc = (a.sc ?? 1) * (1 + pop * (1 - e) * (1 - e)); }
@@ -1207,6 +1208,9 @@
       const tag = `${song.title}\0${song.artist}`, songEnd = Math.max(60000, lines[lines.length - 1].t);
       const accent = hueTurn(tints[hash(`${tag}\0tint`) % tints.length], 25 * Math.sin(2 * Math.PI * t0 / songEnd + hash(tag) % 7));
       const main = WHITE, flash = mixHex(accent, WHITE, 0.45);
+      // Words in brackets: the tint's hue turned a third of the way round or more, the deepest of those (a pale one
+      // would read as white): blue gives coral, pink periwinkle, violet peach, mint purple, amber indigo.
+      const aside = [120, 150, 180, -150, -120].map(d => hueTurn(accent, d)).reduce((x, y) => (lum(y) < lum(x) ? y : x));
       const L = {
         text, words, marks: toks, t0, t1, end, times, W, H, base: o.size * 3.4, rnd, pick, width, family: fam,
         ownFont: !!(o.family && o.family()) && !S.keepFont, // the area has a font set: styles keep to it
@@ -1255,7 +1259,7 @@
       const out = S.layout(L);
       const st = {
         name, S, family: fam, weight, items: out.items, t0, t1, base: L.base, width,
-        colors: { main, accent, flash }, extra: out,
+        colors: { main, accent, flash, aside }, extra: out,
         entrance: out.entrance,
         swapAt: (out.swap !== false && t1 - t0 > 3500 && rnd() < 0.5, Infinity), // colours no longer swap halfway (the draw stays as seeded)
       };
@@ -1338,6 +1342,7 @@
       if (role === "main") return swapped ? st.colors.accent : st.colors.main;
       if (role === "accent") return swapped ? st.colors.main : st.colors.accent;
       if (role === "flash") return st.colors.flash;
+      if (role === "aside") return st.colors.aside;
       return role || st.colors.main;
     }
 

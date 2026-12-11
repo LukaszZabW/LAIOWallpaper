@@ -48,7 +48,7 @@ mark on the word. Inside a word `'` `-` `*` `/` stay (`don't`, `twenty-one`, `f*
 | mark | what it does |
 |---|---|
 | a phrase ends (`, . ; : ! ? -` a closing bracket or quote, a line's end in a joined block) | rows break there |
-| in brackets: a backing vocal or an ad-lib | smaller (65%) and dimmer, moved after its line's other words on a row of its own, and comes in after them ("(oh) I love you" shows I LOVE YOU, then OH below); a line all in brackets stays as it is |
+| in brackets: a backing vocal or an ad-lib | smaller (65%), a touch dimmer and in a colour of its own (the song's tint turned a third of the way round the colour wheel or more: blue gives coral, pink periwinkle, violet peach), moved after its line's other words on a row of its own, and comes in after them ("(oh) I love you" shows I LOVE YOU, then OH below); a line all in brackets stays as it is |
 | in quotes | the line's other colour |
 | `!` | lands with a punch and a short shake |
 | `?` | sways a little as it comes in |
