@@ -51,7 +51,7 @@ mark on the word. Inside a word `'` `-` `*` `/` stay (`don't`, `twenty-one`, `f*
 | in brackets: a backing vocal or an ad-lib | smaller (65%), a touch dimmer and in a colour of its own (the song's tint turned a third of the way round the colour wheel or more: blue gives coral, pink periwinkle, violet peach), moved after its line's other words on a row of its own, and comes in after them ("(oh) I love you" shows I LOVE YOU, then OH below); a line all in brackets stays as it is |
 | in quotes | the line's other colour, and read as spoken: a bold italic serif 8% bigger where words sit in rows (`placeRows`, measured in that font); where the area has a font of its own or the style keeps its own (`keepFont`), that font in italic; a word a style lays out alone keeps its font, in italic, so it fits the room it was given |
 | `!` | shouted: the word with the `!` lands with a punch and a short shake, leans back 5° and glows in the tint; where words sit in rows it is a wide black sans (Segoe UI Black) 15% bigger, or with a font of the area's or the style's own, that font at its heaviest (a word in quotes keeps its spoken font) |
-| `?` | sways a little as it comes in |
+| `?` | wonders: the word with the `?` is in the tint's light colour and sways as it comes in (7°), then slowly (2.5°) for as long as it shows; where words sit in rows it is a thin, light sans (Segoe UI Light) 10% bigger, or with a font of the area's or the style's own, that font at its lightest (5% bigger); a word a style lays out alone goes light in its own font |
 
 Repeats (worked out once per song):
 

@@ -227,13 +227,15 @@
     const m = it.mk, age = ms - it.t;
     if (m.aside) a.alpha = (a.alpha ?? 1) * 0.8;
     if ((m.quote || m.rep > 1) && !it.kw && a.color !== "flash") { a.color = it.color === "accent" ? (m.quote ? "main" : "flash") : "accent"; a.keep = true; }
+    if (m.ask && !it.kw && !m.quote && !(m.rep > 1) && !m.bang) { a.color = "flash"; a.keep = true; } // a question: the tint, light
     if (m.aside && !it.kw) { a.color = "aside"; a.keep = true; } // words in brackets: a colour of their own
     if (age < 0) return a;
     const pop = Math.max(m.bang ? 0.38 : 0, m.rep > 1 ? 0.12 * m.rep : 0, m.again > 1 ? 0.08 * m.again : 0);
     if (pop) { const e = clamp01(age / 320); a.sc = (a.sc ?? 1) * (1 + pop * (1 - e) * (1 - e)); }
     if (m.bang && !a.glow) { a.glow = "tint"; a.halo = Math.max(a.halo || 0, it.px * 0.3); }
     if (m.bang && age < 240) { const k = it.px * 0.045 * (1 - age / 240); a.dx = (a.dx || 0) + k * noise(ms, 35, it.word || 0); a.dy = (a.dy || 0) + k * noise(ms, 35, (it.word || 0) + 7); }
-    if (m.ask) a.rot = (a.rot || 0) + 7 * DEG * Math.sin(age / 260) * Math.max(0, 1 - age / 1600);
+    // A question sways: 7° that settles over 1.6 s into a slow 2.5° for as long as it shows.
+    if (m.ask) a.rot = (a.rot || 0) + 7 * DEG * Math.sin(age / 260) * Math.max(0, 1 - age / 1600) + 2.5 * DEG * Math.sin(age / 700) * clamp01(age / 1600);
     return a;
   }
 
@@ -1160,7 +1162,11 @@
       // back 5°, with a glow of the tint (markLook); with a font of the area's or the style's own, that font at its
       // heaviest. A word in quotes keeps its spoken font and still gets the size, the lean and the glow.
       const BANG = ownQ ? { font: fam, weight: "900", k: 1.15 } : { font: `"Segoe UI Black", "Arial Black", sans-serif`, weight: "900", k: 1.15 };
-      const lookOf = i => (toks[i].quote ? QUOTE : toks[i].bang ? BANG : null);
+      // A word with "?" wonders: a thin, light sans (Segoe UI Light), 10% bigger as thin letters look small, in the
+      // tint's light colour, swaying a little for as long as it shows (markLook); with a font of the area's or the
+      // style's own, that font at its lightest.
+      const ASK = ownQ ? { font: fam, weight: "300", k: 1.05 } : { font: `"Segoe UI Light", "Segoe UI", sans-serif`, weight: "300", k: 1.1 };
+      const lookOf = i => (toks[i].quote ? QUOTE : toks[i].bang ? BANG : toks[i].ask ? ASK : null);
       // When each word comes in: line by line, when it is sung where the host knows (a line's "d": ms after its start,
       // per word, from LRCLIB; "e": when its last word ends), otherwise at the song's own pace (paceOf), by length,
       // leaving the last word on screen 350 ms or so (at least half the line's time goes to words coming in).
@@ -1245,7 +1251,7 @@
         // "stairs" (rows step right up to the widest), "mirror" (the other way).
         placeRows(rows, base, align) {
           // Each word's size: a "big" keyword gets room to grow, a word in brackets is smaller.
-          const grow = i => (keywordOf(words[i])?.effect === "big" ? BIG : 1), size = i => (toks[i].aside ? ASIDE : 1) * (toks[i].quote ? QUOTE.k : 1) * (toks[i].bang ? BANG.k : 1);
+          const grow = i => (keywordOf(words[i])?.effect === "big" ? BIG : 1), size = i => (toks[i].aside ? ASIDE : 1) * (toks[i].quote ? QUOTE.k : 1) * (toks[i].bang ? BANG.k : toks[i].ask ? ASK.k : 1);
           const wOf = (i, px) => { const q = lookOf(i); return (q ? width(words[i], px * size(i), q.font, q.weight) : width(words[i], px * size(i))) * grow(i); };
           for (const r of rows) {
             r.px = base * r.f;
@@ -1285,6 +1291,7 @@
           if (tk.aside && !it.sized) it.px *= ASIDE;
           if (tk.quote && (!it.quoted || it.font !== QUOTE.font) && !/italic/.test(it.weight ?? weight)) it.weight = `italic ${it.weight ?? weight}`.trim();
           if (tk.bang) it.rot = (it.rot ?? 0) - 5 * DEG;
+          else if (tk.ask && !tk.quote && !it.sized) it.weight = "300"; // lighter letters are narrower: it still fits
         }
         it.t ??= times[it.word] ?? t0; it.rot ??= 0; it.font ??= fam;
         if (holds[it.word] && one && it.t === holds[it.word].t) it.hold = holds[it.word];
