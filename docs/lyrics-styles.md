@@ -11,7 +11,7 @@ In `sceneWidgets` (see `config.example.json`), a `lyricsPop` widget takes:
 | field | meaning |
 |---|---|
 | `styles` | names to mix, e.g. `["classic", "glitch"]`; all of them when left out |
-| `mix` | `"line"` (default): a style per line, never the same twice in a row, each to lines it suits; `"song"`: one style per song |
+| `mix` | `"line"` (default): a style per line, never the same twice in a row, each to lines it suits (see Picking a style); `"song"`: one style per song |
 | `size` | base point size (a point is about 3.4 scene px); styles make words bigger or smaller from it |
 | `font` | an installed font (`"Impact"`) or a scene font file (`"fonts/Lazer84.ttf"`); each style's own when left out |
 | `colors` | CSS colours; each line takes a pair (main, accent) and a flash colour from them |
@@ -20,6 +20,41 @@ In `sceneWidgets` (see `config.example.json`), a `lyricsPop` widget takes:
 Each line's choices (style, layout, tilt, colours) come from a seed of the song title, artist and line number, so the
 same song always looks the same. A chorus that comes back takes the style it had (and the same layout when the whole
 block is the same), so it is recognisable.
+
+## Picking a style
+
+Every style is dealt once (in an order shuffled per song) before any comes again. Of the styles still to deal, a block
+gets the one that suits it best (the first dealt among equals), by what kind of style it is:
+
+| kind | styles | suits |
+|---|---|---|
+| a word at a time | `oneword`, `giant`, `echo`, `western`, `sticker`, `tracking` | 4 words or fewer, with at least 0.3 s a word; never a block of 8 words or more |
+| the line at once | the rest | long blocks (8+ words) and fast ones (under 0.26 s a word) |
+
+| energy | styles | suits |
+|---|---|---|
+| loud | `oneword`, `giant`, `echo`, `western`, `sticker`, `glitch`, `drip`, `shatter` | a line with `!` or the hook; less a slow line (0.6 s a word or more) |
+| calm | `karaoke`, `outline`, `typewriter`, `cinema`, `orbit`, `tracking`, `marker` | a slow line (0.5 s a word or more) without `!` |
+| mid | `classic`, `side`, `neon`, `stacked`, `ribbon` | anything |
+
+`most` and `slow` (see Writing a style) still rule a style out altogether.
+
+## From line to line
+
+When a block gives way to the next, the old one leaves while the new one comes in (420 ms, or 250 ms in fast parts),
+by what the two styles are:
+
+| change | way |
+|---|---|
+| into a loud style from one that isn't | smash (the old shrinks away, the new lands with a small overshoot), or a hard cut |
+| the line at once → a word at a time | zoom through (the old flies at you, blurring; the new grows in) |
+| a word at a time → the line at once, or loud → calm | drop (the old falls away, tipping; the new drops in), or a crossfade |
+| alike styles | a push sideways, a crossfade, a zoom through, or a hard cut |
+
+The old block leaves as it looked just before it ended, drawn off screen and laid over, so every style leaves the same
+way; a style that has its own way out (`exit: true`: Shatter bursts) keeps it. The new block's words still come in
+their own style's way. With several Text areas showing lyrics, the area a line leaves draws its way out while the next
+line comes in elsewhere.
 
 ## Punctuation and repeats
 
@@ -54,12 +89,10 @@ Repeats (worked out once per song):
 | `giant` | one giant word at a time filling the area, slammed in, taking turns between an elegant serif and a heavy condensed face; behind a scene layer it gives the "word behind the subject" look |
 | `neon` | words light up like neon tubes (flickering on, dipping now and then): hollow tubes with a white-hot core, or white letters in a coloured halo |
 | `cinema` | the line as a tiny, widely spaced caption fading up word by word, with its strongest word (a keyword, or the longest) slammed in huge above it |
-| `chrome` | heavy letters in polished silver, gold or ice metal with a dark bevel, flipping up into place, with a shine sweeping across |
 | `echo` | one big condensed word at a time, with outline copies stacked above and below that ripple out after it lands |
 | `stacked` | a small italic serif lead-in over one huge heavy word (a keyword early in the line, or the longest), the rest small in a heavy sans |
 | `ribbon` | the line on a slanted coloured band that wipes in, a thinner band of another colour behind it; words pop onto it and it drifts sideways |
 | `orbit` | the line wrapped round a circle (an arch when short; two or three rings turning opposite ways when long), letters bent along it, spinning into place |
-| `streak` | a tiny, widely spaced caps line with a thin coloured light streak running through each row, a different colour every line |
 | `western` | big slab-serif words (Rockwell), one or two at a time, each in its own wood-type colour, printed with a hard shadow |
 | `sticker` | the CapCut caption: one chunky rounded lowercase word at a time, white or pale yellow with a thick black outline, bouncing in |
 | `tracking` | one serif word at a time, its letters drifting apart while it is sung; the line's longest word in the accent colour |
@@ -109,7 +142,7 @@ The style supplies:
     (default 0.06). `swap: false` keeps colours from swapping.
 - `animate(item, ms, st)` → `null` (not drawn yet, or not any more) or
   `{ sc, dx, dy, rot, alpha, color, pad, padX, ... }`. `pad` is extra px around the ink, for strokes and offsets;
-  `padX` extra px to the sides only (for a streak wider than its word). Without
+  `padX` extra px to the sides only (for an effect wider than its word). Without
   it, words pop in using `st.entrance`.
 - `paint(ctx, item, look, color, st)`, optional: draws the word at the origin (centred, middle baseline) with
   whatever `animate` returned. Without it, the text is filled in `color`.
@@ -117,6 +150,8 @@ The style supplies:
   block moves sideways, so the fit leaves room for it.
 - `font`, `keepFont`, `weight`, optional: the style's font (used when the widget sets none), whether it wins over
   the widget's, and a CSS weight.
+- `kind` (`"word"` or `"line"`), `energy` (`"loud"`, `"mid"`, `"calm"`), `exit`, optional: see Picking a style and
+  From line to line. The table before the engine sets them for the built-in styles.
 - `most`, `slow`, optional: the most words a block may have for this style, and the fewest ms a word (on average)
   it needs (one-word-at-a-time styles). Blocks it doesn't suit get another style; the card waits for one it suits.
   Preferences only: with one style chosen, or `mix: "song"`, every block gets it.

@@ -521,50 +521,6 @@
     block: (prog, ms, st) => landShake(st.items, ms, it => it.big, st.base * 0.06),
   };
 
-  // Chrome: heavy letters in polished metal (silver, gold or ice) with a dark bevel below, flipping up into place,
-  // with a shine sweeping across now and then. A keyword with its own colour is tinted metal in that colour.
-  const METALS = {
-    silver: { stops: ["#FFFFFF", "#B9C0C9", "#4A505A", "#D7DCE2", "#F7F9FB"], edge: "#2A2E35", line: "#16191E" },
-    gold: { stops: ["#FFF8D6", "#E2B33C", "#6E4B05", "#F2CB5B", "#FFF1B8"], edge: "#4A3203", line: "#2A1C02" },
-    ice: { stops: ["#F4FDFF", "#9FD8F2", "#245C7A", "#BFE9FA", "#EFFBFF"], edge: "#12344A", line: "#0A1F2C" },
-  };
-  styles.chrome = {
-    most: 12,
-    font: CONDENSED,
-    layout(L) {
-      const rows = L.rowsOf(0, L.words.length, 3, 16).map((r, k) => ({ ...r, f: [1.05, 0.85, 1.15, 0.95][k % 4] }));
-      const items = L.placeRows(rows, L.base * 1.05, "center");
-      const metal = L.pick(["silver", "silver", "gold", "ice"]);
-      items.forEach(it => { it.metal = metal; it.color = "main"; });
-      return { items, tilt: (L.rnd() - 0.5) * 6 * DEG, zoom: 0.04 };
-    },
-    animate(it, ms) {
-      const age = ms - it.t;
-      if (age < 0) return null;
-      const e = clamp01(age / 260);
-      const sy = e < 1 ? Math.max(0.05, Math.sin(e * Math.PI / 2) * (1 + 0.12 * Math.sin(e * Math.PI))) : 1;
-      return { sy, alpha: Math.min(1, age / 80), pad: it.px * 0.14, shine: (age % 2600) / 2600 / 0.35 };
-    },
-    paint(ctx, it, look, color) {
-      const [l, t, r, b] = it.ink, M = METALS[it.metal] || METALS.silver;
-      ctx.scale(1, look.sy ?? 1);
-      const step = it.px * 0.012;
-      ctx.fillStyle = M.edge; // the bevel: the letters stacked downwards in a dark edge colour
-      for (let i = 6; i >= 1; i--) { ctx.fillText(it.text, 0, i * step); ctx.shadowColor = "transparent"; }
-      const face = ctx.createLinearGradient(0, t, 0, b);
-      const stops = look.kwColor ? ["#FFFFFF", color, "#111111", color, "#FFFFFF"] : M.stops;
-      [0, 0.42, 0.5, 0.56, 1].forEach((p, k) => face.addColorStop(p, stops[k]));
-      ctx.fillStyle = face; ctx.fillText(it.text, 0, 0);
-      ctx.lineWidth = it.px * 0.018; ctx.lineJoin = "round"; ctx.strokeStyle = M.line; ctx.strokeText(it.text, 0, 0);
-      if (look.shine < 1) {
-        const x = l - it.px * 0.6 + (r - l + it.px * 1.2) * look.shine;
-        const g = ctx.createLinearGradient(x - it.px * 0.3, t, x + it.px * 0.3, b);
-        g.addColorStop(0, "rgba(255,255,255,0)"); g.addColorStop(0.5, "rgba(255,255,255,0.85)"); g.addColorStop(1, "rgba(255,255,255,0)");
-        ctx.fillStyle = g; ctx.fillText(it.text, 0, 0);
-      }
-    },
-  };
-
   // Echo: one big condensed word at a time, with outline copies of it stacked above and below that ripple out after
   // it lands and fade with distance.
   const ECHOES = [-2, -1, 1, 2];
@@ -741,56 +697,6 @@
         ctx.save(); ctx.translate(it.R * Math.sin(phi), it.R * (1 - Math.cos(phi))); ctx.rotate(phi); ctx.fillText(ch, 0, 0); ctx.restore();
         x += ws[i];
       });
-    },
-  };
-
-  // Light streak: a tiny, widely spaced caps line with a thin coloured flare running through it, a different colour
-  // each line.
-  const STREAKS = ["#FF2D2D", "#2DFF6E", "#2D86FF", "#FF8A1F", "#B04DFF", "#FFD21F"];
-  styles.streak = {
-    layout(L) {
-      const px = L.base * 0.5, font = L.ownFont ? L.family : UI, weight = L.ownFont ? "" : "600", gap = px * 0.9;
-      const tiny = L.words.map((w, k) => ({ word: k, key: w, text: tracked(w), px, font, weight, rot: 0, color: "#FFFFFF" }));
-      tiny.forEach(it => { it.w = L.width(it.text, px, font, weight); });
-      const rows = [];
-      for (const it of tiny) {
-        const r = rows[rows.length - 1];
-        if (r && r.len + it.key.length <= 30) { r.items.push(it); r.len += it.key.length; } else rows.push({ items: [it], len: it.key.length });
-      }
-      const items = [];
-      rows.forEach((r, k) => {
-        const total = r.items.reduce((a, it) => a + it.w, 0) + gap * (r.items.length - 1), y = (k - (rows.length - 1) / 2) * px * 2.2;
-        let x = -total / 2;
-        for (const it of r.items) { it.cx = x + it.w / 2; it.cy = y; x += it.w + gap; items.push(it); }
-        items.unshift({ word: r.items[0].word, text: "", px, font, weight, cx: 0, cy: y, rot: 0, streak: total / 2 + px * 2.5 });
-      });
-      return { items, tilt: 0, zoom: 0.02, color: L.pick(STREAKS) };
-    },
-    animate(it, ms, st) {
-      const age = ms - it.t;
-      if (age < 0) return null;
-      if (it.streak) {
-        const grow = easeOut(age / 450);
-        return { grow, alpha: 0.85 + 0.15 * noise(ms, 60, it.word), padX: it.streak, pad: it.px * 0.4 };
-      }
-      const e = easeOut(age / 320);
-      return { alpha: e, sc: 1 + 0.08 * (1 - e), pad: it.px * 0.3 };
-    },
-    paint(ctx, it, look, color, st) {
-      const col = st.extra.color;
-      if (it.streak) {
-        const len = it.streak * look.grow;
-        ctx.shadowColor = "transparent";
-        for (const [h, a, c] of [[it.px * 1.1, 0.3, col], [it.px * 0.4, 0.75, col], [it.px * 0.1, 1, "#FFFFFF"]]) {
-          const g = ctx.createLinearGradient(-len, 0, len, 0);
-          g.addColorStop(0, "rgba(0,0,0,0)"); g.addColorStop(0.5, c); g.addColorStop(1, "rgba(0,0,0,0)");
-          ctx.globalAlpha = clamp01(look.alpha) * a; ctx.fillStyle = g;
-          ctx.beginPath(); ctx.ellipse(0, 0, Math.max(1, len), h / 2, 0, 0, Math.PI * 2); ctx.fill();
-        }
-        return;
-      }
-      ctx.shadowColor = look.kwColor ? color : col; ctx.shadowBlur = it.px * 0.6; ctx.shadowOffsetY = 0;
-      ctx.fillStyle = look.kwColor ? color : "#FFFFFF"; ctx.fillText(it.text, 0, 0);
     },
   };
 
@@ -998,6 +904,65 @@
     },
   };
 
+  // What each style is, for picking it (planOf) and for the way from one line to the next: kind "word" (a word or
+  // two at a time) or "line" (the line at once); energy "loud", "mid" or "calm"; exit: it has its own way out (Shatter
+  // bursts), so the line before the next goes without a transition.
+  for (const [n, kind, energy] of [
+    ["classic", "line", "mid"], ["side", "line", "mid"], ["oneword", "word", "loud"], ["karaoke", "line", "calm"],
+    ["outline", "line", "calm"], ["glitch", "line", "loud"], ["typewriter", "line", "calm"], ["giant", "word", "loud"],
+    ["neon", "line", "mid"], ["cinema", "line", "calm"], ["echo", "word", "loud"], ["stacked", "line", "mid"],
+    ["ribbon", "line", "mid"], ["orbit", "line", "calm"], ["western", "word", "loud"], ["sticker", "word", "loud"],
+    ["tracking", "word", "calm"], ["drip", "line", "loud"], ["marker", "line", "calm"], ["shatter", "line", "loud"],
+  ]) if (styles[n]) { styles[n].kind ??= kind; styles[n].energy ??= energy; }
+  styles.shatter.exit = true;
+
+  // How much a style leans towards a block (more is better; picking still deals every style in turn): a word at a time
+  // for a few words with time for each, the line at once for long or fast lines; loud for a line with "!" or the
+  // hook, calm for a slow line without.
+  function leanOf(S, cu) {
+    const per = cu.dur / Math.max(1, cu.n);
+    let s = 0;
+    if (S.kind === "word") s += cu.n <= 4 && per >= 300 ? 2 : cu.n >= 8 ? -2 : 0;
+    else if (S.kind === "line") s += cu.n >= 8 ? 2 : per < 260 ? 1 : 0;
+    if (S.energy === "loud") s += (cu.bang || cu.hook ? 2 : 0) - (per >= 600 && !cu.bang ? 1 : 0);
+    else if (S.energy === "calm") s += (per >= 500 && !cu.bang ? 2 : 0) - (cu.bang ? 1 : 0);
+    return s;
+  }
+
+  // From one line to the next: the old block goes (out) while the new one comes (in), over `dur` ms from the new
+  // line's start; the new block's words still come in their own style's way. p: 0 to 1; d: -1 or 1 (a direction).
+  // Each returns { alpha, zoom, dx, dy, rot, blur } about the block's centre.
+  const OUT = {
+    fade: p => ({ alpha: 1 - easeOut(p), zoom: 1 + 0.05 * p }),
+    push: (p, d, W) => ({ alpha: 1 - easeOut(p), dx: -d * W * 0.4 * Math.pow(p, 1.3) }),
+    through: p => ({ alpha: 1 - p * p, zoom: 1 + 1.3 * p * p, blur: 12 * p }),
+    drop: (p, d, W, H) => ({ alpha: 1 - p, dy: H * 0.4 * p * p, rot: d * 0.14 * p }),
+    shrink: p => ({ alpha: 1 - p, zoom: 1 - 0.65 * easeOut(p) }),
+  };
+  const IN = {
+    push: (p, d, W) => ({ dx: d * W * 0.15 * (1 - easeOut(p)) }),
+    grow: p => ({ zoom: 0.8 + 0.2 * easeOut(p) }),
+    fall: (p, d, W, H) => ({ dy: -H * 0.12 * (1 - easeOut(p)) }),
+    slam: p => ({ zoom: 1.06 - 0.06 * easeOut(p) }),
+  };
+  // [out, in] for each kind of change; a cut is no transition (the old block is simply gone).
+  const WAYS = { cut: [null, null], crossfade: ["fade", null], push: ["push", "push"], through: ["through", "grow"], drop: ["drop", "fall"], smash: ["shrink", "slam"] };
+  // The way from block a to block b (both with their style): into a loud style a smash or a hard cut, out of one a
+  // drop or a fade; from the whole line to a word at a time, through it; from words to the line, a drop; between
+  // alike styles, a push, a crossfade or a zoom through. Quick (250 ms) in fast parts, otherwise 420 ms.
+  function transitionOf(a, b, rnd) {
+    const A = styles[a.style], B = styles[b.style], r = rnd(), d = rnd() < 0.5 ? -1 : 1;
+    let way;
+    if (B.energy === "loud" && A.energy !== "loud") way = r < 0.6 ? "smash" : "cut";
+    else if (A.kind === "line" && B.kind === "word") way = "through";
+    else if (A.kind === "word" && B.kind === "line") way = r < 0.5 ? "drop" : "crossfade";
+    else if (A.energy === "loud" && B.energy === "calm") way = r < 0.5 ? "drop" : "crossfade";
+    else way = ["push", "crossfade", "through", "push", "cut"][Math.floor(r * 5)];
+    const [out, inn] = WAYS[way];
+    const dur = Math.min(a.dur < 1500 || b.dur < 1500 ? 250 : 420, b.dur * 0.4);
+    return { way, out: A.exit ? null : out, in: inn, d, dur };
+  }
+
   // ---------------------------------------------------------------------------------------------------------------
   // The engine.
   // ---------------------------------------------------------------------------------------------------------------
@@ -1011,7 +976,7 @@
     const use = names.length ? names : Object.keys(styles);
     const meas = document.createElement("canvas").getContext("2d");
     meas.textAlign = "center"; meas.textBaseline = "middle";
-    let cur = null, key = "", paceKey = "", pace = 0, lastSpot = -1;
+    let cur = null, key = "", paceKey = "", pace = 0, lastSpot = -1, curAt = -1, leaving = null, off = null;
 
     // How fast a song is sung, in ms per letter (a word counts its letters + 2, for the gap between words). Spotify
     // gives only when each line starts; a line with no pause after it is sung through most of the time until the
@@ -1049,7 +1014,8 @@
     // fast parts don't flash by a line at a time. [{ from, to (lines [from, to)), t, n (words), dur, seed, ref, style }]
     // Styles are dealt like cards: every style once (in an order shuffled per song) before any comes again, never the
     // same twice in a row, and each to a block it suits (`most` words, at least `slow` ms a word): a card that doesn't
-    // suit waits for one that does. A chorus coming back (a line sung more than 3 lines before) gets the style it had,
+    // suit waits for one that does; of the cards that suit, the one that leans most to the block (leanOf: its words, speed,
+    // "!" and hook), the first dealt among equals. A chorus coming back (a line sung more than 3 lines before) gets the style it had,
     // and the same layout when the whole block is the same. "song" mix: one style per song.
     const MIN_SHOW = 1500, MOST_WORDS = 12;
     let planKey = "", plan = null;
@@ -1074,7 +1040,11 @@
         chunks.push({ from: i, to: j, t: lines[i].t, n, seed: i, ref: null });
         i = j;
       }
-      chunks.forEach((cu, c) => { cu.dur = (c + 1 < chunks.length ? chunks[c + 1].t : lines[cu.to - 1].t + 5000) - cu.t; });
+      chunks.forEach((cu, c) => {
+        cu.dur = (c + 1 < chunks.length ? chunks[c + 1].t : lines[cu.to - 1].t + 5000) - cu.t;
+        const ts = toks.slice(cu.from, cu.to).flat();
+        cu.bang = ts.some(t => t.bang); cu.hook = ts.some(t => t.hook);
+      });
       const keyOf = i => toks[i].map(t => norm(t.w)).join(" ");
       chunks.forEach(cu => {
         const key = keyOf(cu.from);
@@ -1104,9 +1074,10 @@
               for (let i = hand.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [hand[i], hand[j]] = [hand[j], hand[i]]; }
               if (hand[0] === prev) [hand[0], hand[1]] = [hand[1], hand[0]];
             }
-            let i = hand.findIndex(x => x !== prev && suits(x, cu));
+            let i = -1, most = -Infinity;
+            hand.forEach((x, k) => { const l = x !== prev && suits(x, cu) ? leanOf(styles[x], cu) : -Infinity; if (l > -2 && l > most) { most = l; i = k; } });
             if (i < 0) { // no card left this round suits it: the least used style that does, else the next card anyway
-              const ok = use.filter(x => x !== prev && suits(x, cu)).sort((a, b) => (used[a] || 0) - (used[b] || 0));
+              const ok = use.filter(x => x !== prev && suits(x, cu)).sort((a, b) => (used[a] || 0) - (used[b] || 0) || leanOf(styles[b], cu) - leanOf(styles[a], cu));
               name = ok[0] || hand[0];
               i = hand.indexOf(name);
             } else name = hand[i];
@@ -1115,6 +1086,7 @@
           cu.style = name; used[name] = (used[name] || 0) + 1; prev = name;
         });
       }
+      chunks.forEach((cu, c) => { cu.tr = c > 0 && cu.n && chunks[c - 1].n ? transitionOf(chunks[c - 1], cu, random(hash(`${tag}\0${c}\0way`))) : null; });
       plan = { toks, chunks, hook };
       return plan;
     }
@@ -1194,13 +1166,14 @@
       };
       const out = S.layout(L);
       const st = {
-        name, S, family: fam, weight, items: out.items, t0, t1, base: L.base, width,
+        name, S, family: fam, weight, items: out.items, t0, t1, base: L.base, width, W, H,
+        song: `${song.title}\0${song.artist}`, trIn: cu.tr, trOut: ch[ci + 1]?.tr || null,
         colors: { main, accent, flash }, extra: out,
         entrance: out.entrance,
         swapAt: out.swap !== false && t1 - t0 > 3500 && rnd() < 0.5 ? t0 + (t1 - t0) * 0.6 : Infinity,
       };
       for (const it of st.items) {
-        // Marks (punctuation, repeats, the hook) go to items that show one word (not a streak, not two words at once).
+        // Marks (punctuation, repeats, the hook) go to items that show one word (not two words at once).
         const tk = toks[it.word], one = !!tk && String(it.key ?? it.text).toLocaleUpperCase() === words[it.word];
         if (one && (tk.aside || tk.quote || tk.bang || tk.ask || tk.rep > 1 || tk.again > 1 || tk.hook)) {
           it.mk = tk;
@@ -1285,15 +1258,72 @@
       const ch = planOf(song).chunks, ci = lineAt(ch, nowMs());
       if (ci < 0) return null;
       const k = `${song.title}\0${song.artist}\0${ci}\0${ch[ci].t}\0${W | 0}x${H | 0}\0${kwVersion}\0${song.words || ""}`;
-      if (k !== key) { key = k; cur = layout(song, ci, W, H); }
+      if (k !== key) {
+        const was = cur, wasAt = curAt;
+        key = k; cur = layout(song, ci, W, H); curAt = ci;
+        // Played on into the next block (not a seek, a resize or word times coming in): the old one leaves.
+        leaving = was && ci === wasAt + 1 && was.t1 === ch[ci].t && was.song === `${song.title}\0${song.artist}` ? was : null;
+      }
       return cur;
     }
 
-    // Draws the line playing into ctx (W x H). Returns whether anything was drawn.
+    // A transition's look at ms for a block: T(p, d, W, H) over tr.dur ms from `from`; null when it's over.
+    const wayAt = (T, tr, from, ms, st) => {
+      if (!T || !tr) return null;
+      const p = (ms - from) / Math.max(1, tr.dur);
+      return p >= 0 && p < 1 ? T(p, tr.d, st.W, st.H) : null;
+    };
+    // T about the block's centre.
+    function around(ctx, st, T) {
+      const cx = st.W / 2 + st.jx, cy = st.H / 2 + st.jy;
+      ctx.translate(cx + (T.dx || 0), cy + (T.dy || 0)); ctx.rotate(T.rot || 0); ctx.scale(T.zoom ?? 1, T.zoom ?? 1); ctx.translate(-cx, -cy);
+    }
+    // A block leaving: drawn as it was just before it ended, off screen (at ctx's resolution), then laid over with the
+    // transition's fade, blur and motion, so every style leaves the same way.
+    function drawLeaving(ctx, st, T) {
+      if (!T || (T.alpha ?? 1) <= 0.01) return;
+      const m = ctx.getTransform(), k = Math.max(0.25, Math.min(2, Math.hypot(m.a, m.b) || 1));
+      const w = Math.ceil(st.W * k), h = Math.ceil(st.H * k);
+      off ??= document.createElement("canvas");
+      if (off.width !== w || off.height !== h) { off.width = w; off.height = h; } else off.getContext("2d").clearRect(0, 0, w, h);
+      const o = off.getContext("2d");
+      o.setTransform(k, 0, 0, k, 0, 0);
+      drawBlock(o, st, st.t1 - 1);
+      ctx.save();
+      ctx.globalAlpha = clamp01(T.alpha ?? 1);
+      if (T.blur > 0.3) ctx.filter = `blur(${(T.blur * k).toFixed(1)}px)`;
+      around(ctx, st, T);
+      ctx.drawImage(off, 0, 0, st.W, st.H);
+      ctx.restore();
+    }
+
+    // Draws the line playing into ctx (W x H), and the one before it while it leaves. Returns whether anything was drawn.
     function draw(ctx, W, H, msOverride) {
       const st = current(W, H);
-      if (!st) return false;
       const ms = msOverride ?? nowMs();
+      const gone = leaving && wayAt(OUT[leaving.trOut?.out], leaving.trOut, leaving.t1, ms, leaving);
+      if (gone) drawLeaving(ctx, leaving, gone);
+      else leaving = null;
+      if (!st) return !!gone;
+      ctx.save();
+      const come = wayAt(IN[st.trIn?.in], st.trIn, st.t0, ms, st);
+      if (come) around(ctx, st, come);
+      drawBlock(ctx, st, ms);
+      ctx.restore();
+      return true;
+    }
+    // The block in the area that showed this line when the next one goes to another area (Text areas with lyrics):
+    // its way out. Returns whether anything was drawn.
+    function drawOut(ctx, W, H) {
+      const st = cur, song = getSong(), ms = nowMs();
+      if (!st || !song || st.song !== `${song.title}\0${song.artist}` || st.W !== W || st.H !== H) return false;
+      const T = wayAt(OUT[st.trOut?.out], st.trOut, st.t1, ms, st);
+      if (T) drawLeaving(ctx, st, T);
+      return !!T;
+    }
+
+    function drawBlock(ctx, st, ms) {
+      const W = st.W, H = st.H;
       const b = blockAt(st, (ms - st.t0) / Math.max(1, st.t1 - st.t0), ms);
       ctx.save();
       ctx.translate(W / 2 + st.jx + b.dx, H / 2 + st.jy + b.dy); ctx.rotate(st.tilt + b.rot);
@@ -1338,22 +1368,21 @@
         ctx.restore();
       }
       ctx.restore();
-      return true;
     }
 
     return {
-      draw,
-      // The line playing's layout, for tests: { style, pace, t0, t1, times: [t...], reach: [x, y], fit, center }.
+      draw, drawOut,
+      // The line playing's layout, for tests: { style, way (how it came in), wayMs (for how long), pace, t0, t1, times: [t...], reach: [x, y], fit, center }.
       info(W, H) {
         const st = current(W, H);
-        return st && { style: st.name, pace, t0: st.t0, t1: st.t1, times: st.items.map(it => it.t), reach: st.reach, fit: st.fit, center: [W / 2 + st.jx, H / 2 + st.jy] };
+        return st && { style: st.name, way: st.trIn?.way || null, wayMs: st.trIn && (st.trIn.out || st.trIn.in) ? st.trIn.dur : 0, pace, t0: st.t0, t1: st.t1, times: st.items.map(it => it.t), reach: st.reach, fit: st.fit, center: [W / 2 + st.jx, H / 2 + st.jy] };
       },
       // The song's plan, for tests: its hook and blocks { from, to, n, style, ref }, and every line's words as drawn.
       plan() {
         const song = getSong();
         if (!song || !Array.isArray(song.lines) || !song.lines.length) return null;
         const P = planOf(song);
-        return { hook: P.hook, chunks: P.chunks.map(({ from, to, n, style, ref }) => ({ from, to, n, style, ref })), words: P.toks.map(ts => ts.map(t => t.w)), marks: P.toks };
+        return { hook: P.hook, chunks: P.chunks.map(({ from, to, n, style, ref, tr }) => ({ from, to, n, style, ref, way: tr?.way || null })), words: P.toks.map(ts => ts.map(t => t.w)), marks: P.toks };
       },
     };
   }
