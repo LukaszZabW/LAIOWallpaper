@@ -12,18 +12,17 @@
 //
 // Widget fields: widget ("title", "artist", "song" = title · artist, "lyrics", "lyricsNext"), x and y (the text's
 // anchor, 0-1 across and down the scene), size (point size in scene pixels), behind, style, align ("left", "center",
-// "right"), width (0-1 of the scene: longer text wraps), color ("r g b", 0-1), alpha (0-1).
+// "right"), width (0-1 of the scene: longer text wraps), rows (most lines, 1-4; text beyond ends in "…"), color
+// ("r g b", 0-1), alpha (0-1), and for a look of its own: font (a font file in the scene or in WE's assets, e.g.
+// "fonts/Lazer84.ttf", or an installed font by name, e.g. "Impact"), effectsFrom (a layer whose effects the text gets too, e.g. the scene's audio-reactive colour
+// split), shadow (true/false), angle (degrees, counter-clockwise), brightness, upper (true: capitals).
 (() => {
   const KINDS = ["title", "artist", "song", "lyrics", "lyricsNext"];
 
   // The text script of widget i. WE calls update() every frame for a text layer's "text" value and shows what it
   // returns; applyUserProperties() gets the page's setProperties() values.
-  // Text longer than the box gets a smaller point size (down to half), estimated from its length: WebWallGL clips text
-  // at the box edge rather than wrapping it. A point is about 3.4 scene pixels high in WebWallGL; a character is up to
-  // ~2.4 points wide (measured on a monospaced font; proportional fonts are narrower, so they shrink a little early).
-  const script = (i, baseAlpha, size, boxWidth) => `'use strict';
-const KEY = 'laio_w${i}', BASE = ${baseAlpha}, FADE = 0.35, SIZE = ${size}, BOX = ${boxWidth};
-const fit = t => Math.max(SIZE * 0.5, Math.min(SIZE, BOX / Math.max(1, t.length * 2.4)));
+  const script = (i, baseAlpha) => `'use strict';
+const KEY = 'laio_w${i}', BASE = ${baseAlpha}, FADE = 0.35;
 let want = '', shown = '', fade = 0;
 export function applyUserProperties(p) {
   if (!p || !(KEY in p)) return;
@@ -35,7 +34,7 @@ export function update(value) {
   const dt = Math.min(0.1, engine.frametime || 1 / 30);
   if (want !== shown) {
     fade = Math.max(0, fade - dt / FADE);
-    if (fade === 0 || shown === '') { shown = want; fade = 0; thisLayer.pointsize = fit(shown); }
+    if (fade === 0 || shown === '') { shown = want; fade = 0; }
   } else if (shown !== '' && fade < 1) fade = Math.min(1, fade + dt / FADE);
   thisLayer.alpha = BASE * fade;
   return shown;
@@ -48,9 +47,15 @@ export function update(value) {
     return (Array.isArray(list) ? list : []).filter(w => w && KINDS.includes(w.widget)).slice(0, 8).map(w => ({
       widget: w.widget,
       x: num(w.x, 0.5, 0, 1), y: num(w.y, 0.5, 0, 1), size: num(w.size, 32, 4, 400), width: num(w.width, 0.6, 0.05, 1),
+      rows: Math.round(num(w.rows, w.widget.startsWith("lyrics") ? 2 : 1, 1, 4)),
       align: ["left", "center", "right"].includes(w.align) ? w.align : "center",
       behind: typeof w.behind === "string" ? w.behind : null, style: typeof w.style === "string" ? w.style : null,
       color: typeof w.color === "string" ? w.color : null, alpha: typeof w.alpha === "number" ? num(w.alpha, 1, 0, 1) : null,
+      font: typeof w.font === "string" && /^(fonts\/[^\\:]+\.(ttf|otf)|systemfont_[a-z]+|[A-Za-z0-9][A-Za-z0-9 -]{0,40})$/.test(w.font) ? w.font : null,
+      effectsFrom: typeof w.effectsFrom === "string" ? w.effectsFrom : null,
+      shadow: typeof w.shadow === "boolean" ? w.shadow : null,
+      angle: num(w.angle, 0, -180, 180), brightness: typeof w.brightness === "number" ? num(w.brightness, 1, 0, 4) : null,
+      upper: w.upper === true,
     }));
   }
 
@@ -73,15 +78,30 @@ export function update(value) {
         // WE's scene space: origin at the bottom left, y up.
         origin: `${(w.x * W).toFixed(3)} ${((1 - w.y) * H).toFixed(3)} 0`,
         scale: "1 1 1", angles: "0 0 0", pointsize: w.size,
-        size: `${(w.width * W).toFixed(1)} ${(w.size * 6).toFixed(1)}`,
+        // A point is about 3.4 scene pixels high in WebWallGL; rows of 1.3 lines' height each, plus room for effects.
+        size: `${(w.width * W).toFixed(1)} ${(w.size * 3.4 * 1.3 * w.rows + w.size * 2).toFixed(1)}`,
         horizontalalign: w.align, verticalalign: "center", padding: 0,
-        alpha: 0, text: { value: "", script: script(i, alpha, w.size, w.width * W) },
+        // WE's text box options: wrap at the box width, at most `rows` lines, "…" after the last.
+        limitwidth: true, maxwidth: Math.round(w.width * W), limitrows: true, maxrows: w.rows, limituseellipsis: true,
+        alpha: 0, text: { value: "", script: script(i, alpha) },
       });
       if (w.color) o.color = w.color;
+      if (w.font) o.font = w.font;
+      if (w.shadow != null) o.castshadow = w.shadow;
+      if (w.brightness != null) o.brightness = w.brightness;
+      if (w.angle) o.angles = `0 0 ${(w.angle * Math.PI / 180).toFixed(5)}`;
+      // Another layer's effects (WE's angles are radians, effects keep their user-property bindings, so a scene setting
+      // that drives the original drives the copy too); every effect and pass gets a fresh id.
+      const from = w.effectsFrom && objects.find(x => x && x.name === w.effectsFrom);
+      if (from && Array.isArray(from.effects) && from.effects.length) {
+        o.effects = JSON.parse(JSON.stringify(from.effects));
+        for (const e of o.effects) { e.id = ++id; for (const ps of e.passes || []) ps.id = ++id; }
+      }
       let at = w.behind ? objects.findIndex(x => x && x.name === w.behind) : -1;
       if (at < 0) at = objects.length;
       objects.splice(at, 0, o);
-      notes.push(`${w.widget}: ${tpl ? `styled like "${tpl.name}"` : "no text layer to copy"}, ${at < objects.length - 1 ? `before "${objects[at + 1].name}"` : "on top"}`);
+      notes.push(`${w.widget}: ${tpl ? `styled like "${tpl.name}"` : "no text layer to copy"}, ${at < objects.length - 1 ? `before "${objects[at + 1].name}"` : "on top"}`
+        + (w.effectsFrom ? `, effects of "${w.effectsFrom}": ${o.effects ? o.effects.length : "none found"}` : ""));
     });
     return notes;
   }
@@ -151,6 +171,10 @@ export function update(value) {
       const at = lines.length ? lineAt(lines, ms) : -1;
       const line = i => (i >= 0 && i < lines.length ? String(lines[i].w || "").replace(/♪/g, "").trim() : "");
       return widgets.map(w => {
+        const v = pick(w);
+        return w.upper ? v.toLocaleUpperCase() : v;
+      });
+      function pick(w) {
         switch (w.widget) {
           case "title": return song.title || "";
           case "artist": return song.artist || "";
@@ -159,7 +183,7 @@ export function update(value) {
           case "lyricsNext": return line(at + 1);
         }
         return "";
-      });
+      }
     };
     const push = () => {
       const t = texts(), changed = {};
