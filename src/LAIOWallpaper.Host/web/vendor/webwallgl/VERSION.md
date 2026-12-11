@@ -584,6 +584,36 @@ on the real desktop: switching Snow's `Fog` option in WE's wallpaper mode visibl
 draw the fog there, and ours is right to. Snow's gap is the test window's. How closely our fog's strength and shape
 match WE's is not measured: the test window can't show it.
 
+### Image-layer shaders use WE's texture coordinates (2026-12-11, Water effect 13 820654165)
+
+Found by a sweep of 24 library scenes not compared before, with particle systems hidden in both renderers (WE drops
+blended particles at random, see above). 22 were within 2 of WE and 14 within 0.5. Retro Room (2388299037, 14.5)
+pulses with WE's strength and period, about 2.5 s later: shifted 3 frames it scores 2.6, so it's the start gap.
+
+41. **A layer's own shader samples every texture in WE's container coordinates.** WE gives an image layer's quad
+    texture coordinates up to image/container of its first texture (1920/2048 × 1080/2048 here) and samples every
+    texture with them, padding included. Ours uploads each texture cropped to its image and used 0–1 over the image.
+    Water effect 13's `flowimage` shader reads its flow mask (800×600 in a 1024 container) with the picture's
+    coordinates and adds offsets in those units, so ours put the flow in other places and moved the picture half as
+    far vertically. Now, for a layer's own non-generic material only (the `layerMaterial` pass), the vertex shader
+    divides `a_TexCoord` by texture 0's container/image ratio and each `texSample2D(g_TextureN, uv)` (and `…Lod`)
+    multiplies `uv` by texture N's ratio. Effects and WE's generic materials are unchanged.
+    - New `wwContainerUv(src, stage)`, run by the shader translator `T1` when the combos carry `WW_CONTAINER_UV`
+      (set only for `layerMaterial` passes, so these compile and cache apart). Uniforms `u_wwCR0..7`, set after the
+      pass uniforms from `declaredWidth / wwImgW` (`wwImgW`/`wwImgH` are now kept on each loaded texture), 1 when
+      unknown.
+    - How it was found: with the flow off ours matched (1.8), with it frozen the gap stayed (8.3), so it was place,
+      not time. An offline render of the shader with both readings: container coordinates matched WE (11.7, against
+      a floor of 10.1 with no flow), image coordinates matched ours (8.9, floor 8.3).
+    - Not done: past the image, WE samples the container's padding (zeros in this mask); ours clamps or repeats.
+      Water effect 13 stays inside.
+
+| Scene | Before | After |
+|---|---|---|
+| Water effect 13 (820654165) | 8.2 | 2.3 (flow off: 1.8) |
+| Simple Visualizer (2565546272, the only other such layer in the library, a tint) | — | 0.2 |
+| Jinx with gemstone, Witcher 3, Arcane Jinx Purple/Blue | 0.2, 0.6, 1.6 | 0.2, 0.7, 1.9 (noise ±0.5) |
+
 ## Tried and dropped (measured against WE on Jinx, 1920×1080)
 
 - **Particle instance override `rate` as an emission multiplier** instead of WebWallGL's layer time scale. WE's editor
