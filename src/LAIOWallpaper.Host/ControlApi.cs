@@ -21,7 +21,7 @@ namespace LAIOWallpaper.Host;
 ///   POST /api/wallpaper {"monitor", "key" | "path"}   show a wallpaper from the library
 ///   POST /api/playlist {"monitor", "name"}           start a playlist
 ///   POST /api/playlist/stop {"monitor"}             keep the current wallpaper, stop changing
-///   POST /api/off      {"monitor"}        Windows wallpaper on that monitor
+///   POST /api/off      {"monitor"}        Windows wallpaper on that monitor (a web page: its own background)
 ///   POST /api/reload                      reload every wallpaper
 /// "monitor" is a model id (as in the config, e.g. "LEN66D6"), "primary" or a device name ("DISPLAY2").
 /// Answers are JSON; an error is {"error": "..."} with status 400 (bad request), 401 (key), 403 (web page), 404.
@@ -179,7 +179,14 @@ internal sealed partial class HostController
                 }),
                 ("POST", "/api/playlist") => await OnUiAsync(async () => { var d = ApiDisplay(Need("monitor")); await StepAsync(d, "api", Need("name")); return ApiStatus(); }),
                 ("POST", "/api/playlist/stop") => await OnUiAsync(() => { StopPlaylist(ApiDisplay(Need("monitor")).DeviceName); return Task.FromResult<object?>(ApiStatus()); }),
-                ("POST", "/api/off") => await OnUiAsync(async () => { var d = ApiDisplay(Need("monitor")); if (EntryFor(config, d) is { Type: not "web" }) await ClearAsync(d.DeviceName, "monitor"); return ApiStatus(); }),
+                ("POST", "/api/off") => await OnUiAsync(async () =>
+                {
+                    var d = ApiDisplay(Need("monitor"));
+                    var e = EntryFor(config, d);
+                    if (e is { Type: not "web" }) await ClearAsync(d.DeviceName, "monitor");
+                    else if (e is { Background: not null }) await ClearAsync(d.DeviceName, "background");
+                    return ApiStatus();
+                }),
                 ("POST", "/api/reload") => await OnUiAsync(() => { foreach (var w in walls) w.ReloadContent("api"); return Task.FromResult<object?>(ApiStatus()); }),
                 _ => Unmatched,
             } ?? new { ok = true };

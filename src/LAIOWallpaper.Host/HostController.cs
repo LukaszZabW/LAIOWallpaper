@@ -12,8 +12,11 @@ namespace LAIOWallpaper.Host;
 /// </summary>
 internal sealed partial class HostController : Form
 {
+    /// <summary>The hidden window's title: the watchdog finds the host's UI thread by it, and so do the test scripts.</summary>
+    public const string WindowTitle = "LAIOWallpaper controller";
     HostConfig config;
     readonly string configPath, dataDir;
+    int watchdogTicks;
     readonly uint taskbarCreated = RegisterWindowMessage("TaskbarCreated");
     readonly List<WallpaperWindow> walls = new();
     readonly IconHitTester icons = new();
@@ -41,7 +44,7 @@ internal sealed partial class HostController : Form
         this.config = config; this.configPath = configPath; this.dataDir = dataDir;
         ShowInTaskbar = false; FormBorderStyle = FormBorderStyle.None; Opacity = 0; Size = new Size(1, 1);
         StartPosition = FormStartPosition.Manual; Location = new Point(-32000, -32000);
-        Text = "LAIOWallpaper controller";
+        Text = WindowTitle;
         input = new InputForwarder(() => walls, () => layout, icons);
         // this.config: the field, which "Reload config" and the menu replace or change, not the constructor argument.
         pause = new PauseWatcher(() => walls, () => this.config.PauseWhenFullscreen, () => this.config.PauseWhenMaximized, () => this.config.PauseWhenOtherAppFocused,
@@ -69,7 +72,12 @@ internal sealed partial class HostController : Form
         playlistTimer.Start();
         if (config.NowPlaying) await nowPlaying.StartAsync();
         if (Program.OpenMenu) OpenMenu();
-        watchdog.Tick += (_, _) => { Check(); UpdateOtherSound(); };
+        watchdog.Tick += (_, _) =>
+        {
+            Check(); UpdateOtherSound();
+            if (++watchdogTicks % 20 == 0) Watchdog.Ensure(config.RestartAfterCrash, Program.Args); // every 10 s
+        };
+        Watchdog.Ensure(config.RestartAfterCrash, Program.Args);
         watchdog.Start();
         pause.Start();
         UpdateApi();
@@ -433,7 +441,7 @@ internal sealed partial class HostController : Form
         var pic = item.PresetJson is { ValueKind: JsonValueKind.Object } pj ? Settings.PictureFromWe(JsonNode.Parse(pj.GetRawText()) as JsonObject) : null;
         var next = config.Clone(); // a failed save leaves the running config untouched
         var e = EntryFor(next, d);
-        if (e is { Type: "web" }) e.Background = new MonitorConfig { Type = a.Type, Path = a.Path, Properties = a.Properties, Picture = pic };
+        if (e is { Type: "web" }) { e.Background = new MonitorConfig { Type = a.Type, Path = a.Path, Properties = a.Properties, Picture = pic }; e.Playlist = null; }
         else if (e != null) { e.Type = a.Type; e.Path = a.Path; e.Properties = a.Properties; e.Fps = null; e.Volume = null; e.Picture = pic; e.Url = null; e.HealthUrl = null; e.Background = null; e.Playlist = null; }
         else
         {
@@ -457,7 +465,7 @@ internal sealed partial class HostController : Form
         SyncPlaylists();
         var next = config.Clone();
         var e = EntryFor(next, d) ?? throw new InvalidOperationException("Nothing is set on that monitor.");
-        if (what == "background" && e.Type == "web") e.Background = null;
+        if (what == "background" && e.Type == "web") { e.Background = null; e.Playlist = null; }
         else if (what == "monitor" && e.Type != "web") next.Monitors.Remove(e);
         else throw new InvalidOperationException("Not possible on this monitor.");
         settingsSave.Stop();
@@ -616,6 +624,7 @@ internal sealed partial class HostController : Form
                 folders = library.Roots.Select((r, i) => new { path = r, name = Library.SourceName(r), exists = Directory.Exists(r), count = library.CountIn(i) }),
             },
             startup = Program.StartupState() is var st ? new { on = st.On, other = st.Other } : null,
+            restartAfterCrash = config.RestartAfterCrash,
             playing = config.NowPlaying && nowPlaying.Running && !string.IsNullOrEmpty(title) ? new { title, artist, state } : null,
             idle = new { minutes = config.Idle?.Minutes ?? 10, action = config.Idle?.Action ?? "keep", away = pause.Away },
             oled = Displays.Enumerate() is var ds ? ds.Select(d => new { match = Displays.MatchFor(d, ds), label = MonitorLabel(d), on = config.IsOled(d) }).ToList() : null,
@@ -667,6 +676,12 @@ internal sealed partial class HostController : Form
             bool on = a.GetProperty("startup").GetBoolean();
             Program.SetStartup(on);
             changes.Add($"start with Windows {(on ? "on" : "off")}");
+        }
+        if (Has("restartAfterCrash", JsonValueKind.True))
+        {
+            config.RestartAfterCrash = a.GetProperty("restartAfterCrash").GetBoolean();
+            Watchdog.Ensure(config.RestartAfterCrash, Program.Args);
+            changes.Add($"restart after a crash {(config.RestartAfterCrash ? "on" : "off")}");
         }
         bool pauseChanged = false;
         if (Has("pauseWhenFullscreen", JsonValueKind.True)) { config.PauseWhenFullscreen = a.GetProperty("pauseWhenFullscreen").GetBoolean(); pauseChanged = true; }

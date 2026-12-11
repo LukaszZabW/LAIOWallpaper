@@ -42,8 +42,8 @@ internal sealed class MonitorConfig
     public MonitorConfig? Background { get; set; }
     /// <summary>Forward mouse input to the page. Defaults to true for "web" and "scene" (cursor effects, parallax), false for "video".</summary>
     public bool? Input { get; set; }
-    /// <summary>"scene" or "video" monitors: the playlist this monitor plays (a name in the config's "playlists"). The
-    /// fields above are then the wallpaper it shows now; the playlist changes them on its timer.</summary>
+    /// <summary>The playlist this monitor plays (a name in the config's "playlists"). The fields above (on a "web"
+    /// monitor, its "background") are then the wallpaper it shows now; the playlist changes them on its timer.</summary>
     public string? Playlist { get; set; }
 }
 
@@ -249,6 +249,8 @@ internal sealed class HostConfig
     public List<PlaylistConfig>? Playlists { get; set; }
     public PlaylistConfig? FindPlaylist(string? name) =>
         name == null ? null : Playlists?.FirstOrDefault(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase));
+    /// <summary>Start the program again when it crashes or stops responding (a small helper process watches it).</summary>
+    public bool RestartAfterCrash { get; set; } = true;
     /// <summary>Time-of-day changes, in any order. Left out when there are none.</summary>
     public List<ScheduleRule>? Schedule { get; set; }
     /// <summary>Until when the schedule has been carried out (local time). A change that was due while the program
@@ -307,7 +309,7 @@ internal sealed class HostConfig
             if (cfg.Playlists.Count == 0) cfg.Playlists = null;
         }
         foreach (var m in cfg.Monitors)
-            if (m.Playlist != null && (m.Type == "web" || cfg.FindPlaylist(m.Playlist) == null)) m.Playlist = null; // only scene/video monitors, only existing playlists
+            if (m.Playlist != null && cfg.FindPlaylist(m.Playlist) == null) m.Playlist = null; // only existing playlists
         if (cfg.Schedule != null)
         {
             cfg.Schedule.RemoveAll(r => r == null || !r.Clean());

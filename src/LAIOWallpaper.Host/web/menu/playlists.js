@@ -95,7 +95,6 @@ const Playlists = (() => {
   async function playOn(name, index) {
     const m = host.selected();
     if (!m) return;
-    if (m.entry && m.entry.type === "web") { host.toast("A monitor with a web page can't play a playlist yet.", true); return; }
     try {
       host.apply(await host.call("playlistplay", { device: m.device, name, index: index ?? -1 }));
       host.toast(`Playing "${name}" on ${m.model || m.device}`);

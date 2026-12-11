@@ -92,10 +92,11 @@ internal sealed class WallpaperWindow : Form
         core.WebMessageReceived += OnWebMessage;
         if (FadeIn)
             fadeScriptId = await core.AddScriptToExecuteOnDocumentCreatedAsync(
+                "if(window===window.top){" + // never inside a page's frames, which nothing would show again
                 "addEventListener('laio-ready',()=>window.chrome.webview.postMessage({t:'ready'}),{once:true});" +
                 // This runs before <html> exists: hide it as soon as it's inserted, before the first paint.
                 "(()=>{const h=()=>{const e=document.documentElement;if(e)e.style.opacity='0';return !!e;};" +
-                "if(!h())new MutationObserver((_,o)=>{if(h())o.disconnect();}).observe(document,{childList:true});})();");
+                "if(!h())new MutationObserver((_,o)=>{if(h())o.disconnect();}).observe(document,{childList:true});})();}");
 
         if (Config.Type == "video") ShowVideo();
         else if (Config.Type == "scene")
@@ -228,7 +229,8 @@ internal sealed class WallpaperWindow : Form
     void OnWebMessage(object? sender, CoreWebView2WebMessageReceivedEventArgs a)
     {
         if (FadeIn && !ready.Task.IsCompleted && a.WebMessageAsJson == "{\"t\":\"ready\"}"
-            && ((a.Source ?? "").StartsWith($"https://{SceneHost}/", StringComparison.OrdinalIgnoreCase) || (a.Source ?? "").StartsWith($"https://{AppHost}/", StringComparison.OrdinalIgnoreCase)))
+            && ((a.Source ?? "").StartsWith($"https://{SceneHost}/", StringComparison.OrdinalIgnoreCase) || (a.Source ?? "").StartsWith($"https://{AppHost}/", StringComparison.OrdinalIgnoreCase)
+                || (bgOrigin != null && ((a.Source ?? "") == bgOrigin || (a.Source ?? "").StartsWith(bgOrigin + "/", StringComparison.OrdinalIgnoreCase)))))
         { ready.TrySetResult(); return; }
         if (!NeedsAudio) return;
         string src = a.Source ?? "";
@@ -415,6 +417,7 @@ internal sealed class WallpaperWindow : Form
         {
             Log.Write($"{Who} could not load {target}: {a.WebErrorStatus}; offline page until the server answers");
             ShowOffline();
+            ready.TrySetResult(); // a playlist change shouldn't wait for a page that isn't coming
         }
     }
 

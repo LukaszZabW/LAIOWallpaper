@@ -63,6 +63,8 @@ const Program = (() => {
     body.append(switchRow("Start with Windows", st.on, v => send({ startup: v }),
       st.other ? `Windows starts another copy now (${st.other}). Switching on starts this one instead.`
         : "Shows your wallpapers when you sign in. Don't let Wallpaper Engine start too, or the two fight over the desktop."));
+    body.append(switchRow("Restart after a crash", d.restartAfterCrash, v => send({ restartAfterCrash: v }),
+      "A small helper starts the program again if it crashes or stops responding for a minute (at most 3 times in 10 minutes). Quit with the tray icon's Exit: ending it in Task Manager counts as a crash."));
 
     renderSchedule(body);
 
@@ -165,7 +167,7 @@ const Program = (() => {
     const sc = data.schedule || { rules: [], monitors: [], playlists: [] };
     const rules = sc.rules.map(r => ({ ...r })).sort((a, b) => a.at.localeCompare(b.at));
     body.append(el("div", "dr-sec", "Schedule"));
-    const monitors = sc.monitors.filter(m => !m.web);
+    const monitors = sc.monitors;
     const pick = (options, value, onChange, label) => {
       const sel = el("select"); sel.setAttribute("aria-label", label);
       for (const [v, text] of options) { const o = el("option", null, text); o.value = v; o.selected = v === value; sel.append(o); }
@@ -180,7 +182,8 @@ const Program = (() => {
       time.addEventListener("change", () => { if (time.value) { r.at = time.value; setSchedule(rules); } });
       const days = pick(DAYS, r.days, v => { r.days = v; setSchedule(rules); }, "Days");
       const mon = pick(sc.monitors.map(m => [m.match, m.label]), r.monitor, v => { r.monitor = v; setSchedule(rules); }, "Monitor");
-      const what = pick([...sc.playlists.map(n => [n, `Playlist: ${n}`]), ["\u0000off", "Windows wallpaper"]], whatOf(r), v => {
+      const web = sc.monitors.find(m => m.match === r.monitor)?.web;
+      const what = pick([...sc.playlists.map(n => [n, `Playlist: ${n}`]), ["\u0000off", web ? "The page's own background" : "Windows wallpaper"]], whatOf(r), v => {
         if (v === "\u0000off") { r.off = true; r.playlist = null; } else { r.off = false; r.playlist = v; }
         setSchedule(rules);
       }, "What to show");
@@ -190,7 +193,6 @@ const Program = (() => {
       l1.append(el("span", "sched-w", "At"), time, days, rm);
       l2.append(mon, el("span", "sched-w", "shows"), what);
       row.append(l1, l2);
-      if (sc.monitors.find(m => m.match === r.monitor)?.web) row.append(el("div", "hint", "This monitor shows a web page: it can't play a playlist, so this change is skipped."));
       body.append(row);
     });
     const add = el("button", "btn", "Add a change");

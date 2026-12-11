@@ -12,24 +12,36 @@ namespace LAIOWallpaper.Host;
 //   --install-startup      start with Windows (HKCU Run key), keeping --config, --log and --data
 //   --uninstall-startup    remove that entry (both also in the menu: Program settings, "Start with Windows")
 //   --startup-key <key>    tests only: an HKCU key to use instead of the Run key
+//   --watchdog <pid> ...   internal: the crash-recovery helper for the host with that pid (see Watchdog)
+//   --watched <pid>        internal: this host was started by the watchdog with that pid
 static class Program
 {
     public static bool DevTools, OpenMenu;
     const string RunValue = "LAIOWallpaper";
     static string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
-    static string[] Args = [];
+    public static string[] Args { get; private set; } = [];
+
+    static string ArgOf(string[] args, string k, string d) { var i = Array.IndexOf(args, k); return i >= 0 && i + 1 < args.Length ? args[i + 1] : d; }
+    static string LocalData => Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+    static string LogPath(string[] args) => Path.GetFullPath(ArgOf(args, "--log", Path.Combine(LocalData, "LAIOWallpaper", "logs", "host.log")));
+    static string DataDir(string[] args) => Path.GetFullPath(ArgOf(args, "--data", Path.Combine(LocalData, "LAIOWallpaper", "WebView2")));
+    /// <summary>One instance per WebView2 data folder: the installed host (default folder) and a test run with its own
+    /// --data folder can run side by side, but two hosts never share a profile.</summary>
+    static string Instance(string dataDir) =>
+        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(dataDir.ToLowerInvariant())))[..12];
 
     [STAThread]
     static int Main(string[] args)
     {
+        if (args.Length > 0 && args[0] == Watchdog.Arg) return Watchdog.Run(args, a => (LogPath(a), Instance(DataDir(a))));
         ApplicationConfiguration.Initialize();
         string appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
-        string localData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        string Arg(string k, string d) { var i = Array.IndexOf(args, k); return i >= 0 && i + 1 < args.Length ? args[i + 1] : d; }
+        string Arg(string k, string d) => ArgOf(args, k, d);
         var configPath = Path.GetFullPath(Arg("--config", Path.Combine(appData, "LAIOWallpaper", "config.json")));
-        Log.Init(Path.GetFullPath(Arg("--log", Path.Combine(localData, "LAIOWallpaper", "logs", "host.log"))));
-        var dataDir = Path.GetFullPath(Arg("--data", Path.Combine(localData, "LAIOWallpaper", "WebView2")));
+        Log.Init(LogPath(args));
+        var dataDir = DataDir(args);
         Args = args;
+        if (int.TryParse(Arg(Watchdog.WatchedArg, ""), out var watchdogPid)) Watchdog.Adopt(watchdogPid);
         if (Arg("--startup-key", "") is { Length: > 0 } sk) RunKey = sk;
         DevTools = args.Contains("--devtools");
         OpenMenu = args.Contains("--menu");
@@ -60,11 +72,18 @@ static class Program
             return 0;
         }
 
-        // One instance per WebView2 data folder: the installed host (default folder) and a test run with its own
-        // --data folder can run side by side, but two hosts never share a profile.
-        var instance = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(dataDir.ToLowerInvariant())))[..12];
+        var instance = Instance(dataDir);
         using var single = new Mutex(true, $@"Local\LAIOWallpaper.Host.{instance}", out bool first);
         if (!first) { Log.Write("another instance is running; exiting"); return 1; }
+        // Set on every normal way out (also a config error), so the watchdog knows not to start the host again.
+        using var cleanExit = new EventWaitHandle(false, EventResetMode.ManualReset, Watchdog.CleanExitEvent(instance));
+        cleanExit.Reset();
+        try { return Run(configPath, dataDir); }
+        finally { cleanExit.Set(); }
+    }
+
+    static int Run(string configPath, string dataDir)
+    {
 
         HostConfig config;
         try

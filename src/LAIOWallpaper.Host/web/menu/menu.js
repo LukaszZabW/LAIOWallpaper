@@ -136,9 +136,10 @@ function renderDetail() {
 
   const line = el("div", "d-line");
   const it = currentItem(m);
+  const pageHost = () => { let h = m.entry.url; try { h = new URL(m.entry.url).host; } catch { } return h; };
   if (!m.entry) {
     line.append(el("span", null, "Showing the Windows wallpaper."));
-  } else if (isWeb(m)) {
+  } else if (isWeb(m) && !m.entry.playlist) {
     let host = m.entry.url; try { host = new URL(m.entry.url).host; } catch { }
     line.append(el("span", null, "Web page "), el("b", null, host));
     if (m.entry.background) {
@@ -150,6 +151,11 @@ function renderDetail() {
     } else line.append(el("span", null, "with its own background"));
   } else if (m.entry.playlist) {
     const pl = m.entry.playlist;
+    if (isWeb(m)) {
+      const page = el("div", "d-line");
+      page.append(el("span", null, "Web page "), el("b", null, pageHost()), el("span", null, "with its background from a playlist"));
+      d.append(page);
+    }
     line.append(el("span", null, "Playlist"), el("b", null, pl.name));
     const next = el("button", "btn", "Next");
     next.addEventListener("click", () => run(() => call("playlistnext", { device: m.device }), "Next wallpaper"));
@@ -169,7 +175,9 @@ function renderDetail() {
     now.append(settingsButton(m));
     d.append(now);
     tickCountdown();
-    d.append(el("div", "d-hint", "Click a wallpaper to show it instead (the playlist stops), or a playlist to play that one."));
+    d.append(el("div", "d-hint", isWeb(m)
+      ? "Click a wallpaper to put it behind the page instead (the playlist stops), or a playlist to play that one. Each change reloads the page behind a fade."
+      : "Click a wallpaper to show it instead (the playlist stops), or a playlist to play that one."));
     return;
   } else {
     line.append(el("span", null, TYPE_LABEL[m.entry.type] || m.entry.type), el("b", null, (it && it.title) || "(not in the library)"));

@@ -139,7 +139,17 @@
     state.loadMs = Math.round(performance.now() - t0);
     if (bg.picture && target()) target().style.filter = pictureFilter(bg.picture);
     if (pending) { const p = pending; pending = null; applySettings(p); }
+    ready();
     return { kind: bg.kind };
+  }
+
+  // A playlist change brings this page in behind a black window and shows it once it says it's ready: when the
+  // background has drawn its first frames, or failed, or the page turned out to have nowhere to put it.
+  let readySent = false;
+  function ready() {
+    if (readySent) return;
+    readySent = true;
+    requestAnimationFrame(() => requestAnimationFrame(() => dispatchEvent(new Event("laio-ready"))));
   }
 
   function mount(el) {
@@ -149,6 +159,7 @@
       mounting = doMount(el).catch(e => {
         state.status = "failed";
         state.error = String((e && e.message) || e);
+        ready();
         console.error("[laio] background failed:", e);
         throw e;
       });
@@ -159,7 +170,7 @@
   function adopt() {
     if (mounting) return;
     const video = [...document.querySelectorAll("video")].find(v => getComputedStyle(v).position === "fixed");
-    if (!video) return; // nothing to replace; a box of our own could end up under the page's opaque background
+    if (!video) { ready(); return; } // nothing to replace; a box of our own could end up under the page's opaque background
     const box = document.createElement("div");
     box.id = "laio-background";
     box.style.cssText = "position:fixed;inset:0;z-index:0;overflow:hidden;pointer-events:none;background:#000";

@@ -4,9 +4,10 @@ using System.Text.Json.Nodes;
 namespace LAIOWallpaper.Host;
 
 /// <summary>
-/// Playlists: a scene or video monitor rotates through a playlist's wallpapers on a timer, like Wallpaper Engine's.
-/// The monitor's entry stays the wallpaper it shows now; a change writes the next playlist entry into it and rebuilds
-/// that monitor (fading through black). Settings changed while a wallpaper plays go back into its playlist entry
+/// Playlists: a monitor rotates through a playlist's wallpapers on a timer, like Wallpaper Engine's. On a web monitor
+/// (the Trakt page) the playlist changes the page's background.
+/// The monitor's entry (or its background) stays the wallpaper it shows now; a change writes the next playlist entry
+/// into it and rebuilds that monitor (fading through black; a web page loads again behind the fade). Settings changed while a wallpaper plays go back into its playlist entry
 /// (<see cref="SyncPlaylists"/>), so it looks the same the next time it comes round. Playlists keep paths, not library
 /// keys, since keys change with the library folders' order.
 /// </summary>
@@ -34,14 +35,18 @@ internal sealed partial class HostController
 
     bool Playable(PlaylistItem i) => library.FindByPath(i.Path, i.Properties) is { Supported: true };
 
+    /// <summary>The wallpaper an entry shows: a web monitor's background, or the entry itself.</summary>
+    static MonitorConfig? WallpaperOf(MonitorConfig e) => e.Type == "web" ? e.Background : e;
+
     /// <summary>The playlist entry a monitor entry shows now: the remembered position while its path still matches,
     /// else the same path, and the same values when several share it (a scene and its presets).</summary>
     int CurrentIndex(PlaylistConfig p, MonitorConfig e)
     {
-        if (playlistAt.TryGetValue(e.Match, out var at) && at >= 0 && at < p.Items.Count && SamePath(p.Items[at].Path, e.Path)) return at;
-        var same = Enumerable.Range(0, p.Items.Count).Where(i => SamePath(p.Items[i].Path, e.Path)).ToList();
+        if (WallpaperOf(e) is not { } t) return -1;
+        if (playlistAt.TryGetValue(e.Match, out var at) && at >= 0 && at < p.Items.Count && SamePath(p.Items[at].Path, t.Path)) return at;
+        var same = Enumerable.Range(0, p.Items.Count).Where(i => SamePath(p.Items[i].Path, t.Path)).ToList();
         if (same.Count <= 1) return same.Count == 1 ? same[0] : -1;
-        foreach (var i in same) if (SameProps(p.Items[i].Properties, e.Properties)) return i;
+        foreach (var i in same) if (SameProps(p.Items[i].Properties, t.Properties)) return i;
         return same[0];
     }
 
@@ -53,9 +58,9 @@ internal sealed partial class HostController
         {
             if (config.FindPlaylist(e.Playlist) is not { } p) continue;
             var i = CurrentIndex(p, e);
-            if (i < 0) continue;
+            if (i < 0 || WallpaperOf(e) is not { } t) continue;
             var it = p.Items[i];
-            it.Properties = e.Properties; it.Fps = e.Fps; it.Volume = e.Volume; it.Picture = e.Picture;
+            it.Properties = t.Properties; it.Fps = t.Fps; it.Volume = t.Volume; it.Picture = t.Picture;
         }
     }
 
@@ -109,7 +114,6 @@ internal sealed partial class HostController
             SyncPlaylists();
             var next = config.Clone(); // a failed save leaves the running config untouched
             var e = EntryFor(next, d);
-            if (e is { Type: "web" }) throw new InvalidOperationException("A monitor with a web page can't play a playlist yet.");
             var name = start ?? e?.Playlist ?? throw new InvalidOperationException("This monitor isn't playing a playlist.");
             var p = next.FindPlaylist(name) ?? throw new InvalidOperationException("That playlist no longer exists.");
             int cur = start != null || e == null ? -1 : CurrentIndex(p, e);
@@ -124,8 +128,14 @@ internal sealed partial class HostController
             if (start == null && idx == cur) { playlistElapsed[e!.Match] = 0; return false; } // the only one that can play
             if (e == null) { e = NewEntry(next, d); next.Monitors.Add(e); }
             var it = p.Items[idx];
-            e.Type = it.Type; e.Path = it.Path; e.Properties = it.Properties; e.Fps = it.Fps; e.Volume = it.Volume; e.Picture = it.Picture;
-            e.Url = null; e.HealthUrl = null; e.Background = null; e.Playlist = p.Name;
+            if (e.Type == "web") // the page stays; the playlist sets its background
+                e.Background = new MonitorConfig { Type = it.Type, Path = it.Path, Properties = it.Properties, Fps = it.Fps, Volume = it.Volume, Picture = it.Picture };
+            else
+            {
+                e.Type = it.Type; e.Path = it.Path; e.Properties = it.Properties; e.Fps = it.Fps; e.Volume = it.Volume; e.Picture = it.Picture;
+                e.Url = null; e.HealthUrl = null; e.Background = null;
+            }
+            e.Playlist = p.Name;
             settingsSave.Stop(); // the clone carries any unsaved settings changes
             next.Save(configPath);
             config = next;
@@ -241,7 +251,7 @@ internal sealed partial class HostController
             if (k.GetString() is not { } key || library.Find(key) is not { Apply: { } ap } item || ap.Type is not ("scene" or "video")) { skipped++; continue; }
             var it = new PlaylistItem { Type = ap.Type, Path = ap.Path, Properties = ap.Properties };
             if (item.PresetJson is { ValueKind: JsonValueKind.Object } pj) it.Picture = Settings.PictureFromWe(JsonNode.Parse(pj.GetRawText()) as JsonObject);
-            if (shown is { Type: not "web" } s && SamePath(s.Path, ap.Path) && library.FindByPath(s.Path, s.Properties)?.Key == key)
+            if (shown != null && WallpaperOf(shown) is { } s && SamePath(s.Path, ap.Path) && library.FindByPath(s.Path, s.Properties)?.Key == key)
             { it.Properties = s.Properties; it.Fps = s.Fps; it.Volume = s.Volume; it.Picture = s.Picture; }
             if (p.Items.Any(x => SamePath(x.Path, it.Path) && SameProps(x.Properties, it.Properties))) { skipped++; continue; }
             p.Items.Add(it); added++;

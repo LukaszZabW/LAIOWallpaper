@@ -2,7 +2,7 @@ namespace LAIOWallpaper.Host;
 
 /// <summary>
 /// The time-of-day schedule ("schedule" in the config): at a set time a monitor starts a playlist, or goes back to the
-/// Windows wallpaper. Each change happens once, when its time comes; a wallpaper chosen by hand afterwards stays until
+/// Windows wallpaper (a web monitor: to the page's own background). Each change happens once, when its time comes; a wallpaper chosen by hand afterwards stays until
 /// the next one. Changes that came due while the program wasn't running (the PC was off at 22:00) are caught up when it
 /// starts: per monitor, the latest one. "scheduleDone" in the config marks how far the schedule has been carried out.
 /// </summary>
@@ -45,12 +45,12 @@ internal sealed partial class HostController
             try
             {
                 var e = EntryFor(config, d);
-                if (e is { Type: "web" }) { Log.Write($"schedule: {d.Model}: shows a web page, which can't play a playlist; skipped"); continue; }
                 if (r.Off)
                 {
-                    if (e == null) continue;
-                    Log.Write($"schedule: {d.Model} -> Windows wallpaper ({r.At}{late})");
-                    await ClearAsync(d.DeviceName, "monitor");
+                    // A web monitor keeps its page and drops the background; any other goes back to the Windows wallpaper.
+                    if (e == null || (e.Type == "web" && e.Background == null)) continue;
+                    Log.Write($"schedule: {d.Model} -> {(e.Type == "web" ? "the page's own background" : "Windows wallpaper")} ({r.At}{late})");
+                    await ClearAsync(d.DeviceName, e.Type == "web" ? "background" : "monitor");
                 }
                 else if (e != null && string.Equals(e.Playlist, r.Playlist, StringComparison.OrdinalIgnoreCase))
                     Log.Write($"schedule: {d.Model} already plays \"{r.Playlist}\" ({r.At}{late})");

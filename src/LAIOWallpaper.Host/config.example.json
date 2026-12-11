@@ -33,8 +33,8 @@
       "volume": 20,
       // Picture adjustments, each 0-100 with 50 = unchanged. The menu's Settings panel sets all of these.
       "picture": { "brightness": 45, "saturation": 60 }
-      // A scene or video monitor can play a playlist (one of "playlists" below): the fields above are then the
-      // wallpaper it shows now, and the playlist changes them on its timer.
+      // A monitor can play a playlist (one of "playlists" below): the fields above (a web monitor: its "background")
+      // are then the wallpaper it shows now, and the playlist changes them on its timer.
       // "playlist": "Evenings"
     }
   ],
@@ -48,8 +48,10 @@
   //       { "type": "video", "path": "C:/Videos/wallpaper.mp4" }
   //     ] }
   // ],
+  // Start the program again if it crashes or stops responding for a minute (a small helper process watches it).
+  "restartAfterCrash": true,
   // Time-of-day changes (Program settings, "Schedule"): at "at" (24 h) on "days" ("all", "weekdays", "weekends"),
-  // a monitor starts a playlist, or with "off": true goes back to the Windows wallpaper. Each happens once at its
+  // a monitor starts a playlist, or with "off": true goes back to the Windows wallpaper (a web page: its own background). Each happens once at its
   // time; changes missed while the PC was off happen when the program starts.
   // "schedule": [
   //   { "at": "22:00", "monitor": "DISPLAY3", "playlist": "Evenings" },
