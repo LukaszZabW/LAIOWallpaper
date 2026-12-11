@@ -371,7 +371,7 @@
       const items = [{ word: hero, text: words[hero], px: bigPx, font: bigFont, weight: bigWeight, cx: 0, cy: 0, rot: 0, color: "accent", big: true }];
       // The caption: rows of up to ~30 letters, under the big word.
       const tpx = L.base * 0.45, tf = UI, tw = "600", gap = tpx * 0.9;
-      const tiny = words.map((w, k) => ({ word: k, text: tracked(w), px: tpx, font: tf, weight: tw, rot: 0, color: "#F2F2F2", w: L.width(tracked(w), tpx, tf, tw) }));
+      const tiny = words.map((w, k) => ({ word: k, key: w, text: tracked(w), px: tpx, font: tf, weight: tw, rot: 0, color: "#F2F2F2", w: L.width(tracked(w), tpx, tf, tw) }));
       const rows = [];
       for (const it of tiny) {
         const r = rows[rows.length - 1];
@@ -560,6 +560,311 @@
     block: (prog, ms, st) => ({ dx: (prog - 0.5) * st.base * 0.5 * (st.extra.drift || 1), shake: st.base * 0.25 }),
   };
 
+  // A colour that shows as light: white takes the line's first other colour (or `fallback`).
+  const isWhite = c => /^#f{3}(f{3})?$/i.test(c);
+  const tint = (st, color, fallback) => !isWhite(color) ? color : [st.colors.accent, st.colors.main, st.colors.flash].find(c => !isWhite(c)) || fallback;
+  // Overshoots a little, then settles (0..1 -> 0..1).
+  const easeBack = e => { const x = clamp01(e) - 1; return 1 + 2.7 * x * x * x + 1.7 * x * x; };
+  // Each word on screen until the next one (one-word-at-a-time styles).
+  const untilNext = (L, items) => items.forEach((it, k) => { it.end = k + 1 < items.length ? L.times[items[k + 1].word] : L.t1; });
+
+  // Orbit: the line wrapped round a circle (an arch over the top when short; a long line on two or three rings
+  // turning opposite ways), letters bent along it, spinning into place and turning slowly while it is on screen.
+  styles.orbit = {
+    font: UI, weight: "800",
+    layout(L) {
+      const px = L.base * 0.78, space = L.width(" ", px), step = px * 1.3, FULL = 2 * Math.PI * 0.85;
+      const ws = L.words.map(w => L.width(w, px)), arc = ws.reduce((a, w) => a + w, 0) + space * (ws.length - 1);
+      // As few rings as keep the inner one small; the first words go on the outer ring.
+      let n = 1, R0;
+      for (; ; n++) { R0 = Math.max(L.base * 1.6, (arc / FULL - step * n * (n - 1) / 2) / n); if (R0 <= L.base * 2.4 || n === 3) break; }
+      const rings = Array.from({ length: n }, (_, k) => ({ R: R0 + step * (n - 1 - k), words: [] }));
+      let r = 0, used = 0;
+      ws.forEach((w, k) => {
+        if (r < n - 1 && used + w > FULL * rings[r].R && rings[r].words.length) { r++; used = 0; }
+        rings[r].words.push(k); used += w + space;
+      });
+      const dir = L.rnd() < 0.5 ? -1 : 1, items = [];
+      rings.forEach((g, k) => {
+        if (!g.words.length) return;
+        const R = g.R, len = g.words.reduce((a, i) => a + ws[i], 0) + space * (g.words.length - 1);
+        let a = -Math.PI / 2 - len / R / 2;
+        for (const i of g.words) {
+          const th = a + ws[i] / 2 / R; a += (ws[i] + space) / R;
+          const sag = R * (1 - Math.cos(Math.min(Math.PI / 2, ws[i] / 2 / R))); // how far the bent word dips at its ends
+          items.push({ word: i, text: L.words[i], px, R, sag, spin: k % 2 ? -dir : dir, cx: R * Math.cos(th), cy: R * Math.sin(th), rot: th + Math.PI / 2, color: k % 2 ? "accent" : "main" });
+        }
+      });
+      return { items, tilt: 0, zoom: 0.03 };
+    },
+    animate(it, ms, st) {
+      const age = ms - it.t;
+      if (age < 0) return null;
+      const t = ms - st.t0, spin = it.spin * (-70 * (1 - easeOut(t / 900)) + 5 * t / 1000) * DEG;
+      const c = Math.cos(spin), s = Math.sin(spin), e = clamp01(age / 180);
+      return { dx: it.cx * c - it.cy * s - it.cx, dy: it.cx * s + it.cy * c - it.cy, rot: spin, alpha: e,
+        sc: 1 + 0.3 * (1 - e) * (1 - e), color: age < 240 ? "flash" : it.color, pad: it.px * 0.12 + it.sag };
+    },
+    paint(ctx, it, look, color) {
+      const chars = [...it.text], ws = chars.map(ch => ctx.measureText(ch).width);
+      let x = -ws.reduce((a, w) => a + w, 0) / 2;
+      ctx.fillStyle = color;
+      chars.forEach((ch, i) => {
+        const phi = (x + ws[i] / 2) / it.R;
+        ctx.save(); ctx.translate(it.R * Math.sin(phi), it.R * (1 - Math.cos(phi))); ctx.rotate(phi); ctx.fillText(ch, 0, 0); ctx.restore();
+        x += ws[i];
+      });
+    },
+  };
+
+  // Light streak: a tiny, widely spaced caps line with a thin coloured flare running through it, a different colour
+  // each line.
+  const STREAKS = ["#FF2D2D", "#2DFF6E", "#2D86FF", "#FF8A1F", "#B04DFF", "#FFD21F"];
+  styles.streak = {
+    layout(L) {
+      const px = L.base * 0.5, font = L.ownFont ? L.family : UI, weight = L.ownFont ? "" : "600", gap = px * 0.9;
+      const tiny = L.words.map((w, k) => ({ word: k, key: w, text: tracked(w), px, font, weight, rot: 0, color: "#FFFFFF" }));
+      tiny.forEach(it => { it.w = L.width(it.text, px, font, weight); });
+      const rows = [];
+      for (const it of tiny) {
+        const r = rows[rows.length - 1];
+        if (r && r.len + it.key.length <= 30) { r.items.push(it); r.len += it.key.length; } else rows.push({ items: [it], len: it.key.length });
+      }
+      const items = [];
+      rows.forEach((r, k) => {
+        const total = r.items.reduce((a, it) => a + it.w, 0) + gap * (r.items.length - 1), y = (k - (rows.length - 1) / 2) * px * 2.2;
+        let x = -total / 2;
+        for (const it of r.items) { it.cx = x + it.w / 2; it.cy = y; x += it.w + gap; items.push(it); }
+        items.unshift({ word: r.items[0].word, text: "", px, font, weight, cx: 0, cy: y, rot: 0, streak: total / 2 + px * 2.5 });
+      });
+      return { items, tilt: 0, zoom: 0.02, color: L.pick(STREAKS) };
+    },
+    animate(it, ms, st) {
+      const age = ms - it.t;
+      if (age < 0) return null;
+      if (it.streak) {
+        const grow = easeOut(age / 450);
+        return { grow, alpha: 0.85 + 0.15 * noise(ms, 60, it.word), padX: it.streak, pad: it.px * 0.4 };
+      }
+      const e = easeOut(age / 320);
+      return { alpha: e, sc: 1 + 0.08 * (1 - e), pad: it.px * 0.3 };
+    },
+    paint(ctx, it, look, color, st) {
+      const col = st.extra.color;
+      if (it.streak) {
+        const len = it.streak * look.grow;
+        ctx.shadowColor = "transparent";
+        for (const [h, a, c] of [[it.px * 1.1, 0.3, col], [it.px * 0.4, 0.75, col], [it.px * 0.1, 1, "#FFFFFF"]]) {
+          const g = ctx.createLinearGradient(-len, 0, len, 0);
+          g.addColorStop(0, "rgba(0,0,0,0)"); g.addColorStop(0.5, c); g.addColorStop(1, "rgba(0,0,0,0)");
+          ctx.globalAlpha = clamp01(look.alpha) * a; ctx.fillStyle = g;
+          ctx.beginPath(); ctx.ellipse(0, 0, Math.max(1, len), h / 2, 0, 0, Math.PI * 2); ctx.fill();
+        }
+        return;
+      }
+      ctx.shadowColor = look.kwColor ? color : col; ctx.shadowBlur = it.px * 0.6; ctx.shadowOffsetY = 0;
+      ctx.fillStyle = look.kwColor ? color : "#FFFFFF"; ctx.fillText(it.text, 0, 0);
+    },
+  };
+
+  // Western: big slab-serif words, one or two at a time, each in its own wood-type colour, printed with a hard shadow.
+  const SLAB = `"Rockwell Extra Bold", Rockwell, "Roboto Slab", Georgia, serif`;
+  const WOOD = ["#C8102E", "#F2B705", "#F4EBDD", "#2E9E44", "#E8742A"];
+  styles.western = {
+    layout(L) {
+      const font = L.ownFont ? L.family : SLAB, weight = L.ownFont ? "" : "bold", items = [];
+      const c0 = Math.floor(L.rnd() * WOOD.length);
+      for (let k = 0; k < L.words.length;) {
+        const two = k + 1 < L.words.length && L.words[k].length + L.words[k + 1].length <= 8;
+        const text = L.words.slice(k, two ? k + 2 : k + 1).join(" ");
+        const px = Math.min(L.base * 3.2, L.W * 0.8 / Math.max(1, L.width(text, 1, font, weight)), L.H * 0.42);
+        items.push({ word: k, text, px, font, weight, cx: 0, cy: 0, rot: 0, color: WOOD[(c0 + items.length) % WOOD.length] });
+        k += two ? 2 : 1;
+      }
+      untilNext(L, items);
+      return { items, tilt: 0, zoom: 0.03 };
+    },
+    animate(it, ms) {
+      const age = ms - it.t;
+      if (age < 0 || ms >= it.end) return null;
+      return { dy: -(1 - easeOut(age / 90)) * it.px * 0.12, alpha: Math.min(1, age / 40), pad: it.px * 0.06 };
+    },
+    paint(ctx, it, look, color) {
+      ctx.shadowColor = "rgba(0,0,0,0.6)"; ctx.shadowBlur = it.px * 0.02; ctx.shadowOffsetX = it.px * 0.035; ctx.shadowOffsetY = it.px * 0.045;
+      ctx.fillStyle = color; ctx.fillText(it.text, 0, 0);
+    },
+  };
+
+  // Sticker: the CapCut caption, one chunky rounded lowercase word at a time in white (or pale yellow) with a thick
+  // black outline, bouncing in.
+  const ROUND = `"Arial Rounded MT Bold", "Segoe UI Black", "Arial Black", sans-serif`;
+  styles.sticker = {
+    layout(L) {
+      const font = L.ownFont ? L.family : ROUND, fill = L.rnd() < 0.35 ? "#FFF1A6" : "#FFFFFF";
+      const items = L.words.map((w, k) => {
+        const text = w.toLocaleLowerCase();
+        const px = Math.min(L.base * 2.4, L.W * 0.78 / Math.max(1, L.width(text, 1, font, "")), L.H * 0.5);
+        return { word: k, key: w, text, px, font, weight: "", cx: 0, cy: 0, rot: (L.rnd() - 0.5) * 8 * DEG, color: fill };
+      });
+      untilNext(L, items);
+      return { items, tilt: 0, zoom: 0.02 };
+    },
+    animate(it, ms) {
+      const age = ms - it.t;
+      if (age < 0 || ms >= it.end) return null;
+      return { sc: 0.55 + 0.45 * easeBack(age / 200), alpha: Math.min(1, age / 40), pad: it.px * 0.14 };
+    },
+    paint(ctx, it, look, color) {
+      ctx.lineJoin = "round"; ctx.lineWidth = it.px * 0.2; ctx.strokeStyle = "#0B0B0B"; ctx.strokeText(it.text, 0, 0);
+      ctx.shadowColor = "transparent"; ctx.fillStyle = color; ctx.fillText(it.text, 0, 0);
+    },
+  };
+
+  // Tracking: one serif word at a time, its letters slowly drifting apart while it is sung; the line's longest word
+  // in the accent colour.
+  styles.tracking = {
+    layout(L) {
+      const font = L.ownFont ? L.family : SERIF, hero = L.words.reduce((b, x, k) => (x.length > L.words[b].length ? k : b), 0);
+      const items = L.words.map((w, k) => {
+        const text = [...w].join(" "); // as wide as it gets
+        const px = Math.min(L.base * 1.15, L.W * 0.85 / Math.max(1, L.width(text, 1, font, "")), L.H * 0.3);
+        return { word: k, key: w, text, tight: w, px, font, weight: "", cx: 0, cy: 0, rot: 0, color: k === hero ? "accent" : "#F2EEE6" };
+      });
+      untilNext(L, items);
+      return { items, tilt: 0, zoom: 0.04 };
+    },
+    animate(it, ms) {
+      const age = ms - it.t;
+      if (age < 0 || ms >= it.end) return null;
+      return { spread: 0.2 + 0.8 * easeOut(age / Math.max(700, it.end - it.t)), alpha: Math.min(1, age / 220, (it.end - ms) / 120) };
+    },
+    paint(ctx, it, look, color) {
+      const chars = [...it.tight], ws = chars.map(ch => ctx.measureText(ch).width), gap = ctx.measureText(" ").width * look.spread;
+      let x = -(ws.reduce((a, w) => a + w, 0) + gap * (chars.length - 1)) / 2;
+      ctx.textAlign = "left"; ctx.fillStyle = color;
+      ctx.shadowColor = "rgba(255,255,255,0.25)"; ctx.shadowBlur = it.px * 0.25; ctx.shadowOffsetY = 0;
+      chars.forEach((ch, i) => { ctx.fillText(ch, x, 0); x += ws[i] + gap; });
+    },
+  };
+
+  // Drip: graffiti words in a glowing colour (hot pink when the line's is white), stacked at odd angles and sizes,
+  // paint dripping from them while they are on screen.
+  styles.drip = {
+    font: CONDENSED,
+    layout(L) {
+      const rows = L.rowsOf(0, L.words.length, 2, 12).map(r => ({ ...r, f: 0.8 + L.rnd() * 0.45 }));
+      const items = L.placeRows(rows, L.base * 1.05, "center");
+      for (const it of items) {
+        it.rot = (L.rnd() - 0.5) * 14 * DEG; it.cy += (L.rnd() - 0.5) * it.px * 0.2; it.color = "accent";
+        it.drips = Array.from({ length: 3 + Math.floor(L.rnd() * 3) }, () => ({ x: 0.08 + L.rnd() * 0.84, len: 0.4 + L.rnd() * 0.6, w: 0.07 + L.rnd() * 0.06, at: L.rnd() * 450 }));
+      }
+      return { items, tilt: (L.rnd() - 0.5) * 6 * DEG, zoom: 0.03 };
+    },
+    animate(it, ms) {
+      const age = ms - it.t;
+      if (age < 0) return null;
+      const e = clamp01(age / 120);
+      return { age, alpha: e, sc: 1 + 0.25 * (1 - e) * (1 - e), pad: it.px * 0.85 };
+    },
+    paint(ctx, it, look, color, st) {
+      color = look.kwColor ? color : tint(st, color, "#FF2E9A");
+      ctx.shadowColor = color; ctx.shadowBlur = it.px * 0.35; ctx.shadowOffsetY = 0; ctx.fillStyle = color;
+      ctx.fillText(it.text, 0, 0);
+      const [l, , r, b] = it.ink;
+      ctx.shadowBlur = it.px * 0.15;
+      for (const d of it.drips) {
+        const grow = easeOut((look.age - d.at) / 1000);
+        if (grow <= 0) continue;
+        const x = l + (r - l) * d.x, w = it.px * d.w, y = b - it.px * 0.15, h = it.px * 0.8 * d.len * grow;
+        ctx.beginPath(); ctx.roundRect(x - w / 2, y, w, h, w / 2); ctx.fill();
+        ctx.beginPath(); ctx.arc(x, y + h, w * 0.68, 0, Math.PI * 2); ctx.fill(); // the drop at the end
+      }
+    },
+  };
+
+  // Marker: brush-marker capitals in a soft glow, written on from the left; the line split above and below the
+  // middle of the area, as if around the subject.
+  const MARKER = `"Ink Free", "Segoe Print", "Comic Sans MS", cursive`;
+  styles.marker = {
+    font: MARKER, weight: "bold",
+    layout(L) {
+      const n = L.words.length, half = n < 3 ? n : Math.ceil(n / 2), gap = L.base * 1.5;
+      const group = (from, to, sign) => {
+        if (from >= to) return [];
+        const rows = L.rowsOf(from, to, 3, 16).map(r => ({ ...r, f: 0.95 }));
+        const items = L.placeRows(rows, L.base, "center"), h = rows.reduce((a, r) => a + r.px * 0.95, 0);
+        if (sign) for (const it of items) it.cy += sign * (h / 2 + gap / 2);
+        return items;
+      };
+      const items = [...group(0, half, half < n ? -1 : 0), ...group(half, n, 1)];
+      for (const it of items) { it.rot = (L.rnd() - 0.5) * 5 * DEG; it.color = "main"; }
+      return { items, tilt: (L.rnd() - 0.5) * 4 * DEG, zoom: 0.03 };
+    },
+    animate(it, ms) {
+      const age = ms - it.t;
+      if (age < 0) return null;
+      return { reveal: easeOut(age / 260), alpha: Math.min(1, age / 60), pad: it.px * 0.4 };
+    },
+    paint(ctx, it, look, color, st) {
+      const [l, , r] = it.ink, glow = look.kwColor ? color : tint(st, st.colors.accent, "#9B5CFF");
+      ctx.save();
+      if (look.reveal < 1) { ctx.beginPath(); ctx.rect(l - it.px, -it.px * 2, (r - l + it.px) * look.reveal + it.px * 0.1, it.px * 4); ctx.clip(); }
+      ctx.shadowColor = glow; ctx.shadowOffsetY = 0;
+      ctx.fillStyle = color; ctx.strokeStyle = color; ctx.lineWidth = it.px * 0.03; ctx.lineJoin = "round";
+      ctx.shadowBlur = it.px * 0.5; ctx.fillText(it.text, 0, 0);
+      ctx.shadowBlur = it.px * 0.15; ctx.fillText(it.text, 0, 0); ctx.strokeText(it.text, 0, 0);
+      ctx.restore();
+    },
+  };
+
+  // Shatter: heavy glowing words that fly together from shards as they come in and burst into pieces and sparks
+  // as the line leaves.
+  styles.shatter = {
+    font: UI, weight: "900",
+    layout(L) {
+      const rows = L.rowsOf(0, L.words.length, 2, 12).map((r, k) => ({ ...r, f: [1.05, 0.9, 1.15, 0.95][k % 4] }));
+      const items = L.placeRows(rows, L.base, "center");
+      const widest = rows.reduce((b, r, k) => (r.w > rows[b].w ? k : b), 0);
+      for (const it of items) {
+        it.color = it.row === widest ? "accent" : "main";
+        const cols = Math.max(3, Math.round(it.w / (it.px * 0.45))), rnd = random(Math.floor(L.rnd() * 1e9));
+        it.shards = [];
+        for (let i = 0; i < cols; i++) for (let j = 0; j < 2; j++) {
+          const u = (i + 0.5) / cols * 2 - 1;
+          it.shards.push({ i, j, cols, vx: u * 0.35 + (rnd() - 0.5) * 0.3, vy: (j ? 1 : -1) * (0.2 + rnd() * 0.25), vr: (rnd() - 0.5) * 1.6 });
+        }
+        it.sparks = Array.from({ length: 7 }, () => ({ a: rnd() * Math.PI * 2, d: 0.4 + rnd() * 0.3 }));
+      }
+      return { items, tilt: (L.rnd() - 0.5) * 5 * DEG, zoom: 0.03 };
+    },
+    animate(it, ms, st) {
+      const age = ms - it.t;
+      if (age < 0) return null;
+      const leave = Math.max(it.t + 350, st.t1 - 420), out = ms >= leave ? clamp01((ms - leave) / 400) : 0;
+      if (out >= 1) return null;
+      const burst = out > 0 ? easeOut(out) : 1 - easeOut(age / 260);
+      return { burst, out, alpha: out > 0 ? 1 - out * out : Math.min(1, age / 80), pad: it.px * (0.15 + 0.6 * burst) };
+    },
+    paint(ctx, it, look, color) {
+      ctx.shadowColor = color; ctx.shadowBlur = it.px * 0.25; ctx.shadowOffsetY = 0; ctx.fillStyle = color;
+      if (look.burst < 0.01) { ctx.fillText(it.text, 0, 0); return; }
+      const [l, t, r, b] = it.ink, x0 = l - it.px * 0.08, w = r - l + it.px * 0.16, y0 = t - it.px * 0.1, mid = (t + b) / 2, d = look.burst;
+      for (const s of it.shards) {
+        const sx = x0 + w * s.i / s.cols, sw = w / s.cols, sy = s.j ? mid : y0, sh = s.j ? b + it.px * 0.1 - mid : mid - y0;
+        ctx.save();
+        ctx.translate(sx + sw / 2 + s.vx * d * it.px, sy + sh / 2 + s.vy * d * it.px); ctx.rotate(s.vr * d); ctx.translate(-(sx + sw / 2), -(sy + sh / 2));
+        ctx.beginPath(); ctx.rect(sx, sy, sw, sh); ctx.clip();
+        ctx.fillText(it.text, 0, 0);
+        ctx.restore();
+      }
+      ctx.shadowBlur = it.px * 0.1;
+      for (const p of it.sparks) {
+        const dist = p.d * d * it.px;
+        ctx.beginPath(); ctx.arc(Math.cos(p.a) * (dist + (r - l) * 0.3), Math.sin(p.a) * dist, it.px * 0.035 * (1 - d * 0.7), 0, Math.PI * 2); ctx.fill();
+      }
+    },
+  };
+
   // ---------------------------------------------------------------------------------------------------------------
   // The engine.
   // ---------------------------------------------------------------------------------------------------------------
@@ -709,7 +1014,7 @@
       };
       for (const it of st.items) {
         it.t ??= times[it.word] ?? t0; it.rot ??= 0; it.font ??= fam;
-        it.kw = keywordOf(it.text);
+        it.kw = keywordOf(it.key ?? it.text); // key: the word as sung, when the text is spaced out or recased
         it.w = width(it.text, it.px, it.font, it.weight);
         meas.font = fontOf(it.px, it.font, it.weight ?? weight);
         const m = meas.measureText(it.text);
@@ -723,8 +1028,9 @@
           const a = look(st, it, ms);
           if (!a) continue;
           const sc = a.sc ?? 1, pad = (a.pad || 0) + (a.halo || 0) + Math.abs(a.ghost || 0) + it.px * 0.16 + Math.abs(a.split || 0), r = it.rot + (a.rot || 0);
-          const [l, t, rr, b] = it.ink, c = Math.cos(r), s = Math.sin(r);
-          for (const [u, v] of [[l - pad, t - pad], [rr + pad, t - pad], [l - pad, b + pad], [rr + pad, b + pad]]) {
+          const [l, t, rr, b] = it.ink, c = Math.cos(r), s = Math.sin(r), px = pad + (a.padX || 0); // padX: sideways only
+          const pb = pad + (a.rain != null ? it.px : 0); // a keyword's rain falls about a word's height below it
+          for (const [u, v] of [[l - px, t - pad], [rr + px, t - pad], [l - px, b + pb], [rr + px, b + pb]]) {
             const X = it.cx + (a.dx || 0) + (u * c - v * s) * sc, Y = it.cy + (a.dy || 0) + (u * s + v * c) * sc;
             x0 = Math.min(x0, X); x1 = Math.max(x1, X); y0 = Math.min(y0, Y); y1 = Math.max(y1, Y);
           }

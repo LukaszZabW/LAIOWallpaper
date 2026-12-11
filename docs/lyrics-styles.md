@@ -33,6 +33,14 @@ same song always looks the same.
 | `echo` | one big condensed word at a time, with outline copies stacked above and below that ripple out after it lands |
 | `stacked` | a small italic serif lead-in over one huge heavy word (a keyword early in the line, or the longest), the rest small in a heavy sans |
 | `ribbon` | the line on a slanted coloured band that wipes in, a thinner band of another colour behind it; words pop onto it and it drifts sideways |
+| `orbit` | the line wrapped round a circle (an arch when short; two or three rings turning opposite ways when long), letters bent along it, spinning into place |
+| `streak` | a tiny, widely spaced caps line with a thin coloured light streak running through each row, a different colour every line |
+| `western` | big slab-serif words (Rockwell), one or two at a time, each in its own wood-type colour, printed with a hard shadow |
+| `sticker` | the CapCut caption: one chunky rounded lowercase word at a time, white or pale yellow with a thick black outline, bouncing in |
+| `tracking` | one serif word at a time, its letters drifting apart while it is sung; the line's longest word in the accent colour |
+| `drip` | graffiti words in a glowing colour (hot pink when the line's is white) at odd angles and sizes, paint dripping from them |
+| `marker` | brush-marker capitals (Ink Free) in a soft glow, written on from the left, the line split above and below the middle |
+| `shatter` | heavy glowing words that fly together from shards as they come in and burst into pieces and sparks as the line leaves |
 | `oneword` | one big word at a time, slammed in with a shake; each word replaces the last |
 | `karaoke` | the whole line shows dim; each word lights up and hops as it is sung |
 | `outline` | words come in as outlines that fill from the left |
@@ -65,15 +73,18 @@ The style supplies:
 - `layout(L)` → `{ items, tilt?, zoom?, swap?, ...anything the style needs later }`
   - `L` has `words` (capitals), `times` (each word's start), `t0`, `t1` (this line and the next), `end` (the last
     word's start), `W`, `H` (the layer in px), `base` (the base size in px), `rnd()` and `pick(array)` (seeded),
-    `width(text, px)`, `rowsOf(from, to, mostWords = 2, letters = 13)`, and `placeRows(rows, base, align)`.
+    `width(text, px, font?, weight?)`, `rowsOf(from, to, mostWords = 2, letters = 13)`, `placeRows(rows, base,
+    align)`, `family` (the font in use) and `ownFont` (the area sets a font: keep to it instead of the style's own).
     `align` is `center`, `left`, `right`, `stairs` or `mirror`. Each row gets a size factor `f`.
   - Each item is `{ text, word (its index, for its start time), cx, cy (its centre), px, rot?, color? }`. `color` is a
-    role (`"main"`, `"accent"`, `"flash"`) or a CSS colour. A style may set its own fields on items (for example
-    `end`).
+    role (`"main"`, `"accent"`, `"flash"`) or a CSS colour. `font` and `weight` override the style's for that item.
+    `key` is the word as sung when `text` differs (spaced-out or lowercased letters), so keywords still match. A
+    style may set its own fields on items (for example `end`).
   - `tilt`: radians, or leave it out for a random ±4.5°. `zoom`: how much the block grows while the line lasts
     (default 0.06). `swap: false` keeps colours from swapping.
 - `animate(item, ms, st)` → `null` (not drawn yet, or not any more) or
-  `{ sc, dx, dy, rot, alpha, color, pad, ... }`. `pad` is extra px around the ink, for strokes and offsets. Without
+  `{ sc, dx, dy, rot, alpha, color, pad, padX, ... }`. `pad` is extra px around the ink, for strokes and offsets;
+  `padX` extra px to the sides only (for a streak wider than its word). Without
   it, words pop in using `st.entrance`.
 - `paint(ctx, item, look, color, st)`, optional: draws the word at the origin (centred, middle baseline) with
   whatever `animate` returned. Without it, the text is filled in `color`.
