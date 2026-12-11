@@ -26,6 +26,10 @@ same song always looks the same.
 |---|---|
 | `classic` | stacked rows of mixed sizes (stairs, mirrored stairs, centred, one big word); words pop, slide or zoom in |
 | `side` | the first word standing up the left side, the rest stacked beside it; words pop, slide or zoom in |
+| `giant` | one giant word at a time filling the area, slammed in, taking turns between an elegant serif and a heavy condensed face; behind a scene layer it gives the "word behind the subject" look |
+| `neon` | words light up like neon tubes (flickering on, dipping now and then): hollow tubes with a white-hot core, or white letters in a coloured halo |
+| `cinema` | the line as a tiny, widely spaced caption fading up word by word, with its strongest word (a keyword, or the longest) slammed in huge above it |
+| `chrome` | heavy letters in polished silver, gold or ice metal with a dark bevel, flipping up into place, with a shine sweeping across |
 | `oneword` | one big word at a time, slammed in with a shake; each word replaces the last |
 | `karaoke` | the whole line shows dim; each word lights up and hops as it is sung |
 | `outline` | words come in as outlines that fill from the left |

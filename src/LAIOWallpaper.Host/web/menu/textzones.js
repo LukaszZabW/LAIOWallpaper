@@ -12,7 +12,7 @@ const TextZones = (() => {
   const svg = (tag, attrs = {}) => { const e = document.createElementNS(SVG, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); return e; };
   const SHOW = { lyrics: "Lyrics", title: "Song title", artist: "Artist", song: "Title · artist" };
   const FONTS = ["Impact", "Arial Black", "Bahnschrift", "Segoe UI Black", "Segoe UI", "Consolas", "Georgia", "Trebuchet MS", "Comic Sans MS"];
-  const STYLE_LABEL = { classic: "Classic", side: "Side word", oneword: "One word", karaoke: "Karaoke", outline: "Outline", glitch: "Glitch", typewriter: "Typewriter" };
+  const STYLE_LABEL = { classic: "Classic", side: "Side word", oneword: "One word", karaoke: "Karaoke", outline: "Outline", glitch: "Glitch", typewriter: "Typewriter", giant: "Giant", neon: "Neon", cinema: "Cinema", chrome: "Chrome" };
   let host = null;
   let ed = null; // { device, data, zones, sel, demo, root, img, svg, panel, iw, ih, note }
 

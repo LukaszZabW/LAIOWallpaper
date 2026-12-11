@@ -62,7 +62,7 @@
     const k = it.kw, age = ms - it.t, px = it.px, seed = it.word || 0;
     // No colour of its own: the line's other colour (its accent, or the third one on an accent word), so it stands out
     // and still matches. The white pop as a word comes in stays.
-    if (k.color) a.color = k.color;
+    if (k.color) { a.color = k.color; a.kwColor = true; }
     else if (a.color !== "flash") a.color = it.color === "accent" ? "flash" : "accent";
     const col = k.color || true; // a glow of true takes the word's colour
     switch (k.effect) {
@@ -287,6 +287,161 @@
     },
   };
 
+  // Fonts the next styles use (all come with Windows; an area with a font of its own uses that instead).
+  const SERIF = `"Bodoni MT", Didot, "Times New Roman", serif`;
+  const CONDENSED = `Impact, "Bahnschrift Condensed", "Arial Narrow", sans-serif`;
+  const UI = `"Segoe UI", "Helvetica Neue", Arial, sans-serif`;
+  // A word that lands with a shake: the block shakes for `ms` ms from each landing.
+  const landShake = (items, ms, last, amp) => {
+    let at = -Infinity;
+    for (const it of items) if (it.t <= ms && it.t > at && (!last || last(it))) at = it.t;
+    const k = Math.max(0, 1 - (ms - at) / 160), r = random(Math.floor(ms / 33));
+    return { dx: (r() - 0.5) * 2 * amp * k, dy: (r() - 0.5) * 2 * amp * k, shake: amp };
+  };
+
+  // One giant word at a time, filling the area, slammed in; words take turns between an elegant serif and a heavy
+  // condensed face. Set the area behind a scene layer for the TikTok "word behind the subject" look.
+  styles.giant = {
+    layout(L) {
+      const flip = L.rnd() < 0.5;
+      const items = L.words.map((text, k) => {
+        const serif = !L.ownFont && (k % 2 === 0) === flip, font = L.ownFont ? L.family : serif ? SERIF : CONDENSED;
+        // Every word about as wide as the area allows (words show alone, so a short tall one mustn't shrink the rest).
+        const px = Math.min(L.base * 5, L.W * 0.7 / Math.max(1, L.width(text, 1, font, "")), L.H * 0.55);
+        return { word: k, text, px, font, weight: "", cx: 0, cy: 0, rot: 0, color: k % 4 === 3 ? "accent" : "main" };
+      });
+      items.forEach((it, k) => { it.end = k + 1 < items.length ? L.times[k + 1] : L.t1; });
+      return { items, tilt: 0, zoom: 0 };
+    },
+    animate(it, ms) {
+      const age = ms - it.t;
+      if (age < 0 || ms >= it.end) return null;
+      const e = clamp01(age / 150);
+      return { sc: (1 + 0.22 * Math.pow(1 - e, 3)) * (1 + 0.04 * clamp01(age / 2500)), alpha: Math.min(1, age / 50) };
+    },
+    block: (prog, ms, st) => landShake(st.items, ms, null, st.base * 0.07),
+  };
+
+  // Neon: words light up like tubes (a few flickers as they come on, a dip now and then), either hollow tubes with a
+  // white-hot core or white letters in a coloured halo.
+  styles.neon = {
+    font: UI, weight: "600",
+    layout(L) {
+      const rows = L.rowsOf(0, L.words.length, 3, 18).map(r => ({ ...r, f: 1 }));
+      const items = L.placeRows(rows, L.base * 0.95, "center");
+      const tube = L.rnd() < 0.5;
+      items.forEach(it => { it.color = "accent"; it.seed = Math.floor(L.rnd() * 1e9); it.tube = tube; });
+      return { items, tilt: (L.rnd() - 0.5) * 4 * DEG, zoom: 0.02 };
+    },
+    animate(it, ms) {
+      const age = ms - it.t;
+      if (age < 0) return null;
+      const on = age < 322 ? [1, 0.1, 1, 0.25, 1, 0.6, 1][Math.floor(age / 46)] : (age + it.seed % 2300) % 2300 < 70 ? 0.4 : 1;
+      return { alpha: on, pad: it.px * 0.45 };
+    },
+    paint(ctx, it, look, color, st) {
+      // Neon needs a colour: white takes the line's first other colour (or hot pink).
+      const white = c => /^#f{3}(f{3})?$/i.test(c);
+      if (white(color)) color = [st.colors.accent, st.colors.main, st.colors.flash].find(c => !white(c)) || "#FF3FD1";
+      ctx.shadowOffsetY = 0; ctx.shadowColor = color;
+      if (it.tube) {
+        ctx.lineJoin = "round"; ctx.strokeStyle = color; ctx.lineWidth = it.px * 0.07;
+        ctx.shadowBlur = it.px * 0.6; ctx.strokeText(it.text, 0, 0);
+        ctx.shadowBlur = it.px * 0.18; ctx.strokeText(it.text, 0, 0);
+        ctx.shadowBlur = 0; ctx.lineWidth = it.px * 0.024; ctx.strokeStyle = "rgba(255,255,255,0.92)"; ctx.strokeText(it.text, 0, 0);
+      } else {
+        ctx.fillStyle = color;
+        ctx.shadowBlur = it.px * 0.7; ctx.fillText(it.text, 0, 0);
+        ctx.shadowBlur = it.px * 0.22; ctx.fillText(it.text, 0, 0);
+        ctx.shadowBlur = 0; ctx.fillStyle = "rgba(255,255,255,0.6)"; ctx.fillText(it.text, 0, 0);
+      }
+    },
+  };
+
+  // Cinema: the line as a tiny, widely spaced caption that fades up word by word; its strongest word (a keyword, or
+  // the longest) slams in huge above it when it is sung.
+  const tracked = w => [...w].join(" ");
+  styles.cinema = {
+    layout(L) {
+      const { words } = L;
+      let hero = words.findIndex(w => keywordOf(w));
+      if (hero < 0) hero = words.reduce((b, x, k) => (x.length > words[b].length ? k : b), 0);
+      const bigFont = L.ownFont ? L.family : CONDENSED, bigWeight = L.ownFont ? "" : "italic";
+      const bigPx = Math.min(L.base * 3.2, L.W * 0.88 / Math.max(1, L.width(words[hero], 1, bigFont, bigWeight)), L.H * 0.5);
+      const items = [{ word: hero, text: words[hero], px: bigPx, font: bigFont, weight: bigWeight, cx: 0, cy: 0, rot: 0, color: "accent", big: true }];
+      // The caption: rows of up to ~30 letters, under the big word.
+      const tpx = L.base * 0.45, tf = UI, tw = "600", gap = tpx * 0.9;
+      const tiny = words.map((w, k) => ({ word: k, text: tracked(w), px: tpx, font: tf, weight: tw, rot: 0, color: "#F2F2F2", w: L.width(tracked(w), tpx, tf, tw) }));
+      const rows = [];
+      for (const it of tiny) {
+        const r = rows[rows.length - 1];
+        if (r && r.len + it.text.length <= 60) { r.items.push(it); r.len += it.text.length; } else rows.push({ items: [it], len: it.text.length });
+      }
+      let y = bigPx * 0.58 + tpx * 0.7;
+      for (const r of rows) {
+        const total = r.items.reduce((a, it) => a + it.w, 0) + gap * (r.items.length - 1);
+        let x = -total / 2;
+        for (const it of r.items) { it.cx = x + it.w / 2; it.cy = y; x += it.w + gap; items.push(it); }
+        y += tpx * 1.5;
+      }
+      return { items, tilt: 0, zoom: 0.02 };
+    },
+    animate(it, ms) {
+      const age = ms - it.t;
+      if (age < 0) return null;
+      if (it.big) {
+        const e = clamp01(age / 160);
+        return { sc: (1 + 0.5 * Math.pow(1 - e, 3)) * (1 + 0.04 * clamp01(age / 2500)), alpha: Math.min(1, age / 60), color: age < 110 ? "flash" : it.color };
+      }
+      const e = easeOut(age / 260);
+      return { alpha: e, dy: (1 - e) * it.px * 0.5 };
+    },
+    block: (prog, ms, st) => landShake(st.items, ms, it => it.big, st.base * 0.06),
+  };
+
+  // Chrome: heavy letters in polished metal (silver, gold or ice) with a dark bevel below, flipping up into place,
+  // with a shine sweeping across now and then. A keyword with its own colour is tinted metal in that colour.
+  const METALS = {
+    silver: { stops: ["#FFFFFF", "#B9C0C9", "#4A505A", "#D7DCE2", "#F7F9FB"], edge: "#2A2E35", line: "#16191E" },
+    gold: { stops: ["#FFF8D6", "#E2B33C", "#6E4B05", "#F2CB5B", "#FFF1B8"], edge: "#4A3203", line: "#2A1C02" },
+    ice: { stops: ["#F4FDFF", "#9FD8F2", "#245C7A", "#BFE9FA", "#EFFBFF"], edge: "#12344A", line: "#0A1F2C" },
+  };
+  styles.chrome = {
+    font: CONDENSED,
+    layout(L) {
+      const rows = L.rowsOf(0, L.words.length, 3, 16).map((r, k) => ({ ...r, f: [1.05, 0.85, 1.15, 0.95][k % 4] }));
+      const items = L.placeRows(rows, L.base * 1.05, "center");
+      const metal = L.pick(["silver", "silver", "gold", "ice"]);
+      items.forEach(it => { it.metal = metal; it.color = "main"; });
+      return { items, tilt: (L.rnd() - 0.5) * 6 * DEG, zoom: 0.04 };
+    },
+    animate(it, ms) {
+      const age = ms - it.t;
+      if (age < 0) return null;
+      const e = clamp01(age / 260);
+      const sy = e < 1 ? Math.max(0.05, Math.sin(e * Math.PI / 2) * (1 + 0.12 * Math.sin(e * Math.PI))) : 1;
+      return { sy, alpha: Math.min(1, age / 80), pad: it.px * 0.14, shine: (age % 2600) / 2600 / 0.35 };
+    },
+    paint(ctx, it, look, color) {
+      const [l, t, r, b] = it.ink, M = METALS[it.metal] || METALS.silver;
+      ctx.scale(1, look.sy ?? 1);
+      const step = it.px * 0.012;
+      ctx.fillStyle = M.edge; // the bevel: the letters stacked downwards in a dark edge colour
+      for (let i = 6; i >= 1; i--) { ctx.fillText(it.text, 0, i * step); ctx.shadowColor = "transparent"; }
+      const face = ctx.createLinearGradient(0, t, 0, b);
+      const stops = look.kwColor ? ["#FFFFFF", color, "#111111", color, "#FFFFFF"] : M.stops;
+      [0, 0.42, 0.5, 0.56, 1].forEach((p, k) => face.addColorStop(p, stops[k]));
+      ctx.fillStyle = face; ctx.fillText(it.text, 0, 0);
+      ctx.lineWidth = it.px * 0.018; ctx.lineJoin = "round"; ctx.strokeStyle = M.line; ctx.strokeText(it.text, 0, 0);
+      if (look.shine < 1) {
+        const x = l - it.px * 0.6 + (r - l + it.px * 1.2) * look.shine;
+        const g = ctx.createLinearGradient(x - it.px * 0.3, t, x + it.px * 0.3, b);
+        g.addColorStop(0, "rgba(255,255,255,0)"); g.addColorStop(0.5, "rgba(255,255,255,0.85)"); g.addColorStop(1, "rgba(255,255,255,0)");
+        ctx.fillStyle = g; ctx.fillText(it.text, 0, 0);
+      }
+    },
+  };
+
   // ---------------------------------------------------------------------------------------------------------------
   // The engine.
   // ---------------------------------------------------------------------------------------------------------------
@@ -376,7 +531,7 @@
       const fam = (S.keepFont && S.font) || (o.family && o.family()) || S.font || FALLBACK, weight = S.weight || "";
       const rnd = random(hash(`${song.title}\0${song.artist}\0${at}`)), pick = a => a[Math.floor(rnd() * a.length)];
       const words = text.toLocaleUpperCase().split(/\s+/).filter(Boolean);
-      const width = (s, px, f) => { meas.font = fontOf(px, f || fam, weight); return meas.measureText(s).width; };
+      const width = (s, px, f, wt) => { meas.font = fontOf(px, f || fam, wt ?? weight); return meas.measureText(s).width; };
       // When each word comes in: line by line, at the song's own pace (paceOf), by length, leaving the last word
       // on screen 350 ms or so (at least half the line's time goes to words coming in).
       const times = []; let end = t0;
@@ -395,6 +550,7 @@
       const flash = main.toUpperCase() === "#FFFFFF" ? colors[(c0 + 2) % colors.length] : "#FFFFFF";
       const L = {
         text, words, t0, t1, end, times, W, H, base: o.size * 3.4, rnd, pick, width, family: fam,
+        ownFont: !!(o.family && o.family()) && !S.keepFont, // the area has a font set: styles keep to it
         // Rows of words [from, to): at most `most` words or `letters` letters (a longer word gets a row of its own).
         rowsOf(from, to, most = 2, letters = 13) {
           const rows = [];
@@ -436,8 +592,8 @@
       for (const it of st.items) {
         it.t ??= times[it.word] ?? t0; it.rot ??= 0; it.font ??= fam;
         it.kw = keywordOf(it.text);
-        it.w = width(it.text, it.px, it.font);
-        meas.font = fontOf(it.px, it.font, weight);
+        it.w = width(it.text, it.px, it.font, it.weight);
+        meas.font = fontOf(it.px, it.font, it.weight ?? weight);
         const m = meas.measureText(it.text);
         it.ink = [-(m.actualBoundingBoxLeft || m.width / 2), -(m.actualBoundingBoxAscent || it.px * 0.45),
           m.actualBoundingBoxRight || m.width / 2, m.actualBoundingBoxDescent || it.px * 0.45];
@@ -529,7 +685,7 @@
         ctx.save();
         ctx.globalAlpha = clamp01(a.alpha ?? 1);
         ctx.translate(it.cx + (a.dx || 0), it.cy + (a.dy || 0)); ctx.rotate(it.rot + (a.rot || 0)); ctx.scale(sc, sc);
-        ctx.font = fontOf(it.px, it.font, st.weight);
+        ctx.font = fontOf(it.px, it.font, it.weight ?? st.weight);
         ctx.textBaseline = "middle"; ctx.textAlign = "center";
         ctx.shadowColor = "rgba(0,0,0,0.45)"; ctx.shadowBlur = it.px * 0.12; ctx.shadowOffsetY = it.px * 0.04;
         const color = colorOf(st, a.color ?? it.color, ms);
