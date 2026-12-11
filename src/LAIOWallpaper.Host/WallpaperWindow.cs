@@ -379,6 +379,9 @@ internal sealed class WallpaperWindow : Form
         else
         {
             failures++;
+            // The offline page stays until the server answers: a playlist change shouldn't keep the monitor black
+            // waiting for a page that isn't coming (at most one 3 s probe instead of the 30 s fade timeout).
+            if (!targetShown && !navigatingTarget) ready.TrySetResult();
             if (failures == host.ProbeFailuresBeforeDown)
             {
                 Log.Write($"{Who} server unreachable ({failures} probes); {(targetShown ? "keeping the current page, will reload when it is back" : "showing the offline page")}");
