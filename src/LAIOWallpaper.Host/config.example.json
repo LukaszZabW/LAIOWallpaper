@@ -87,7 +87,8 @@
   // wallpaper's folder name (its Workshop id), so they follow it to any monitor and through playlists.
   //   widget: "title", "artist", "song" (title · artist), "lyrics" (the line playing), "lyricsNext", "lyricsPop" (the
   //   line playing as moving lettering: words pop in one by one in staggered rows of capitals, the biggest row taking
-  //   the next of "colors" each line; font is an installed one, default "Impact")
+  //   one of "colors" each line; every line varies its layout, tilt, entrance and colour pair; font is an
+  //   installed one, default "Impact")
   //   x, y: where the text is anchored, 0-1 across and down the scene (left-aligned text starts at x); size: point size (about 3.4 scene px each)
   //   valign: "center" (default), "top" (y is the top of the text; more lines go down), "bottom" (they go up)
   //   behind: a layer name (default: on top); style: a text layer to copy the look of (default: the first one)
@@ -98,7 +99,7 @@
   //   effectsFrom: a layer whose effects the text gets too (here the buildings' music-driven colour split)
   //   shadow: true/false; angle: degrees; brightness; upper: true for capitals
   //   box: "r g b", a caption box behind the text; boxPadding: its margin (0.5 of the text height)
-  //   colors (lyricsPop): CSS colours, default [ "#FFD60A", "#FFFFFF", "#FF5FA2" ]
+  //   colors (lyricsPop): CSS colours to pair up per line, default [ "#FFD60A", "#FF5FA2", "#FFFFFF" ]
   // "sceneWidgets": {
   //   "2987520959": [
   //     { "widget": "title", "x": 0.872, "y": 0.31, "size": 32, "width": 0.5, "angle": 90, "font": "fonts/Lazer84.ttf",

@@ -22,11 +22,11 @@
 //
 // "lyricsPop" is drawn by this page rather than as WE text (a WebWallGL patch: a text layer with "laiocanvas" is drawn
 // by window.__laioCanvas[name]), still in the scene's layer stack and with the layer's effects. The line playing is
-// set in capitals in short staggered rows; its words pop in one by one across the line's time (Spotify gives line
-// times only, so the words are spread by length), the block slowly zooms while the line lasts, and the biggest row
-// takes the next colour of "colors" on each line. Fields: x, y (the block's centre), width (0-1), size (the base point
-// size; rows are bigger or smaller), font (an installed font, e.g. "Impact"), colors (CSS colours: the first for every
-// word, the list in turn for each line's biggest row), behind, effectsFrom, angle, alpha.
+// set in capitals in short rows; its words come in one by one across the line's time (Spotify gives line times only,
+// so the words are spread by length) and the block slowly zooms while the line lasts. Each line varies: layout
+// (stairs, mirrored stairs, centred, one big word, a word standing up the side), tilt, offset, entrance and colours
+// (a pair from "colors" per line, sometimes swapped halfway; words land in a flash colour). Fields: x, y (the block's centre), width (0-1), size (the base point
+// size; rows are bigger or smaller), font (an installed font, e.g. "Impact"), colors (CSS colours to pair up), behind, effectsFrom, angle, alpha.
 (() => {
   const KINDS = ["title", "artist", "song", "lyrics", "lyricsNext", "lyricsPop"];
 
@@ -228,49 +228,104 @@ export function update(value) {
   }
 
   // A "lyricsPop" widget: lays out the line playing and draws it into its layer (window.__laioCanvas[laio_k<i>]).
+  // Every line looks different, chosen by a seed from the song and line number (so a reload shows the same): one of
+  // five layouts, its own tilt and offset, one of three entrances, a colour pairing, and sometimes a colour swap
+  // halfway through. Words flash another colour as they land.
   function popLayer(w, i, getSong, nowMs) {
-    const POP = 150, FPS = 30;
+    const POP = 160, FPS = 30, DEG = Math.PI / 180;
     const family = `"${w.font || "Impact"}", Impact, "Arial Black", sans-serif`;
-    const colors = w.colors.length ? w.colors : ["#FFD60A", "#FFFFFF", "#FF5FA2"];
+    const colors = w.colors.length ? w.colors : ["#FFD60A", "#FF5FA2", "#FFFFFF"];
     const meas = document.createElement("canvas").getContext("2d");
-    let cur = null, key = "", lineNo = 0, drawn = false, lastBump = 0;
+    let cur = null, key = "", drawn = false, lastBump = 0;
     const layer = { frame: 0, draw };
     (window.__laioCanvas ??= {})[`laio_k${i}`] = layer;
 
-    // Rows of at most two words or ~13 letters; sizes vary by row; rows above the widest one align to its right edge,
-    // rows below to its left, like stacked edit captions.
-    function layout(text, t0, t1, W, H) {
-      const words = text.toLocaleUpperCase().split(/\s+/).filter(Boolean);
+    const hash = s => { let h = 2166136261; for (let k = 0; k < s.length; k++) h = Math.imul(h ^ s.charCodeAt(k), 16777619); return h >>> 0; };
+    const random = seed => () => { seed = (seed + 0x6D2B79F5) >>> 0; let t = seed; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+    const widthAt = (text, px) => { meas.font = `${px}px ${family}`; return meas.measureText(text).width; };
+    // Rows of at most two words or ~13 letters.
+    const rowsOf = words => {
       const rows = [];
       for (const word of words) {
         const r = rows[rows.length - 1];
         if (r && r.length < 2 && (r.join(" ") + " " + word).length <= 13) r.push(word); else rows.push([word]);
       }
-      const base = w.size * 3.4, pattern = [0.78, 1.25, 0.9, 1.1];
-      let out = rows.map((r, k) => ({ words: r, px: base * pattern[k % pattern.length] }));
-      const widthOf = (r, px) => { meas.font = `${px}px ${family}`; return meas.measureText(r.words.join(" ")).width; };
-      // Room for the slow zoom (6%) and the pop (words start 50% bigger) inside the layer's box.
-      for (const r of out) { r.w = widthOf(r, r.px); if (r.w > W * 0.82) { r.px *= W * 0.82 / r.w; r.w = widthOf(r, r.px); } }
+      return rows;
+    };
+
+    function layout(text, t0, t1, W, H, seed) {
+      const rnd = random(seed), pick = a => a[Math.floor(rnd() * a.length)];
+      const words = text.toLocaleUpperCase().split(/\s+/).filter(Boolean);
+      const base = w.size * 3.4;
+      let style = pick(["stairs", "mirror", "center", "big", "side"]);
+      if (style === "side" && (words.length < 3 || words[0].length > 8)) style = "center";
+      if (style === "big" && words.length < 2) style = "center";
+      // Rows and their sizes.
+      let side = null, rows;
+      if (style === "side") { side = words[0]; rows = rowsOf(words.slice(1)).map((r, k) => ({ words: r, f: [1.05, 0.8, 1.15, 0.9][k % 4] })); }
+      else if (style === "big") {
+        const at = words.reduce((b, x, k) => (x.length > words[b].length ? k : b), 0);
+        rows = [...rowsOf(words.slice(0, at)).map(r => ({ words: r, f: 0.72 })), { words: [words[at]], f: 1.6, hero: true },
+          ...rowsOf(words.slice(at + 1)).map(r => ({ words: r, f: 0.72 }))];
+      } else rows = rowsOf(words).map((r, k) => ({ words: r, f: [0.78, 1.25, 0.9, 1.1][k % 4] }));
+      // Room for the zoom, the entrances and the tilt inside the layer's box.
+      const maxW = W * (side ? 0.66 : 0.8), maxH = H * 0.76;
+      for (const r of rows) { r.px = base * r.f; r.w = widthAt(r.words.join(" "), r.px); if (r.w > maxW) { r.px *= maxW / r.w; r.w = widthAt(r.words.join(" "), r.px); } }
       const lh = r => r.px * 0.95;
-      let total = out.reduce((a, r) => a + lh(r), 0);
-      if (total > H * 0.78) { const f = H * 0.78 / total; for (const r of out) { r.px *= f; r.w = widthOf(r, r.px); } total *= f; }
-      const big = out.reduce((b, r, k) => (r.w > out[b].w ? k : b), 0), bw = out[big].w;
-      let y = -total / 2 + out[0].px * 0.08, letters = 0, all = words.join("").length || 1;
-      const span = Math.min(Math.max(400, t1 - t0), 650 * words.length + 400) * 0.8;
+      let total = rows.reduce((a, r) => a + lh(r), 0);
+      if (total > maxH) { const f = maxH / total; for (const r of rows) { r.px *= f; r.w = widthAt(r.words.join(" "), r.px); } total *= f; }
+      const big = rows.reduce((b, r, k) => (r.hero || (!rows[b].hero && r.w > rows[b].w) ? k : b), 0), bw = rows[big].w;
+      // Colours: this line's pairing, the accent on its biggest row (or the side word).
+      const c0 = Math.floor(rnd() * colors.length);
+      const main = colors[c0], accent = colors[(c0 + 1) % colors.length];
+      const flash = main.toUpperCase() === "#FFFFFF" ? colors[(c0 + 2) % colors.length] : "#FFFFFF";
       const placed = [];
-      out.forEach((r, k) => {
+      const all = words.join("").length || 1;
+      const span = Math.min(Math.max(400, t1 - t0), 650 * words.length + 400) * 0.8;
+      let letters = 0;
+      const timeOf = word => { const t = t0 + span * letters / all; letters += word.length; return t; };
+      // The side word comes first: standing up along the left of the rows, as tall as they are.
+      let sideW = 0, sideItem = null;
+      if (side) {
+        const px = Math.min(base * 1.7, total * 0.98 / Math.max(1, widthAt(side, 1)));
+        sideW = px * 0.82;
+        sideItem = { text: side, w: widthAt(side, px), px, rot: -90 * DEG, t: timeOf(side), color: accent, flash };
+      }
+      let y = -total / 2 + rows[0].px * 0.08;
+      rows.forEach((r, k) => {
         y += lh(r);
-        let x = k === big ? -bw / 2 : k < big ? bw / 2 - r.w : -bw / 2;
-        meas.font = `${r.px}px ${family}`;
-        const space = meas.measureText(" ").width;
+        let x = style === "center" || style === "big" || style === "side" ? -r.w / 2
+          : (style === "stairs") === (k < big) ? bw / 2 - r.w : -bw / 2;
+        const space = widthAt(" ", r.px);
         for (const word of r.words) {
-          const ww = meas.measureText(word).width;
-          placed.push({ text: word, x, y: y - r.px * 0.12, w: ww, px: r.px, t: t0 + span * letters / all,
-            color: k === big ? colors[lineNo % colors.length] : colors[0] });
-          letters += word.length; x += ww + space;
+          const ww = widthAt(word, r.px);
+          placed.push({ text: word, cx: x + ww / 2, cy: y - r.px * 0.35, w: ww, px: r.px, rot: 0, t: timeOf(word),
+            color: k === big && !side ? accent : main, flash });
+          x += ww + space;
         }
       });
-      return { words: placed, t0, t1 };
+      if (sideItem) {
+        const gap = base * 0.25, left = Math.min(...placed.map(p => p.cx - p.w / 2));
+        sideItem.cx = left - gap - sideW / 2; sideItem.cy = 0;
+        placed.push(sideItem);
+      }
+      // Centre the block, then move it a little within the room left over.
+      const minX = Math.min(...placed.map(p => p.cx - (p.rot ? p.px * 0.45 : p.w / 2))), maxX = Math.max(...placed.map(p => p.cx + (p.rot ? p.px * 0.45 : p.w / 2)));
+      // A tilted block reaches further up and down at its ends: the tilt is limited so it fits, the offset uses what
+      // is left (with the zoom's 6%).
+      const bwide = maxX - minX, room = H * 0.9 - total * 1.06;
+      let tilt = (rnd() - 0.5) * 9 * DEG;
+      const most = room > 0 ? Math.asin(Math.min(1, room / Math.max(1, bwide * 1.06))) : 0;
+      tilt = Math.sign(tilt) * Math.min(Math.abs(tilt), most);
+      const reach = total * 1.06 + bwide * 1.06 * Math.abs(Math.sin(tilt));
+      const dx = -(minX + maxX) / 2 + (rnd() - 0.5) * Math.max(0, W * 0.84 - bwide) * 0.7;
+      const dy = (rnd() - 0.5) * Math.max(0, H * 0.9 - reach) * 0.7;
+      for (const p of placed) { p.cx += dx; p.cy += dy; }
+      placed.sort((a, b) => a.t - b.t);
+      return {
+        words: placed, t0, t1, tilt, entrance: pick(["pop", "pop", "slide", "zoom"]),
+        swapAt: t1 - t0 > 3500 && rnd() < 0.5 ? t0 + (t1 - t0) * 0.6 : Infinity, main, accent,
+      };
     }
 
     function current(W, H) {
@@ -282,7 +337,7 @@ export function update(value) {
       if (!text) return null;
       const t0 = song.lines[at].t, t1 = at + 1 < song.lines.length ? song.lines[at + 1].t : t0 + 5000;
       const k = `${song.title}\0${at}\0${t0}\0${W | 0}x${H | 0}`;
-      if (k !== key) { key = k; lineNo++; cur = layout(text, t0, t1, W, H); }
+      if (k !== key) { key = k; cur = layout(text, t0, t1, W, H, hash(`${song.title}\0${song.artist}\0${at}`)); }
       return cur;
     }
 
@@ -292,20 +347,28 @@ export function update(value) {
       if (!st) return;
       const ms = nowMs();
       const zoom = 1 + 0.06 * Math.min(1, Math.max(0, (ms - st.t0) / Math.max(1, st.t1 - st.t0)));
+      const swapped = ms >= st.swapAt;
       ctx.save();
-      ctx.translate(W / 2, H / 2); ctx.scale(zoom, zoom);
-      ctx.textBaseline = "alphabetic"; ctx.textAlign = "left";
+      ctx.translate(W / 2, H / 2); ctx.rotate(st.tilt); ctx.scale(zoom, zoom);
+      ctx.textBaseline = "middle"; ctx.textAlign = "center";
       for (const wd of st.words) {
         const p = (ms - wd.t) / POP;
         if (p < 0) continue;
-        const e = Math.min(1, p), s = 1 + 0.5 * Math.pow(1 - e, 3);
+        const e = Math.min(1, p), out = 1 - Math.pow(1 - e, 3);
+        let s = 1, dy = 0;
+        if (st.entrance === "pop") s = 1 + 0.5 * Math.pow(1 - e, 3);
+        else if (st.entrance === "zoom") s = 0.35 + 0.65 * out;
+        else dy = (1 - out) * wd.px * 0.6;
+        let color = wd.color;
+        if (swapped) color = color === st.main ? st.accent : color === st.accent ? st.main : color;
+        if (p < 1.6) color = wd.flash; // the word lands in a flash colour, then takes its own
         ctx.save();
         ctx.globalAlpha = Math.min(1, e * 1.8);
-        ctx.translate(wd.x + wd.w / 2, wd.y - wd.px * 0.35); ctx.scale(s, s);
+        ctx.translate(wd.cx, wd.cy + dy); ctx.rotate(wd.rot); ctx.scale(s, s);
         ctx.font = `${wd.px}px ${family}`;
         ctx.shadowColor = "rgba(0,0,0,0.45)"; ctx.shadowBlur = wd.px * 0.12; ctx.shadowOffsetY = wd.px * 0.04;
-        ctx.fillStyle = wd.color;
-        ctx.fillText(wd.text, -wd.w / 2, wd.px * 0.35);
+        ctx.fillStyle = color;
+        ctx.fillText(wd.text, 0, 0);
         ctx.restore();
       }
       ctx.restore();
