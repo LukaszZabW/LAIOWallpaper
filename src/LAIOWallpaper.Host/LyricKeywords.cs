@@ -11,16 +11,16 @@ internal static class LyricKeywords
 
     static readonly string DefaultJson = """
     [
-      { "words": "love, lover*, loving, heart*, kiss*", "color": "#FF4FA3", "effect": "pulse" },
-      { "words": "fire, fires, burn*, flame*, hot, heat", "color": "#FF6A1A", "effect": "flicker" },
-      { "words": "ice, icy, cold, freez*, frozen, snow", "color": "#8FE3FF", "effect": "glow" },
-      { "words": "money, cash, rich, gold*, diamond*", "color": "#FFD23F", "effect": "glow" },
-      { "words": "dead, die, dying, kill*, blood*", "color": "#FF2A2A", "effect": "shake" },
-      { "words": "boom, bang, explod*, crash*, loud", "color": "#FFFFFF", "effect": "big" },
+      { "words": "love, lover*, loving, heart*, kiss*", "color": "#D6246E", "effect": "pulse" },
+      { "words": "fire, fires, burn*, flame*, hot, heat", "color": "#D9480F", "effect": "flicker" },
+      { "words": "ice, icy, cold, freez*, frozen, snow", "color": "#3FA9D6", "effect": "glow" },
+      { "words": "money, cash, rich, gold*, diamond*", "color": "#D9A514", "effect": "glow" },
+      { "words": "dead, die, dying, kill*, blood*", "color": "#B81414", "effect": "shake" },
+      { "words": "boom, bang, explod*, crash*, loud", "effect": "big" },
       { "words": "crazy, insane, wild, mad, psycho", "effect": "rainbow" },
-      { "words": "high, fly, flying, sky, heaven*, rise", "color": "#A8D8FF", "effect": "rise" },
-      { "words": "fall*, fell, rain*, tears, cry*, crying", "color": "#5AA9FF", "effect": "fall" },
-      { "words": "night*, dark*, shadow*, midnight", "color": "#A77BFF", "effect": "glow" },
+      { "words": "high, fly, flying, sky, heaven*, rise", "color": "#5E9BD6", "effect": "rise" },
+      { "words": "fall*, fell, rain*, tears, cry*, crying", "color": "#2F7FD6", "effect": "fall" },
+      { "words": "night*, dark*, shadow*, midnight", "color": "#7B4FD6", "effect": "glow" },
       { "words": "broke, broken, break*, glitch*, lost", "effect": "glitch" }
     ]
     """;

@@ -251,7 +251,7 @@ const TextZones = (() => {
 
   const KW = -2; // ed.sel when the keyword list is showing
   const EFFECT_LABEL = { none: "Colour only", glow: "Glow", flicker: "Flicker (fire)", pulse: "Heartbeat", big: "Big punch", shake: "Shake",
-    rise: "Float up", fall: "Drip down", rainbow: "Rainbow", glitch: "Glitch" };
+    rise: "Hover", fall: "Rain", rainbow: "Rainbow", glitch: "Glitch" };
   function keywordPanel(body) {
     const { selectRow } = Settings.ui;
     body.append(el("div", "dr-sec", "Keywords"));
@@ -264,7 +264,7 @@ const TextZones = (() => {
       words.addEventListener("input", () => { k.words = words.value; changedKw(); });
       const col = el("input"); col.type = "color"; col.value = k.color || "#ffffff"; col.title = "Colour";
       const keep = el("label", "zkw-keep"); const kc = el("input"); kc.type = "checkbox"; kc.checked = !k.color;
-      keep.append(kc, el("span", null, "style's colour"));
+      keep.append(kc, el("span", null, "line's colours"));
       col.disabled = kc.checked;
       col.addEventListener("input", () => { k.color = col.value.toUpperCase(); changedKw(); });
       kc.addEventListener("change", () => { col.disabled = kc.checked; if (kc.checked) delete k.color; else k.color = col.value.toUpperCase(); changedKw(); });
@@ -278,7 +278,7 @@ const TextZones = (() => {
     });
     const row = el("div", "zed-add");
     const addb = el("button", "btn", "+ Keyword");
-    addb.addEventListener("click", () => { ed.keywords.push({ words: "", color: "#FFD60A", effect: "glow" }); renderPanel(); ed.body.querySelector(".zkw:last-of-type .zkw-words")?.focus(); });
+    addb.addEventListener("click", () => { ed.keywords.push({ words: "", color: "#D9A514", effect: "glow" }); renderPanel(); ed.body.querySelector(".zkw:last-of-type .zkw-words")?.focus(); });
     const reset = el("button", "btn", "Starter set");
     reset.title = "Put back the keywords LAIOWallpaper comes with";
     reset.addEventListener("click", () => { ed.keywords = JSON.parse(JSON.stringify(ed.data.defaultKeywords || [])); changedKw(); renderPanel(); });

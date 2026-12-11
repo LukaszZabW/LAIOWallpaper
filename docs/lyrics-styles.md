@@ -93,9 +93,11 @@ the text areas editor and stored as `lyricKeywords` in the config:
 digits only; a trailing `*` matches any ending. Leaving the list out uses the starter set in `LyricKeywords.cs`;
 `[]` turns keywords off.
 
-Effects (`keywordLook` in `lyricsengine.js`): `glow`, `flicker` (fire), `pulse` (heartbeat), `big`, `shake`, `rise`,
-`fall` (drip), `rainbow`, `glitch`, or none (colour only). An effect changes the word's look after the style's, so the
-engine's fit counts it (`halo` is the room it needs).
+Effects (`keywordLook` in `lyricsengine.js`): `glow` (soft, close to the letters), `flicker` (fire), `pulse`
+(heartbeat), `big` (rows make room for it), `shake`, `rise` (hovers), `fall` (rain: drops fall from the letters),
+`rainbow`, `glitch`, or none (colour only). A keyword without a colour takes the line's other colour, so it stands out
+and still matches. Effects keep the word in place, so the block stays put. An effect changes the word's look after the
+style's, so the engine's fit counts it (`halo` is the room it needs).
 
 ## Text areas (zones)
 

@@ -42,6 +42,10 @@ const FAST = new URLSearchParams(location.search).has("fast");
 const lines = []; let t = 1000;
 for (let i = 0; i < 32; i++) { lines.push({ t, w: TEXT[i % TEXT.length] }); t += (FAST ? [600, 900, 500, 1100, 700] : [2000, 1200, 3500, 2600, 6000])[i % 5]; }
 // Keywords to try (the app's starter set is in src/LAIOWallpaper.Host/LyricKeywords.cs).
+// ?kw=line: the keywords without colours of their own (they take the line's).
+const KW_LINE = new URLSearchParams(location.search).get("kw") === "line";
+const setKw = LaioLyrics.setKeywords;
+LaioLyrics.setKeywords = list => setKw(KW_LINE ? list.map(({ color, ...k }) => k) : list);
 LaioLyrics.setKeywords([
   { words: "city, lights", color: "#FFD23F", effect: "glow" }, { words: "running", color: "#FF6A1A", effect: "flicker" },
   { words: "night, shadows", color: "#A77BFF", effect: "glow" }, { words: "falling", color: "#5AA9FF", effect: "fall" },

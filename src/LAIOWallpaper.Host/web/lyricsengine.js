@@ -24,6 +24,7 @@
 
   // A word as keywords are matched: capitals, letters and digits only ("Fire!" and "fire" are both FIRE).
   const norm = w => String(w).toLocaleUpperCase().replace(/[^\p{L}\p{N}]/gu, "");
+  const BIG = 1.3; // a "big" keyword's size (rows make room for it)
   const EFFECTS = ["none", "glow", "flicker", "pulse", "big", "shake", "rise", "fall", "rainbow", "glitch"];
   let kwExact = new Map(), kwPrefix = [], kwVersion = 0;
 
@@ -59,8 +60,11 @@
   // A keyword's effect on a word's look `a` (from the style) at `ms`. `halo`: room the effect needs around the ink.
   function keywordLook(a, it, ms) {
     const k = it.kw, age = ms - it.t, px = it.px, seed = it.word || 0;
+    // No colour of its own: the line's other colour (its accent, or the third one on an accent word), so it stands out
+    // and still matches. The white pop as a word comes in stays.
     if (k.color) a.color = k.color;
-    const col = k.color || "#FFFFFF";
+    else if (a.color !== "flash") a.color = it.color === "accent" ? "flash" : "accent";
+    const col = k.color || true; // a glow of true takes the word's colour
     switch (k.effect) {
       case "glow": a.glow = col; a.halo = px * 0.3; break;
       case "flicker":
@@ -70,13 +74,14 @@
         break;
       case "pulse": { // a heartbeat: two beats every 0.8 s
         const ph = (Math.max(0, age) % 800) / 800, beat = Math.exp(-((ph - 0.04) ** 2) / 0.003) + 0.6 * Math.exp(-((ph - 0.24) ** 2) / 0.003);
-        a.sc = (a.sc ?? 1) * (1 + 0.16 * beat); a.glow = col; a.halo = px * 0.25;
+        a.sc = (a.sc ?? 1) * (1 + 0.16 * beat); a.halo = px * 0.05;
         break;
       }
-      case "big": a.sc = (a.sc ?? 1) * (1.3 + 0.45 * Math.pow(1 - clamp01(age / 320), 2)); break;
+      case "big": a.sc = (a.sc ?? 1) * (BIG + 0.45 * Math.pow(1 - clamp01(age / 320), 2)); break;
       case "shake": a.dx = (a.dx || 0) + px * 0.05 * noise(ms, 40, seed); a.dy = (a.dy || 0) + px * 0.05 * noise(ms, 40, seed + 9); a.halo = px * 0.06; break;
-      case "rise": a.dy = (a.dy || 0) - px * 0.35 * easeOut(age / 1800); a.glow = col; a.halo = px * 0.2; break;
-      case "fall": { const e = clamp01(age / 1800); a.dy = (a.dy || 0) + px * 0.3 * e * e; a.alpha = (a.alpha ?? 1) * (1 - 0.35 * e); break; }
+      case "rise": // hovers: lifts a little and bobs
+        a.dy = (a.dy || 0) - px * (0.08 * easeOut(age / 500) + 0.05 * Math.sin(Math.max(0, age) / 420)); a.halo = px * 0.05; break;
+      case "fall": a.rain = Math.max(0, age); a.halo = px * 0.35; break; // drops fall from the letters (drawn in draw())
       case "rainbow": a.color = `hsl(${Math.round((ms / 4 + seed * 47) % 360)} 100% 62%)`; break;
       case "glitch": {
         const on = noise(ms, 90, seed) > 0.2;
@@ -394,7 +399,7 @@
               : align === "stairs" || align === "mirror" ? ((align === "stairs") === (k < big) ? bw / 2 - r.w : -bw / 2) : -r.w / 2;
             const space = width(" ", r.px);
             for (let i = r.from; i < r.to; i++) {
-              const ww = width(words[i], r.px);
+              const ww = width(words[i], r.px) * (keywordOf(words[i])?.effect === "big" ? BIG : 1); // room for a "big" keyword
               items.push({ word: i, text: words[i], cx: x + ww / 2, cy: y - r.px * 0.35, px: r.px, w: ww, row: k });
               x += ww + space;
             }
@@ -499,7 +504,11 @@
         ctx.textBaseline = "middle"; ctx.textAlign = "center";
         ctx.shadowColor = "rgba(0,0,0,0.45)"; ctx.shadowBlur = it.px * 0.12; ctx.shadowOffsetY = it.px * 0.04;
         const color = colorOf(st, a.color ?? it.color, ms);
-        if (a.glow) { ctx.shadowColor = a.glow; ctx.shadowBlur = it.px * 0.45; ctx.shadowOffsetY = 0; }
+        if (a.glow) { // soft: the colour at half strength, close to the letters
+          const g = a.glow === true ? color : a.glow, m = /^#([0-9a-f]{6})$/i.exec(g);
+          ctx.shadowColor = m ? `rgba(${parseInt(m[1].slice(0, 2), 16)},${parseInt(m[1].slice(2, 4), 16)},${parseInt(m[1].slice(4), 16)},0.5)` : g;
+          ctx.shadowBlur = it.px * 0.2; ctx.shadowOffsetY = 0;
+        }
         if (a.ghost) { // a keyword's glitch: cyan and magenta copies either side
           const g = ctx.globalAlpha;
           ctx.globalAlpha = g * 0.85;
@@ -509,6 +518,17 @@
         }
         if (st.S.paint) st.S.paint(ctx, it, a, color, st);
         else { ctx.fillStyle = color; ctx.fillText(it.text, 0, 0); }
+        if (a.rain != null) { // a keyword's rain: thin drops falling from under the letters, each on its own beat
+          const [l, , r, b] = it.ink, n = Math.max(3, Math.round((r - l) / (it.px * 0.28)));
+          ctx.shadowColor = "transparent"; ctx.fillStyle = color;
+          for (let i = 0; i < n; i++) {
+            const ph = ((a.rain + i * 337 + (it.word || 0) * 151) % 950) / 950;
+            ctx.globalAlpha = clamp01(a.alpha ?? 1) * 0.85 * (1 - ph) * Math.min(1, a.rain / 300);
+            const dx = l + (r - l) * (i + 0.5) / n + it.px * 0.04 * Math.sin(i * 2.3);
+            const y = b + it.px * (0.04 + ph * 0.75), w = it.px * 0.06, h = it.px * 0.22;
+            ctx.beginPath(); ctx.moveTo(dx, y); ctx.quadraticCurveTo(dx + w, y + h * 0.75, dx, y + h); ctx.quadraticCurveTo(dx - w, y + h * 0.75, dx, y); ctx.fill(); // a drop
+          }
+        }
         ctx.restore();
       }
       ctx.restore();
