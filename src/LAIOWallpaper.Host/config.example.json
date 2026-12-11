@@ -98,13 +98,15 @@
   //   font: a font in the scene or in Wallpaper Engine's assets ("fonts/Lazer84.ttf") or an installed one ("Impact")
   //   effectsFrom: a layer whose effects the text gets too (here the buildings' music-driven colour split)
   //   shadow: true/false; angle: degrees; brightness; upper: true for capitals
+  //   lead: lyrics show this many ms early, for the delay from Spotify (default 250; more if they still lag)
+  //   One-line text in a scene's font file shrinks to fit (to half size) before it ends in "…"
   //   box: "r g b", a caption box behind the text; boxPadding: its margin (0.5 of the text height)
   //   colors (lyricsPop): CSS colours to pair up per line, default [ "#FFD60A", "#FF5FA2", "#FFFFFF" ]
   // "sceneWidgets": {
   //   "2987520959": [
-  //     { "widget": "title", "x": 0.872, "y": 0.31, "size": 32, "width": 0.5, "angle": 90, "font": "fonts/Lazer84.ttf",
+  //     { "widget": "title", "x": 0.872, "y": 0.33, "size": 32, "width": 0.33, "angle": 90, "font": "fonts/Lazer84.ttf",
   //       "color": "1 1 1", "alpha": 0.95, "effectsFrom": "build", "shadow": true },
-  //     { "widget": "artist", "x": 0.847, "y": 0.31, "size": 16, "width": 0.5, "angle": 90, "upper": true,
+  //     { "widget": "artist", "x": 0.847, "y": 0.33, "size": 16, "width": 0.33, "angle": 90, "upper": true,
   //       "font": "fonts/Atami-Regular.otf", "color": "1 1 1", "alpha": 0.85, "shadow": true },
   //     { "widget": "lyricsPop", "behind": "side", "x": 0.46, "y": 0.43, "size": 56, "width": 0.62, "angle": -3,
   //       "effectsFrom": "build" }

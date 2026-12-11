@@ -20,6 +20,9 @@ internal sealed class SongFeed : IDisposable
     string? server;
     JsonObject? last;           // the last state, without "age"
     DateTime anchor;            // when last["progressMs"] was the position (UTC)
+    bool replayed;              // the next event is the state the server replays on connect
+    double? lag;                // the smallest (our clock - the server's receivedAt) seen on live events, ms: the
+                                // server's clock offset plus the shortest delivery time
 
     public SongFeed(Action<string> broadcast)
     {
@@ -70,6 +73,7 @@ internal sealed class SongFeed : IDisposable
                 res.EnsureSuccessStatusCode();
                 Log.Write($"song feed: connected to {new Uri(url).GetLeftPart(UriPartial.Authority)}");
                 wasUp = true; delay = TimeSpan.FromSeconds(2);
+                ui.Post(_ => replayed = true, null);
                 using var reader = new StreamReader(await res.Content.ReadAsStreamAsync(stop));
                 var data = new System.Text.StringBuilder();
                 while (!stop.IsCancellationRequested)
@@ -111,14 +115,21 @@ internal sealed class SongFeed : IDisposable
                 if (l is JsonObject lo && lo["startTimeMs"]?.GetValueKind() == JsonValueKind.Number)
                     lines.Add(new JsonObject { ["t"] = (long)lo["startTimeMs"]!.GetValue<double>(), ["w"] = lo["words"]?.GetValueKind() == JsonValueKind.String ? lo["words"]!.GetValue<string>() : "" });
         }
-        // The position was taken when the server got the event (its "receivedAt", ms since 1970); use that when it is
-        // plausible (the feed replays the last state on connect, which may be minutes old), else now.
+        // A live event's position is now. The state the server replays on connect may be minutes old: its position was
+        // taken at the server's "receivedAt" (ms since 1970), on the server's clock, which may be off from ours (on the
+        // test network by half a second), so it is moved by the offset seen on live events.
         var now = DateTime.UtcNow;
         var at = now;
+        bool wasReplay = replayed; replayed = false;
         if (Num("receivedAt") is > 0 and var ms)
         {
-            var t = DateTime.UnixEpoch.AddMilliseconds(ms);
-            if (t <= now.AddSeconds(5) && now - t < TimeSpan.FromMilliseconds(Math.Max(Num("durationMs"), 0) + 10000)) at = t > now ? now : t;
+            var local = (now - DateTime.UnixEpoch).TotalMilliseconds;
+            if (!wasReplay) lag = Math.Min(lag ?? double.MaxValue, local - ms);
+            else
+            {
+                var t = DateTime.UnixEpoch.AddMilliseconds(ms + (lag ?? 0));
+                if (t <= now.AddSeconds(5) && now - t < TimeSpan.FromMilliseconds(Math.Max(Num("durationMs"), 0) + 10000)) at = t > now ? now : t;
+            }
         }
         bool newSong = last == null || (string?)last["title"] != Str("name") || (string?)last["artist"] != Str("artist");
         // The Spotify extension sends a song's first event before its lyrics and a "lyrics_update" once they are in;
