@@ -288,6 +288,17 @@ const TextZones = (() => {
     reset.title = "Put back the keywords LAIOWallpaper comes with";
     reset.addEventListener("click", () => { ed.keywords = JSON.parse(JSON.stringify(ed.data.defaultKeywords || [])); changedKw(); renderPanel(); });
     row.append(addb, reset);
+    // The starter set's entries none of whose words are in the list yet (new in a later version, or removed): added
+    // at the end, leaving the list's own entries as they are.
+    const wordsOf = k => String(k.words || "").split(",").map(w => w.trim().toLowerCase()).filter(Boolean);
+    const have = new Set(ed.keywords.flatMap(wordsOf));
+    const missing = (ed.data.defaultKeywords || []).filter(k => !wordsOf(k).some(w => have.has(w)));
+    if (missing.length && JSON.stringify(ed.keywords) !== JSON.stringify(ed.data.defaultKeywords)) {
+      const more = el("button", "btn", `+ ${missing.length} starter keyword${missing.length > 1 ? "s" : ""}`);
+      more.title = "Add the starter keywords this list doesn't have yet (colours and more), keeping yours as they are";
+      more.addEventListener("click", () => { ed.keywords.push(...JSON.parse(JSON.stringify(missing)).slice(0, Math.max(0, 100 - ed.keywords.length))); changedKw(); renderPanel(); });
+      row.append(more);
+    }
     body.append(row);
   }
 

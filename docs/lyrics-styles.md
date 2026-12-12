@@ -200,10 +200,13 @@ test config's `songServer` at `http://127.0.0.1:6072`. Never test with real lyri
 Words that get their own colour and effect wherever they come up, in every style. They're set under **Keywords** in
 the text areas editor and stored as `lyricKeywords` in the config:
 `[{ "words": "fire, burn*", "color": "#FF6A1A", "effect": "flicker" }]`. Words are matched in capitals, letters and
-digits only; a trailing `*` matches any ending. Leaving the list out uses the starter set in `LyricKeywords.cs` (21
-groups: a colour where the word means one, such as fire, ice, gold, blood, night, light, water; only an effect where
-it doesn't, such as boom, crazy, dance, run); `[]` turns keywords off. With white text, keywords are where most of
-the colour comes from.
+digits only; a trailing `*` matches any ending. Leaving the list out uses the starter set in `LyricKeywords.cs` (39
+groups: a colour where the word means one, such as fire, ice, gold, blood, night, light, water; every colour word, with
+gems and metals, in its colour (red, crimson, ruby... black a dark slate that still reads, "rainbow" and "colours" in
+every colour; also neon, glitter, sunset, smoke, poison); only an effect where it doesn't, such as boom, crazy,
+dance, run); `[]` turns keywords off. With white text, keywords are where most of the colour comes from. A list of
+your own keeps its entries when the starter set grows: the editor's "+ N starter keywords" adds the starter groups
+none of whose words the list has yet.
 
 Effects (`keywordLook` in `lyricsengine.js`): `glow` (soft, close to the letters), `flicker` (fire), `pulse`
 (heartbeat), `big` (rows make room for it), `shake`, `rise` (hovers), `fall` (rain: drops fall from the letters),
