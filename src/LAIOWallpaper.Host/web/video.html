@@ -5,15 +5,24 @@
 <title>LAIOWallpaper: video</title>
 <style>
   html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
-  video { position: fixed; inset: 0; width: 100vw; height: 100vh; object-fit: cover; }
+  video, #text { position: fixed; inset: 0; width: 100vw; height: 100vh; object-fit: cover; }
+  #text { pointer-events: none; }
   #error { position: fixed; right: 28px; bottom: 64px; font: 13px "Segoe UI", system-ui, sans-serif; color: rgba(255,255,255,0.4); }
 </style>
+<script src="lyricsengine.js"></script>
+<script src="scenezones.js"></script>
 </head>
 <body>
-<video id="v" autoplay loop muted playsinline disablepictureinpicture></video>
+<video id="v" autoplay loop muted playsinline disablepictureinpicture crossorigin="anonymous"></video>
+<canvas id="text"></canvas>
 <div id="error" hidden></div>
 <script>
-  // src is a file the host maps onto https://media.laiowallpaper.example/ for this monitor.
+  // src is a file the host maps onto https://media.laiowallpaper.example/ for this monitor (CORS allowed, so the
+  // text editor can take a picture of a frame).
+  // Text areas: with widgets=[...] in the URL (the wallpaper's "sceneWidgets" entries with widget "zone"), the song's
+  // title, artist and lyrics are drawn over the video, as on a scene (scenezones.js, flat: no layers, depth or
+  // effects), fed by the host's {t:"song"} messages. The text editor works as for a scene: {t:"zones", id, zones,
+  // editing?, demo?} and {t:"editor", id, cmd:"info"}, both answered with {t:"editor", id, ...}.
   const v = document.getElementById("v");
   const src = new URLSearchParams(location.search).get("src");
   v.src = src;
@@ -30,13 +39,91 @@
     if ("picture" in d) v.style.filter = pictureFilter(d.picture);
   };
   applySettings({ volume: +q.get("vol") || 0, picture: q.get("pic") ? JSON.parse(q.get("pic")) : null });
-  window.chrome?.webview?.addEventListener("message", e => { if (e.data && e.data.t === "settings") applySettings(e.data); });
+
+  // ---------------------------------------------------------------- text areas
+  const Z = window.LaioSceneZones;
+  const spectrum = { left: new Float32Array(64), right: new Float32Array(64) };
+  window.laioScene = { spectrum }; // the sound the host sends, for the lyrics' loudness glow (scenezones.js hear())
+  const widgetList = (() => { try { return q.get("widgets") ? JSON.parse(q.get("widgets")) : null; } catch { return null; } })();
+  let zones = null, lastSong = null;
+  // The text layer is 1920 wide with the video's shape, so sizes read as on a 1920-wide scene. It is drawn at the
+  // monitor's resolution and covers the page as the video does.
+  let W = 1920, H = 1080;
+  const canvas = document.getElementById("text"), ctx = canvas.getContext("2d");
+  let drawn = -1;
+  function paint() {
+    const L = window.__laioCanvas?.laio_z0;
+    if (L && L.frame !== drawn) {
+      drawn = L.frame;
+      const k = Math.min(2, Math.max(innerWidth / W, innerHeight / H) * (devicePixelRatio || 1));
+      const cw = Math.round(W * k), ch = Math.round(H * k);
+      if (canvas.width !== cw || canvas.height !== ch) { canvas.width = cw; canvas.height = ch; }
+      ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, cw, ch);
+      ctx.setTransform(k, 0, 0, k, 0, 0);
+      L.draw(ctx, W, H);
+    }
+    requestAnimationFrame(paint);
+  }
+  // The picture the editor draws on: the frame showing, as the monitor shows it (cropped, picture settings applied).
+  const frame = {
+    async captureAsync() {
+      const c = document.createElement("canvas");
+      c.width = innerWidth; c.height = innerHeight;
+      const g = c.getContext("2d");
+      g.filter = v.style.filter || "none";
+      const k = Math.max(c.width / v.videoWidth, c.height / v.videoHeight), dw = v.videoWidth * k, dh = v.videoHeight * k;
+      g.drawImage(v, (c.width - dw) / 2, (c.height - dh) / 2, dw, dh);
+      return c.toDataURL("image/jpeg", 0.9);
+    },
+  };
+  // The video's size is known once its metadata is in.
+  const meta = new Promise(resolve => {
+    v.addEventListener("loadedmetadata", resolve, { once: true });
+    v.addEventListener("error", resolve, { once: true });
+  });
+  meta.then(() => {
+    if (!Z || !v.videoWidth || !v.videoHeight) return;
+    W = 1920; H = Math.round(1920 * v.videoHeight / v.videoWidth);
+    Z.flat(W, H, () => [innerWidth, innerHeight]);
+    if (!widgetList) return;
+    zones = Z.attach(frame, widgetList);
+    window.laioScene.zones = zones; // diagnostics: .state()
+    if (lastSong) zones?.update(lastSong);
+    requestAnimationFrame(paint);
+    window.chrome?.webview?.postMessage({ t: "song", cmd: "hello" }); // the host answers with the song playing now
+  });
+  async function editorMessage(d) {
+    await meta;
+    if (!Z || !v.videoWidth) throw new Error("The video isn't playing.");
+    if (d.t === "zones") {
+      const list = Array.isArray(d.zones) ? d.zones : [];
+      if (!zones) return { reload: Z.clean(list).length > 0 }; // loaded again with them (they then get drawn)
+      return zones.set(list, { editing: d.editing, demo: d.demo });
+    }
+    if (d.cmd === "info") return zones ? await zones.editor("info") : { ...Z.info(), capture: await Z.snap(frame) };
+    throw new Error("unknown editor command");
+  }
+
+  window.chrome?.webview?.addEventListener("message", e => {
+    const d = e.data;
+    if (!d) return;
+    if (d.t === "settings") applySettings(d);
+    else if (d.t === "audio") { spectrum.left.set(d.l); spectrum.right.set(d.r); }
+    else if (d.t === "song") { lastSong = d; zones?.update(d); }
+    else if (d.t === "keywords") window.LaioLyrics?.setKeywords(d.list);
+    else if (d.t === "zones" || d.t === "editor") editorMessage(d).then(r => window.chrome?.webview?.postMessage({ t: "editor", id: d.id, ...r }),
+      err => window.chrome?.webview?.postMessage({ t: "editor", id: d.id, error: String(err && err.message || err) }));
+  });
+
   // Pausing the monitor hides the page and then suspends it, which can leave the video paused: play it again if it was
-  // playing when the page was hidden.
+  // playing when the page was hidden. The song may have changed meanwhile too.
   let wasPlaying = false;
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) wasPlaying = !v.paused;
-    else if (wasPlaying && v.paused) v.play().catch(() => {});
+    else {
+      if (wasPlaying && v.paused) v.play().catch(() => {});
+      if (zones) window.chrome?.webview?.postMessage({ t: "song", cmd: "hello" });
+    }
   });
   // First frame showing (or the video failed): a playlist change fades this page in now (WallpaperWindow.FadeIn).
   for (const ev of ["playing", "error"]) v.addEventListener(ev, () => dispatchEvent(new Event("laio-ready")), { once: true });

@@ -32,6 +32,15 @@ internal static class WeProject
         string? file = root.TryGetProperty("file", out var f) ? f.GetString() : null;
         return (folder, file != null ? Path.Combine(folder, file) : null, type);
     }
+
+    /// <summary>The name a wallpaper's text areas are kept under ("sceneWidgets" in the config): its project folder's
+    /// name, or for a loose video file (no project.json), the file's name.</summary>
+    public static string Key(string path)
+    {
+        var p = Resolve(path);
+        bool loose = p.File != null && !System.IO.File.Exists(Path.Combine(p.Folder, "project.json"));
+        return loose ? Path.GetFileName(p.File!) : Path.GetFileName(p.Folder.TrimEnd('\\', '/'));
+    }
 }
 
 /// <summary>The scene page and the WebWallGL library, served by hand for a host that isn't mapped to a folder.</summary>

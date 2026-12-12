@@ -269,7 +269,9 @@ internal sealed class HostConfig
     public ApiConfig? Api { get; set; }
     /// <summary>Scene widgets: text layers added to a scene for the song playing and its lyrics, styled like the
     /// scene's own text and placed in its layer stack (see web/scenewidgets.js for the fields). Keyed by the wallpaper's
-    /// folder name (its Workshop id), so they follow the wallpaper to any monitor and through playlists. Left out = none.</summary>
+    /// folder name (its Workshop id; a loose video file: its file name, <see cref="WeProject.Key"/>), so they follow the
+    /// wallpaper to any monitor and through playlists. Videos take text areas ("zone" entries) only, drawn over the
+    /// video. Left out = none.</summary>
     public Dictionary<string, JsonElement>? SceneWidgets { get; set; }
     /// <summary>A song server too (optional): one whose /api/spotify/stream sends the Spotify song and its line-timed
     /// lyrics, such as a Trakt Revampt server. Left out = only what the Spotify extension sends here (SongPort).</summary>

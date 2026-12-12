@@ -18,6 +18,9 @@
 // "laiocanvas" is drawn by window.__laioCanvas[name]). Zones with the same behind and effectsFrom share one layer, so
 // a zone can move, resize, turn or change look while the scene runs ({t:"zones"} from the host); only a new depth,
 // effect source or font file needs the scene loaded again.
+//
+// A video (video.html) has no layers: flat() sets the zones up as one layer of a given size, which that page draws on
+// a canvas over the video. Depth, effects and font files don't apply there.
 (() => {
   const DEG = Math.PI / 180;
   const SHOWS = ["lyrics", "title", "artist", "song"];
@@ -45,11 +48,17 @@
     }));
   }
 
-  const groupKey = z => `${z.behind || ""}\0${z.effectsFrom || ""}`;
+  const groupKey = z => (scene.flat ? "" : `${z.behind || ""}\0${z.effectsFrom || ""}`);
 
   // What patch() found and made, for attach() and the editor: the scene's size, its layers, the zone layers (one per
   // behind/effectsFrom pair) and the font files the page has.
-  const scene = { W: 1920, H: 1080, layers: [], fonts: [], groups: [], loaded: new Set() };
+  const scene = { W: 1920, H: 1080, layers: [], fonts: [], groups: [], loaded: new Set(), flat: false, viewSize: null };
+
+  // No scene: every zone on one layer W x H, drawn by the page itself (window.__laioCanvas.laio_z0). viewSize():
+  // [width, height] of what shows the layer, covered by it and centred, for the part of it the monitor shows.
+  function flat(W, H, viewSize) {
+    Object.assign(scene, { W, H, layers: [], fonts: [], groups: [{ key: "", behind: null, effectsFrom: null, font: null }], loaded: new Set(), flat: true, viewSize });
+  }
 
   // Notes the scene's layers (always, for the editor), then adds the zone layers to a parsed scene.json (in place).
   // tpl(): a text layer object to start from; nextId(): a fresh object id. Returns notes for the diagnostics.
@@ -302,17 +311,18 @@
   }
 
   function needsReload(zones) {
+    if (scene.flat) return false;
     return zones.some(z => !scene.groups.some(g => g.key === groupKey(z)) || (isFile(z.font) && !scene.loaded.has(z.font)));
   }
   // For the editor: the scene's size, its layers and fonts, the styles, and the part of the scene the monitor shows
   // (WebWallGL covers the canvas with the scene, centred), 0-1.
   function info() {
-    const c = document.querySelector("#stage canvas");
-    const cw = c?.width || scene.W, ch = c?.height || scene.H;
+    const c = scene.viewSize ? null : document.querySelector("#stage canvas");
+    const [cw, ch] = scene.viewSize ? scene.viewSize() : [c?.width || scene.W, c?.height || scene.H];
     const k = Math.max(cw / scene.W, ch / scene.H), vw = cw / k / scene.W, vh = ch / k / scene.H;
-    return { W: scene.W, H: scene.H, layers: scene.layers, fonts: scene.fonts, styles: Object.keys(window.LaioLyrics?.styles || {}),
+    return { W: scene.W, H: scene.H, flat: scene.flat, layers: scene.layers, fonts: scene.fonts, styles: Object.keys(window.LaioLyrics?.styles || {}),
       view: { x0: (1 - vw) / 2, y0: (1 - vh) / 2, x1: (1 + vw) / 2, y1: (1 + vh) / 2 } };
   }
 
-  window.LaioSceneZones = { clean, patch, attach, info, snap, needsReload, scene, family };
+  window.LaioSceneZones = { clean, patch, flat, attach, info, snap, needsReload, scene, family };
 })();

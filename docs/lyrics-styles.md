@@ -221,8 +221,8 @@ one without), 80% at first and gone in 900 ms (`WASH`, `washLook`), with a glow,
 
 ## Text areas (zones)
 
-In the Wallpapers menu, open a scene's settings and choose **Edit text areas…**. Over a picture of the wallpaper, as
-its monitor shows it:
+In the Wallpapers menu, open a scene's or video's settings and choose **Edit text areas…**. Over a picture of the
+wallpaper, as its monitor shows it:
 
 - Add lyrics, title or artist areas.
 - Drag an area to move it, drag its corners to resize it, and drag the round handle to turn it. Arrow keys nudge it;
@@ -230,6 +230,8 @@ its monitor shows it:
 - On the side, set what the area shows and its depth (behind a scene layer, or on top). You can also give it a scene
   layer's effects, plus a font, size and angle. Lyrics areas also take styles, how often the style changes, colours
   and how early lyrics show. Title and artist areas take a colour, alignment, capitals and a shadow.
+- On a video, areas are drawn over the video (scenezones.js `flat()`, on a canvas in video.html): there are no layers,
+  so depth and effects don't apply, and fonts are installed ones.
 - Every change shows on the wallpaper at once, with outlines. "Preview with made-up lyrics" plays a made-up song when
   no music is on.
 - **Save** keeps the areas; **Cancel** puts the saved ones back. A new depth, effect source or font file needs the

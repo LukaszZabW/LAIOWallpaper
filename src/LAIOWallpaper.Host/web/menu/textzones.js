@@ -1,4 +1,4 @@
-// LAIOWallpaper: the text areas editor. Over a picture of the scene (as its monitor shows it) the user draws the
+// LAIOWallpaper: the text areas editor. Over a picture of the scene or video (as its monitor shows it) the user draws the
 // zones where the song's title, artist and lyrics appear (web/scenezones.js): drag to move, corners to resize, the
 // round handle to turn. Every change shows on the wallpaper at once ("textzonesapply", with outlines and, if asked,
 // made-up lyrics); Save keeps it ("textzonessave"), Cancel puts the saved zones back ("textzonesclose").
@@ -193,10 +193,12 @@ const TextZones = (() => {
     const info = ed.data.info;
     body.append(el("div", "dr-sec", "This area"));
     body.append(selectRow("Shows", Object.entries(SHOW), z.show, v => set("show", v, true)));
-    body.append(selectRow("Depth", [["", "On top of everything"], ...info.layers.map(l => [l.name, `Behind “${l.name}”`])], z.behind || "",
-      v => set("behind", v, false), "Behind a layer: that layer and the ones above it draw over the text."));
-    body.append(selectRow("Effects", [["", "None"], ...info.layers.filter(l => l.effects > 0).map(l => [l.name, `Like “${l.name}”`])], z.effectsFrom || "",
-      v => set("effectsFrom", v, false), "Copies a layer's effects (such as a music-driven colour split) onto the text."));
+    if (!info.flat) { // a scene's layers (a video has none: its text is on top)
+      body.append(selectRow("Depth", [["", "On top of everything"], ...info.layers.map(l => [l.name, `Behind “${l.name}”`])], z.behind || "",
+        v => set("behind", v, false), "Behind a layer: that layer and the ones above it draw over the text."));
+      body.append(selectRow("Effects", [["", "None"], ...info.layers.filter(l => l.effects > 0).map(l => [l.name, `Like “${l.name}”`])], z.effectsFrom || "",
+        v => set("effectsFrom", v, false), "Copies a layer's effects (such as a music-driven colour split) onto the text."));
+    }
     const fonts = [["", z.show === "lyrics" ? "Each style's own" : "Segoe UI"], ...info.fonts.map(f => [f, `${f.split("/").pop()} (wallpaper)`]), ...FONTS.map(f => [f, f])];
     if (z.font && !fonts.some(([v]) => v === z.font)) fonts.push([z.font, z.font]);
     body.append(selectRow("Font", fonts, z.font || "", v => set("font", v, false)));

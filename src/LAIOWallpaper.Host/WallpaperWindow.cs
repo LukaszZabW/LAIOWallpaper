@@ -26,7 +26,7 @@ internal sealed class WallpaperWindow : Form
     public readonly WebView2 View;
     public bool ForwardsInput => Config.Input ?? Config.Type is "web" or "scene";
     /// <summary>Shows a scene (on its own or as a web page's background), so it gets the audio spectrum.</summary>
-    public bool NeedsAudio => Config.Type == "scene" || Config.Background?.Type == "scene";
+    public bool NeedsAudio => Config.Type == "scene" || Config.Background?.Type == "scene" || (Config.Type == "video" && HasSceneWidgets);
     /// <summary>A scene page asked for the current media ("hello") or pressed a media button ("playPause", ...).</summary>
     public event Action<WallpaperWindow, string>? MediaRequest;
     /// <summary>The scene page asked for the song playing now ({t:"song", cmd:"hello"}): it has scene widgets.</summary>
@@ -237,9 +237,12 @@ internal sealed class WallpaperWindow : Form
             && ((a.Source ?? "").StartsWith($"https://{SceneHost}/", StringComparison.OrdinalIgnoreCase) || (a.Source ?? "").StartsWith($"https://{AppHost}/", StringComparison.OrdinalIgnoreCase)
                 || (bgOrigin != null && ((a.Source ?? "") == bgOrigin || (a.Source ?? "").StartsWith(bgOrigin + "/", StringComparison.OrdinalIgnoreCase)))))
         { ready.TrySetResult(); return; }
-        if (!NeedsAudio) return;
+        if (!NeedsAudio && Config.Type != "video") return; // a video answers the text editor even before it has text areas
         string src = a.Source ?? "";
-        bool trusted = src.StartsWith($"https://{SceneHost}/", StringComparison.OrdinalIgnoreCase)
+        // A video with text areas: video.html, on the app's own host.
+        bool ownPage = src.StartsWith($"https://{SceneHost}/", StringComparison.OrdinalIgnoreCase)
+            || (Config.Type == "video" && src.StartsWith($"https://{AppHost}/video.html", StringComparison.OrdinalIgnoreCase));
+        bool trusted = ownPage
             || (bgOrigin != null && Config.Background?.Type == "scene" && (src == bgOrigin || src.StartsWith(bgOrigin + "/", StringComparison.OrdinalIgnoreCase)));
         if (!trusted) return;
         try
@@ -247,8 +250,8 @@ internal sealed class WallpaperWindow : Form
             using var doc = System.Text.Json.JsonDocument.Parse(a.WebMessageAsJson);
             var r = doc.RootElement;
             if (r.ValueKind != System.Text.Json.JsonValueKind.Object || !r.TryGetProperty("t", out var t)) return;
-            // The text editor's answers, from the scene page itself only.
-            if (t.GetString() == "editor" && src.StartsWith($"https://{SceneHost}/", StringComparison.OrdinalIgnoreCase)
+            // The text editor's answers, from the scene or video page itself only.
+            if (t.GetString() == "editor" && ownPage
                 && r.TryGetProperty("id", out var idv) && idv.TryGetInt32(out var eid) && editorWaits.TryGetValue(eid, out var wait))
             { wait.TrySetResult(a.WebMessageAsJson); return; }
             if (!r.TryGetProperty("cmd", out var c)) return;
@@ -260,19 +263,20 @@ internal sealed class WallpaperWindow : Form
         catch (System.Text.Json.JsonException) { }
     }
 
-    /// <summary>The text editor's unsaved widget list for the scene in Folder: shown instead of the saved one while the
-    /// editor needs the scene loaded with layers the saved list doesn't have. Cleared on Save or Cancel.</summary>
+    /// <summary>The text editor's unsaved widget list for the wallpaper kept under Folder (<see cref="WeProject.Key"/>):
+    /// shown instead of the saved one while the editor needs the scene loaded with layers the saved list doesn't have,
+    /// or a video loaded with its first text areas. Cleared on Save or Cancel.</summary>
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     public (string Folder, string Json)? DraftWidgets { get; set; }
 
     readonly Dictionary<int, TaskCompletionSource<string>> editorWaits = new();
     int editorSeq;
 
-    /// <summary>The Wallpapers menu's text editor: sends {t:"zones"|"editor", ...} to this monitor's scene page and returns
-    /// its answer {t:"editor", id, ...} as JSON.</summary>
+    /// <summary>The Wallpapers menu's text editor: sends {t:"zones"|"editor", ...} to this monitor's scene or video page
+    /// and returns its answer {t:"editor", id, ...} as JSON.</summary>
     public async Task<string> EditorAsync(System.Text.Json.Nodes.JsonObject msg, int timeoutMs = 15000)
     {
-        if (Config.Type != "scene" || !IsAlive() || View.CoreWebView2 == null) throw new InvalidOperationException("This monitor isn't showing a scene.");
+        if (Config.Type is not ("scene" or "video") || !IsAlive() || View.CoreWebView2 == null) throw new InvalidOperationException("This monitor isn't showing a scene or video.");
         var id = ++editorSeq;
         var tcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
         editorWaits[id] = tcs;
@@ -281,7 +285,7 @@ internal sealed class WallpaperWindow : Form
         try
         {
             if (await Task.WhenAny(tcs.Task, Task.Delay(timeoutMs)) != tcs.Task)
-                throw new TimeoutException(Paused ? "The wallpaper is paused; show it and try again." : "The scene didn't answer; it may still be loading.");
+                throw new TimeoutException(Paused ? "The wallpaper is paused; show it and try again." : "The wallpaper didn't answer; it may still be loading.");
             return await tcs.Task;
         }
         finally { editorWaits.Remove(id); }
@@ -333,9 +337,14 @@ internal sealed class WallpaperWindow : Form
         }
         catch (Exception ex) { Log.Write($"{Who} video: {ex.Message}"); return; }
         if (!File.Exists(file)) Log.Write($"{Who} video file not found: {file}");
-        View.CoreWebView2.SetVirtualHostNameToFolderMapping(MediaHost, Path.GetDirectoryName(file)!, CoreWebView2HostResourceAccessKind.DenyCors);
+        // CORS allowed: the page loads the video with crossorigin, so the text editor can take a picture of a frame.
+        View.CoreWebView2.SetVirtualHostNameToFolderMapping(MediaHost, Path.GetDirectoryName(file)!, CoreWebView2HostResourceAccessKind.Allow);
         var src = $"https://{MediaHost}/{Uri.EscapeDataString(Path.GetFileName(file))}";
-        View.CoreWebView2.Navigate($"https://{AppHost}/video.html?src={Uri.EscapeDataString(src)}{SettingsQuery()}");
+        var q = $"src={Uri.EscapeDataString(src)}{SettingsQuery()}";
+        var key = WeProject.Key(Config.Path!);
+        widgetsJson = DraftWidgets is { } dw && string.Equals(dw.Folder, key, StringComparison.OrdinalIgnoreCase) ? dw.Json : host.SceneWidgetsFor(key);
+        if (widgetsJson != null) q += $"&widgets={Uri.EscapeDataString(widgetsJson)}";
+        View.CoreWebView2.Navigate($"https://{AppHost}/video.html?{q}");
     }
 
     string? projectFolder;
@@ -378,7 +387,8 @@ internal sealed class WallpaperWindow : Form
         var q = $"src={Uri.EscapeDataString($"https://{MediaHost}/")}&fps={host.FpsFor(Config)}";
         if (UserImages.ForPage(Config.Properties, p.Folder) is { } props) q += $"&props={Uri.EscapeDataString(props.GetRawText())}";
         q += SettingsQuery() + ProgramQuery();
-        widgetsJson = DraftWidgets is { } dw && string.Equals(dw.Folder, p.Folder, StringComparison.OrdinalIgnoreCase) ? dw.Json : host.SceneWidgetsFor(p.Folder);
+        var key = WeProject.Key(Config.Path!);
+        widgetsJson = DraftWidgets is { } dw && string.Equals(dw.Folder, key, StringComparison.OrdinalIgnoreCase) ? dw.Json : host.SceneWidgetsFor(key);
         if (widgetsJson != null) q += $"&widgets={Uri.EscapeDataString(widgetsJson)}";
         Log.Write($"{Who} scene {p.Folder} ({Path.GetFileName(p.File ?? "?")}){(widgetsJson != null ? ", with scene widgets" : "")}");
         View.CoreWebView2.Navigate($"https://{SceneHost}/scene.html?{q}");

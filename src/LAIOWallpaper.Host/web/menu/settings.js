@@ -286,7 +286,7 @@ const Settings = (() => {
       for (const p of d.props) body.append(propRow(p));
     }
 
-    if (d.type === "scene" && d.textZones) {
+    if (d.textZones) { // a scene or video set on the monitor itself
       body.append(el("div", "dr-sec", "Text on wallpaper"));
       const row = el("div", "row wide");
       const b = el("button", "btn", "Edit text areas…");

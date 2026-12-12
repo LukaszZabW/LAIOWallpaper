@@ -103,7 +103,9 @@
   //   default [ "#7FB8FF", "#FF8FB1", "#B69CFF", "#7FE0C3", "#FFC26B" ]
   //   styles (lyricsPop): any of "classic", "oneword", "karaoke", "outline", "glitch", "typewriter" (default: all)
   //   mix (lyricsPop): "line" (a style per line, default) or "song" (one per song)
-  //   Text areas, set in the Wallpapers menu (a scene's settings > "Edit text areas…"), are entries with widget "zone":
+  //   Text areas, set in the Wallpapers menu (a scene's or video's settings > "Edit text areas…"), are entries with
+  //   widget "zone" (a video's are keyed by its folder too, or by the file name for a loose video file; behind,
+  //   effectsFrom and font files apply to scenes only):
   //   { "widget": "zone", "show": "lyrics" | "title" | "artist" | "song", "x", "y" (centre), "w", "h" (0-1 of the scene),
   //     "angle", "behind", "effectsFrom", "font", "size", and "color", "align", "upper", "shadow" (text) or "styles",
   //     "mix", "colors", "lead", "sound" (lyrics; false: no loudness glow) }. See docs/lyrics-styles.md.

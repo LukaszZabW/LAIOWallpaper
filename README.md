@@ -1,11 +1,11 @@
 # LAIOWallpaper
 
 Animated desktop wallpapers for Windows, from your Wallpaper Engine library, drawn by LAIOWallpaper's own renderer.
-It can also show the song Spotify plays and its lyrics, as moving text placed inside a scene.
+It can also show the song Spotify plays and its lyrics, as moving text placed on a scene or video.
 
 - **Wallpapers:** scenes and videos from Wallpaper Engine's Workshop and your own projects, a different one on each
   monitor, with playlists, a schedule, and each wallpaper's own settings.
-- **Lyrics in the scene:** text areas you place on a scene show the song title, the artist, or the lyrics, in 20
+- **Lyrics on the wallpaper:** text areas you place on a scene or video show the song title, the artist, or the lyrics, in 20
   moving styles that change with the song. Words such as colours, fire, rain or love light up in their own colour
   and effect, and you can add your own.
 - **Lighter on the PC:** it pauses behind fullscreen apps and games, can dim or pause while you're away, and has
@@ -45,9 +45,10 @@ The gear at the top right holds the program settings.
 
 1. Set up Spicetify for your Spotify ([its guide](https://spicetify.app/docs/getting-started)).
 2. In the unzipped folder, double-click **`extension\install-extension.cmd`**. Spotify restarts with the extension.
-3. In the Wallpapers menu, open a scene's settings (the monitor's **Settings**), choose **Edit text areas…**, and add
-   **+ Lyrics** (or a title or artist). Drag it where you want it. **Preview with made-up lyrics** shows how it moves
-   without music; **Save** keeps it.
+3. In the Wallpapers menu, set a scene or video on a monitor, open its **Settings**, choose **Edit text areas…**, and
+   add **+ Lyrics** (or a title or artist). Drag it where you want it. **Preview with made-up lyrics** shows how it
+   moves without music; **Save** keeps it. The text areas stay with that wallpaper, in playlists too. On a scene they
+   can also sit behind its layers and take its effects; on a video they're on top.
 
 The extension only talks to LAIOWallpaper on this PC (`http://127.0.0.1:7651`) and to Spotify for the lyrics.
 **Program settings → Spotify and lyrics** shows whether Spotify is sending, and can switch songs off.

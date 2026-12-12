@@ -543,7 +543,7 @@ internal sealed partial class HostController : Form
             volume = t.Volume ?? 0,
             picture = new { brightness = t.Picture?.Brightness ?? 50, contrast = t.Picture?.Contrast ?? 50, saturation = t.Picture?.Saturation ?? 50, hue = t.Picture?.Hue ?? 50 },
             weAvailable = Settings.FromWallpaperEngine(config.WallpaperEngineDir, folder, schema) != null,
-            textZones = t.Type == "scene" && EntryFor(config, d)?.Type == "scene", // the text editor (a scene set on the monitor itself)
+            textZones = t.Type is "scene" or "video" && EntryFor(config, d)?.Type == t.Type, // the text editor (a scene or video set on the monitor itself)
         };
     }
 
@@ -628,10 +628,10 @@ internal sealed partial class HostController : Form
         if (rebuilding) throw new InvalidOperationException("The host is rebuilding; try again in a moment.");
         var d = FindDisplay(device);
         var e = EntryFor(config, d) ?? throw new InvalidOperationException("Nothing is set on that monitor.");
-        if (e.Type != "scene") throw new InvalidOperationException("Text areas work on scene wallpapers set on a monitor (not as a page's background).");
-        var wall = walls.FirstOrDefault(w => w.Display.DeviceName == d.DeviceName && w.Config.Type == "scene")
-            ?? throw new InvalidOperationException("That monitor isn't showing its scene right now.");
-        return (d, e, wall, Path.GetFileName(WeProject.Resolve(e.Path!).Folder.TrimEnd('\\', '/')));
+        if (e.Type is not ("scene" or "video")) throw new InvalidOperationException("Text areas work on scenes and videos set on a monitor (not as a page's background).");
+        var wall = walls.FirstOrDefault(w => w.Display.DeviceName == d.DeviceName && w.Config.Type == e.Type)
+            ?? throw new InvalidOperationException($"That monitor isn't showing its {e.Type} right now.");
+        return (d, e, wall, WeProject.Key(e.Path!));
     }
 
     static JsonNode Answer(string json)
@@ -693,9 +693,10 @@ internal sealed partial class HostController : Form
         draftLoading.Remove(wall);
         var r = Answer(await wall.EditorAsync((JsonObject)msg.DeepClone()));
         if (r["reload"]?.GetValue<bool>() != true) return new { reloading = false };
-        wall.DraftWidgets = (WeProject.Resolve(wall.Config.Path!).Folder, zones.ToJsonString());
+        wall.DraftWidgets = (WeProject.Key(wall.Config.Path!), zones.ToJsonString());
         draftLoading[wall] = DateTime.UtcNow;
         wall.ReloadContent("text editor draft");
+        UpdateInputRegistration(); // a video with text areas takes the sound too
         return new { reloading = true };
     }
 
@@ -733,7 +734,7 @@ internal sealed partial class HostController : Form
             var r = Answer(await wall.EditorAsync(new JsonObject { ["t"] = "zones", ["zones"] = zones.DeepClone(), ["editing"] = false, ["demo"] = false }));
             reload = r["reload"]?.GetValue<bool>() == true;
         }
-        if (reload) wall.ReloadContent("text zones");
+        if (reload) { wall.ReloadContent("text zones"); UpdateInputRegistration(); }
         Log.Write($"menu: {d.Model} text zones saved ({zones.Count}){(reload ? ", scene reloaded" : "")}");
         return new { saved = zones.Count, reloaded = reload };
     }
@@ -746,7 +747,7 @@ internal sealed partial class HostController : Form
         var zones = new JsonArray(saved.Where(x => x?["widget"]?.ToString() == "zone").Select(x => x!.DeepClone()).ToArray());
         editorLast.Remove(wall); draftLoading.Remove(wall);
         if (editorKeywords.Remove(wall)) wall.Post(LyricKeywords.Message(LyricKeywords.For(config)));
-        if (wall.DraftWidgets != null) { wall.DraftWidgets = null; wall.ReloadContent("text editor closed"); return null; }
+        if (wall.DraftWidgets != null) { wall.DraftWidgets = null; wall.ReloadContent("text editor closed"); UpdateInputRegistration(); return null; }
         try { await wall.EditorAsync(new JsonObject { ["t"] = "zones", ["zones"] = zones, ["editing"] = false, ["demo"] = false }, 5000); } catch (Exception ex) { Log.Write($"menu: text zones close: {ex.Message}"); }
         return null;
     }
