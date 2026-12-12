@@ -1,7 +1,9 @@
 # LAIOWallpaper setup: installs (or updates) the program for this Windows user, or removes it.
 #
-#   Right-click Setup.ps1 > Run with PowerShell, or in a terminal in this folder:
+#   Double-click Setup.cmd (Uninstall.cmd removes it), or in a terminal in this folder:
 #   powershell -NoProfile -ExecutionPolicy Bypass -File .\Setup.ps1 [-Startup] [-Uninstall [-RemoveSettings]]
+#   (Windows won't run a downloaded .ps1 directly, as .\Setup.ps1: "not digitally signed". The .cmd files and the line
+#   above run it once without changing that.)
 #
 # - Needs the .NET 9 Desktop Runtime (it says where to get it if it's missing) and Wallpaper Engine for its wallpapers.
 # - Copies the program to %LOCALAPPDATA%\LAIOWallpaper\app (over a running copy, which it closes first), adds it to
@@ -63,7 +65,7 @@ if ($Uninstall) {
     Remove-Item (Join-Path $env:LOCALAPPDATA 'LAIOWallpaper') -Recurse -Force -ErrorAction SilentlyContinue
     "LAIOWallpaper and its settings are removed."
   } else { "LAIOWallpaper is removed. Its settings stay in $(Join-Path $env:APPDATA 'LAIOWallpaper') (-RemoveSettings deletes them)." }
-  "Windows shows its own wallpaper again; the Spotify extension, if you added it, is taken out with extension\install-extension.ps1 -Remove."
+  "Windows shows its own wallpaper again. The Spotify extension, if you added it, comes out with: extension\install-extension.cmd -Remove"
   exit 0
 }
 
@@ -85,6 +87,9 @@ Stop-Installed
 New-Item -ItemType Directory -Force $app | Out-Null
 robocopy $from $app /E /PURGE /NFL /NDL /NJH /NJS /NP | Out-Null
 if ($LASTEXITCODE -ge 8) { "Copying failed (robocopy exit $LASTEXITCODE)."; exit 1 }
+# Files from a downloaded zip carry Windows' "came from the internet" mark, which can block the program when it starts:
+# this copy is the one being installed, so clear it.
+Get-ChildItem $app -Recurse -File | Unblock-File
 "Installed to $app"
 
 $sh = New-Object -ComObject WScript.Shell
@@ -94,4 +99,4 @@ $s = $sh.CreateShortcut($link); $s.TargetPath = $exe; $s.Arguments = '--menu'; $
 if ($Startup) { Start-Process $exe -ArgumentList '--install-startup' -Wait; "Starts with Windows: on." }
 Start-Process $exe
 "LAIOWallpaper is running: its icon is in the taskbar's corner (double-click it for the Wallpapers menu)."
-"For lyrics from Spotify, also run extension\install-extension.ps1 (it needs Spicetify)."
+"For lyrics from Spotify, also run extension\install-extension.cmd (it needs Spicetify)."

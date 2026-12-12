@@ -1,7 +1,7 @@
 # Builds the release zip: dist\LAIOWallpaper-<version>.zip, with
 #   app\                  the program (needs the .NET 9 Desktop Runtime, x64)
 #   extension\            the Spotify extension and its installer (Spicetify)
-#   Setup.ps1             installs, updates or removes the program for the current user
+#   Setup.cmd, Uninstall.cmd  double-click: run Setup.ps1, which installs, updates or removes it for the current user
 #   README.md, LICENSE    (LICENSE only once the repository has one)
 #
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools\release.ps1
@@ -22,8 +22,8 @@ if ($LASTEXITCODE -ne 0) { "build failed (exit $LASTEXITCODE)"; exit 1 }
 Get-ChildItem (Join-Path $out 'app') -File | Where-Object { $_.Extension -in '.pdb', '.xml' } | Remove-Item # symbols, API docs
 
 New-Item -ItemType Directory -Force (Join-Path $out 'extension') | Out-Null
-Copy-Item (Join-Path $repo 'extension\laiowallpaper.js'), (Join-Path $repo 'extension\install-extension.ps1') (Join-Path $out 'extension')
-Copy-Item (Join-Path $repo 'tools\release\Setup.ps1') $out
+Copy-Item (Join-Path $repo 'extension\laiowallpaper.js'), (Join-Path $repo 'extension\install-extension.ps1'), (Join-Path $repo 'extension\install-extension.cmd') (Join-Path $out 'extension')
+Copy-Item (Join-Path $repo 'tools\release\Setup.ps1'), (Join-Path $repo 'tools\release\Setup.cmd'), (Join-Path $repo 'tools\release\Uninstall.cmd') $out
 Copy-Item (Join-Path $repo 'README.md') $out
 if (Test-Path (Join-Path $repo 'LICENSE')) { Copy-Item (Join-Path $repo 'LICENSE') $out } else { 'note: no LICENSE in the repository yet; the zip goes out without one' }
 

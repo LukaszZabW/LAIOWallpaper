@@ -26,11 +26,14 @@ It can also show the song Spotify plays and its lyrics, as moving text placed in
 ## Install
 
 1. Unzip `LAIOWallpaper-1.0.0.zip` anywhere.
-2. Right-click `Setup.ps1` and pick **Run with PowerShell**. Or, in a terminal in that folder:
+2. Double-click **`Setup.cmd`**. Or, in a terminal in that folder:
    ```powershell
    powershell -NoProfile -ExecutionPolicy Bypass -File .\Setup.ps1
    ```
    Add `-Startup` to start it with Windows (also a switch in its settings).
+
+   Typing just `.\Setup.ps1` fails with "not digitally signed": Windows doesn't run PowerShell scripts that came from
+   the internet. `Setup.cmd` and the line above run it once without changing that setting.
 
 It installs for your Windows user only, at `%LOCALAPPDATA%\LAIOWallpaper\app`, and adds **LAIOWallpaper** to the Start
 menu. The first start opens the **Wallpapers** menu: pick a monitor at the top, then a wallpaper.
@@ -41,10 +44,7 @@ The gear at the top right holds the program settings.
 ## Lyrics from Spotify
 
 1. Set up Spicetify for your Spotify ([its guide](https://spicetify.app/docs/getting-started)).
-2. In the unzipped folder, run the extension's installer. Spotify restarts with it:
-   ```powershell
-   powershell -NoProfile -ExecutionPolicy Bypass -File .\extension\install-extension.ps1
-   ```
+2. In the unzipped folder, double-click **`extension\install-extension.cmd`**. Spotify restarts with the extension.
 3. In the Wallpapers menu, open a scene's settings (the monitor's **Settings**), choose **Edit text areas…**, and add
    **+ Lyrics** (or a title or artist). Drag it where you want it. **Preview with made-up lyrics** shows how it moves
    without music; **Save** keeps it.
@@ -52,7 +52,7 @@ The gear at the top right holds the program settings.
 The extension only talks to LAIOWallpaper on this PC (`http://127.0.0.1:7651`) and to Spotify for the lyrics.
 **Program settings → Spotify and lyrics** shows whether Spotify is sending, and can switch songs off.
 
-To take the extension out again, run `install-extension.ps1 -Remove`.
+To take the extension out again, run `extension\install-extension.cmd -Remove` in a terminal.
 
 ## What goes online
 
@@ -67,12 +67,8 @@ Nothing else is sent anywhere. Lyrics and song titles are never written to the l
 
 ## Remove
 
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\Setup.ps1 -Uninstall
-```
-
-This removes the program, its Start menu entry and its start-with-Windows entry. Add `-RemoveSettings` to delete the
-settings (`%APPDATA%\LAIOWallpaper`) and logs too. Windows shows its own wallpaper again.
+Double-click **`Uninstall.cmd`**. This removes the program, its Start menu entry and its start-with-Windows entry. Add `-RemoveSettings` to delete the
+settings (`%APPDATA%\LAIOWallpaper`) and logs too (in a terminal: `Uninstall.cmd -RemoveSettings`). Windows shows its own wallpaper again.
 
 ## Build from source
 
