@@ -4,15 +4,15 @@ using System.Text.Json.Nodes;
 namespace LAIOWallpaper.Host;
 
 /// <summary>
-/// The song for scene widgets (web/scenewidgets.js), from the Spotify extension (Spicetify's songTracker.js) on this
+/// The song for scene widgets (web/scenewidgets.js), from the Spotify extension (extension/laiowallpaper.js, a Spicetify extension) on this
 /// PC, which posts what it reports (song, artist, playing, position, line-timed lyrics) straight to
-/// http://127.0.0.1:&lt;songPort&gt;/api/spotify/playback, and/or a Trakt Revampt server's feed of the same (Server-Sent
+/// http://127.0.0.1:&lt;songPort&gt;/api/spotify/playback, and/or a song server's feed (Trakt Revampt's) of the same (Server-Sent
 /// Events at /api/spotify/stream). Sends each change to the scene pages that have widgets as {t:"song", playing, title, artist, progressMs, age, sync, lines:[{t, w, d?, e?}], words?}. A line's
 /// "d" is when each of its words is sung (ms after "t"; "e": when it ends) where LRCLIB knows (WordTimings), and
 /// "words" says they are in; they come a moment after the lyrics, looked up in the background. "age" is how long ago
 /// (ms) the position was taken, so a page that gets the state later (it just loaded, or was paused) still finds the
 /// right line. A song whose Spotify lyrics have no times (UNSYNCED) gets LRCLIB's timed lines instead, when an entry
-/// surely matches (WordTimings.LinesAsync), marked "from": "lrclib". Runs only while the config has scene widgets; the server feed reconnects after errors. The port answers
+/// surely matches (WordTimings.LinesAsync), marked "from": "lrclib". Runs while the config lets songs in ("songPort", "songServer"); the server feed reconnects after errors. The port answers
 /// only Spotify's own pages (Origin https://xpui.app.spotify.com) and local programs (no Origin), never other websites.
 /// What plays (titles, lyrics) is never logged.
 /// </summary>
@@ -38,6 +38,13 @@ internal sealed class SongFeed : IDisposable
     string? fillKey;            // the untimed song that fill is for
     JsonArray? fill;            // its timed lines from LRCLIB ({t, w, d?, e?}; null: none)
     string? filling;            // the untimed song being looked up
+
+    /// <summary>Look words' times and untimed songs' lines up on LRCLIB (the config's "lyricsLookups").</summary>
+    public bool Lookups { get; set; } = true;
+    /// <summary>The port the extension posts to, while listening (0: not).</summary>
+    public int Listening => listener != null ? port : 0;
+    /// <summary>When the extension last posted (UTC), since the port opened.</summary>
+    public DateTime? LastHeard { get; private set; }
 
     public SongFeed(Action<string> broadcast)
     {
@@ -73,7 +80,7 @@ internal sealed class SongFeed : IDisposable
         {
             var l = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, at);
             l.Start();
-            listener = l; heardLocal = false;
+            listener = l; heardLocal = false; LastHeard = null;
             Log.Write($"song feed: listening for the Spotify extension on http://127.0.0.1:{at}");
             _ = Task.Run(async () =>
             {
@@ -181,6 +188,7 @@ internal sealed class SongFeed : IDisposable
     void Receive(string json, bool fromExtension)
     {
         if (run == null) return;
+        if (fromExtension) LastHeard = DateTime.UtcNow;
         if (fromExtension && !heardLocal) { heardLocal = true; Log.Write("song feed: the Spotify extension is sending here"); }
         JsonNode? n;
         try { n = JsonNode.Parse(json); } catch (JsonException) { return; }
@@ -236,7 +244,7 @@ internal sealed class SongFeed : IDisposable
     // once they are in, so pages lay the line out again. Unknown yet: looked up in the background, and sent when found.
     void Words(JsonObject s)
     {
-        if ((string?)s["sync"] != "LINE_SYNCED" || s["lines"] is not JsonArray la || la.Count == 0) return;
+        if (!Lookups || (string?)s["sync"] != "LINE_SYNCED" || s["lines"] is not JsonArray la || la.Count == 0) return;
         var lines = la.OfType<JsonObject>().Select(l => ((long)l["t"]!, (string?)l["w"] ?? "")).ToList();
         string title = (string?)s["title"] ?? "", artist = (string?)s["artist"] ?? "";
         var key = WordTimings.KeyOf(title, artist, lines.Select(l => l.Item2).ToList());
@@ -269,6 +277,7 @@ internal sealed class SongFeed : IDisposable
     // the untimed ones again, so this runs on each). Not found yet: looked up in the background and sent when found.
     void Fill(JsonObject s, JsonArray spotifyLines)
     {
+        if (!Lookups) return;
         var key = FillKeyOf(s, spotifyLines);
         if (key == fillKey) { UseFill(s); return; }
         if (key == filling || run == null) return;

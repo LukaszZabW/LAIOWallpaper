@@ -73,8 +73,10 @@ internal sealed class Library : IDisposable
 
     public void Start()
     {
+        bool first = !scanned;
         Rescan();
         scanned = true;
+        if (first && items.Count == 0) Changed?.Invoke(); // an empty library: the menu still hears the scan is done
         lock (scanGate)
         foreach (var r in roots.Where(Directory.Exists))
         {

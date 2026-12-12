@@ -232,6 +232,7 @@ body:has(.selbar:not([hidden])) .grid { padding-bottom: 90px; }
 .sched .hint { color: var(--faint); font-size: 12px; }
 .api-val { font: 12px ui-monospace, Consolas, monospace; color: var(--muted); user-select: all; overflow-wrap: anywhere; }
 .row.wide .img-pick .api-val { flex: 1; }
+.row.wide .img-pick .pr-text { flex: 1; width: auto; max-width: none; min-width: 0; color: inherit; font: inherit; }
 
 /* ---------------------------------------------------------------- text areas editor (textzones.js) */
 .zed { position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column; background: var(--bg); }

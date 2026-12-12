@@ -7,7 +7,7 @@ namespace LAIOWallpaper.Host;
 
 /// <summary>
 /// One monitor's wallpaper: a borderless form holding a WebView2, re-parented behind the desktop icons.
-/// "web" monitors show a remote page (Trakt Revampt) with an offline page while the server is unreachable;
+/// "web" monitors show a remote page (a dashboard such as Trakt Revampt's) with an offline page while the server is unreachable;
 /// "video" monitors show a local video file through a local page;
 /// "scene" monitors render a Wallpaper Engine scene with WebWallGL (web/vendor/webwallgl) in a local page.
 /// </summary>

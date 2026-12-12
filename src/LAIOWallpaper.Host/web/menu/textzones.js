@@ -148,7 +148,10 @@ const TextZones = (() => {
 
   function note() {
     const n = [];
-    if (!ed.data.songServer) n.push("No song server is set (\"songServer\" in the config), so the areas stay empty except in the preview.");
+    const song = ed.data.song || {};
+    if (!song.on && !song.server) n.push("Songs from Spotify are off (Program settings, the gear: Spotify and lyrics), so lyric areas stay empty except in the preview.");
+    else if (song.on && song.heardSecondsAgo == null && !song.server)
+      n.push("Not heard from Spotify yet. Lyric areas fill in when Spotify plays a song with the LAIOWallpaper extension installed; \"Preview with made-up lyrics\" shows them now.");
     if (ed.migrated) n.push("Your current text setup was turned into areas. Save to keep them (Cancel puts it back).");
     if (ed.reload) n.push("The wallpaper is loading again to show these areas…");
     ed.note.replaceChildren(...n.map(t => el("div", "dr-note", t)));

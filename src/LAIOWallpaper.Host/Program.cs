@@ -17,6 +17,12 @@ namespace LAIOWallpaper.Host;
 static class Program
 {
     public static bool DevTools, OpenMenu;
+    /// <summary>This run's instance (see Instance).</summary>
+    public static string InstanceId { get; private set; } = "";
+    /// <summary>Set by a second start of the same instance: the running one opens its menu.</summary>
+    public static string ShowMenuEvent(string instance) => $@"Local\LAIOWallpaper.ShowMenu.{instance}";
+    /// <summary>The program's version (the project's &lt;Version&gt;), as people read it: "1.0.0".</summary>
+    public static string Version => typeof(Program).Assembly.GetName().Version is { } v ? $"{v.Major}.{v.Minor}.{v.Build}" : "?";
     const string RunValue = "LAIOWallpaper";
     static string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     public static string[] Args { get; private set; } = [];
@@ -74,7 +80,14 @@ static class Program
 
         var instance = Instance(dataDir);
         using var single = new Mutex(true, $@"Local\LAIOWallpaper.Host.{instance}", out bool first);
-        if (!first) { Log.Write("another instance is running; exiting"); return 1; }
+        if (!first)
+        {
+            // Started again (the Start menu, a double-click): the running copy opens its Wallpapers menu.
+            try { using var show = EventWaitHandle.OpenExisting(ShowMenuEvent(instance)); show.Set(); } catch { }
+            Log.Write("another instance is running; asked it to open the menu, exiting");
+            return 1;
+        }
+        InstanceId = instance;
         // Set on every normal way out (also a config error), so the watchdog knows not to start the host again.
         using var cleanExit = new EventWaitHandle(false, EventResetMode.ManualReset, Watchdog.CleanExitEvent(instance));
         cleanExit.Reset();
@@ -90,9 +103,12 @@ static class Program
         {
             if (!File.Exists(configPath))
             {
-                MessageBox.Show($"No config file at\n{configPath}\n\nCopy config.example.json from the program folder there and edit it.",
-                    "LAIOWallpaper", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                return 2;
+                // First run: nothing set yet. Start empty (every monitor keeps the Windows wallpaper) with the menu open, to
+                // pick wallpapers from.
+                Directory.CreateDirectory(Path.GetDirectoryName(configPath)!);
+                File.WriteAllText(configPath, "{\n  \"monitors\": []\n}\n");
+                OpenMenu = true;
+                Log.Write($"first run: made {configPath}");
             }
             config = HostConfig.Load(configPath);
         }

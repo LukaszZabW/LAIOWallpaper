@@ -7,8 +7,8 @@
 //   - it sits in the layer stack right before the layer named "behind", so that layer and everything after it (a
 //     building, a character) draws over it, and the scene's effects apply as to any layer. Without "behind" it is on top.
 //   - its text comes from a small script that reads a user property (laio_w0, laio_w1, ...) and fades between values.
-// attach() then sets those properties from the host's {t:"song"} messages: the song and line-timed lyrics from the
-// Trakt server's Spotify feed.
+// attach() then sets those properties from the host's {t:"song"} messages: the song and line-timed lyrics from
+// Spotify (the LAIOWallpaper extension, or a song server).
 //
 // Widget fields (x is where left-aligned text starts and right-aligned text ends): widget ("title", "artist", "song" = title · artist, "lyrics", "lyricsNext", "lyricsPop": the line
 // playing as moving lettering, see below), x and y (the text's

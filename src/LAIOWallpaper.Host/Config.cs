@@ -7,7 +7,7 @@ namespace LAIOWallpaper.Host;
 internal sealed class MonitorConfig
 {
     /// <summary>
-    /// Which monitor: its EDID model id (e.g. "XMI27B2", as in the monitor's device path), "primary",
+    /// Which monitor: its EDID model id (e.g. "DEL4321", as in the monitor's device path), "primary",
     /// or a GDI device name ("DISPLAY2"). Model ids survive re-plugging and driver reinstalls; DISPLAYn does not.
     /// </summary>
     [JsonIgnore] public string Match { get; set; } = "";
@@ -193,7 +193,7 @@ internal sealed class IdleConfig
     }
 }
 
-/// <summary>The local control API: other programs on this PC (LAIOServer, GameManager, scripts) can see and change
+/// <summary>The local control API: other programs on this PC (scripts, stream tools) can see and change
 /// what the wallpapers do over HTTP on localhost. Every request needs the key.</summary>
 internal sealed class ApiConfig
 {
@@ -240,8 +240,11 @@ internal sealed class HostConfig
     public bool NowPlaying { get; set; } = true;
     /// <summary>URL prefixes a page may open in their own app or the default browser. Everything else is blocked.</summary>
     public List<string> OpenExternally { get; set; } = new() { "spotify:", "https://open.spotify.com/" };
-    /// <summary>Wallpaper Engine install folder. Scenes use its "assets" tree (shared textures, shaders, fonts). Not needed for web or video.</summary>
+    /// <summary>Wallpaper Engine install folder. Scenes use its "assets" tree (shared textures, shaders, fonts). Not needed for web or video.
+    /// Where it isn't (another Steam library, say), the program finds it through Steam (WeFinder) and keeps that.</summary>
     public string WallpaperEngineDir { get; set; } = @"C:\Program Files (x86)\Steam\steamapps\common\wallpaper_engine";
+    /// <summary>Wallpaper Engine is in WallpaperEngineDir.</summary>
+    [JsonIgnore] public bool WeFound => WeFinder.IsWe(WallpaperEngineDir);
     /// <summary>Folders the Wallpapers menu lists (each subfolder with a project.json is one wallpaper). Default: Wallpaper
     /// Engine's Workshop downloads, then its projects\myprojects and projects\defaultprojects.</summary>
     public List<string>? LibraryFolders { get; set; }
@@ -268,12 +271,15 @@ internal sealed class HostConfig
     /// scene's own text and placed in its layer stack (see web/scenewidgets.js for the fields). Keyed by the wallpaper's
     /// folder name (its Workshop id), so they follow the wallpaper to any monitor and through playlists. Left out = none.</summary>
     public Dictionary<string, JsonElement>? SceneWidgets { get; set; }
-    /// <summary>Where scene widgets get the song from: a Trakt Revampt server, whose /api/spotify/stream sends the
-    /// Spotify song and its line-timed lyrics. Left out = only what the Spotify extension sends here (SongPort).</summary>
+    /// <summary>A song server too (optional): one whose /api/spotify/stream sends the Spotify song and its line-timed
+    /// lyrics, such as a Trakt Revampt server. Left out = only what the Spotify extension sends here (SongPort).</summary>
     public string? SongServer { get; set; }
-    /// <summary>The port on this PC (127.0.0.1 only) where the Spotify extension (Spicetify's songTracker.js) sends the
-    /// song and its lyrics straight to the wallpaper, while scene widgets are on. 0 = don't listen.</summary>
+    /// <summary>The port on this PC (127.0.0.1 only) where the Spotify extension (extension/laiowallpaper.js) sends the
+    /// song and its lyrics straight to the wallpaper. 0 = don't listen (songs from Spotify off).</summary>
     public int SongPort { get; set; } = 7651;
+    /// <summary>Look lyrics up on LRCLIB (lrclib.net) by the song's title, artist and length: when each word is sung,
+    /// and timed lines for songs whose Spotify lyrics have none. false = never (lines come in at the song's pace).</summary>
+    public bool LyricsLookups { get; set; } = true;
     /// <summary>Lyrics keywords: [{ "words": "fire, burn*", "color": "#FF6A1A", "effect": "flicker" }, ...] (effects in
     /// web/lyricsengine.js). Set in the text areas editor. Left out = a starter set (LyricKeywords.cs); [] = none.</summary>
     public JsonElement? LyricKeywords { get; set; }
@@ -338,6 +344,7 @@ internal sealed class HostConfig
             if (cfg.Oled.Count == 0) cfg.Oled = null;
         }
         cfg.Api = ApiConfig.Clean(cfg.Api);
+        if (!WeFinder.IsWe(cfg.WallpaperEngineDir) && WeFinder.Find() is { } we) cfg.WallpaperEngineDir = we;
         if (cfg.SceneWidgets != null)
         {
             // Lists only (scene.html checks each widget), keys as folder names, any case.

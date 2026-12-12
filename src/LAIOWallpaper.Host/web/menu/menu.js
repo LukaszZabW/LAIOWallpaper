@@ -51,6 +51,7 @@ if (webview) {
       pending.delete(m.id);
       m.ok ? p.resolve(m.result) : p.reject(new Error(m.error || "failed"));
     } else if (m && m.event === "library") {
+      S.scanned = true; // the host sends the list when a scan finishes
       setLibrary(m.data, true);
       render();
     } else if (m && m.event === "state") {
@@ -78,6 +79,8 @@ function applyState(st) {
   S.monitors = st.monitors;
   S.playlists = st.playlists || [];
   S.stateAt = Date.now();
+  S.scanned = !!st.libraryScanned || S.scanned;
+  S.weFound = st.weFound !== false;
   setLibrary(st.library, false);
   if (!S.sel || !S.monitors.some(m => m.device === S.sel)) S.sel = (S.monitors.find(m => m.primary) || S.monitors[0] || {}).device;
 }
@@ -275,7 +278,10 @@ function renderGrid() {
     if (i.supported) t.addEventListener("click", () => S.selecting ? pick(i) : assign(i));
     frag.append(t);
   }
-  if (!shown.length) frag.append(el("div", "empty", S.library.length ? "Nothing matches." : "Reading the wallpaper library…"));
+  if (!shown.length) frag.append(el("div", "empty", S.library.length ? "Nothing matches."
+    : !S.scanned ? "Reading the wallpaper library…"
+    : !S.weFound ? "Wallpaper Engine wasn't found. LAIOWallpaper shows the wallpapers you have in Wallpaper Engine (on Steam): install it and subscribe to some on its Workshop, or add a folder of wallpapers in Program settings (the gear), under Wallpaper folders."
+    : "No wallpapers yet. Subscribe to some on Wallpaper Engine's Workshop (they show up here by themselves), or add a folder of wallpapers in Program settings (the gear), under Wallpaper folders."));
   grid.replaceChildren(frag);
 }
 

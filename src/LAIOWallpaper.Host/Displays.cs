@@ -21,7 +21,7 @@ internal static class Displays
             string path = "", model = "";
             if (EnumDisplayDevices(mi.szDevice, 0, ref dd, EDD_GET_DEVICE_INTERFACE_NAME))
             {
-                // e.g. \\?\DISPLAY#XMI27B2#5&59e2ee7&0&UID41219#{e6f07b5f-...}
+                // e.g. \\?\DISPLAY#DEL4321#5&1a2b3c4&0&UID4352#{e6f07b5f-...}
                 path = dd.DeviceID;
                 var parts = path.Split('#');
                 if (parts.Length > 1) model = parts[1];

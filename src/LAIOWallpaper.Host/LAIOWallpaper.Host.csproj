@@ -10,6 +10,8 @@
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <AssemblyName>LAIOWallpaper</AssemblyName>
+    <Version>1.0.0</Version>
+    <Product>LAIOWallpaper</Product>
     <RootNamespace>LAIOWallpaper.Host</RootNamespace>
     <InvariantGlobalization>true</InvariantGlobalization>
     <!-- The WebView2 package also references its WPF assembly; the WindowsBase version conflict is harmless for WinForms. -->

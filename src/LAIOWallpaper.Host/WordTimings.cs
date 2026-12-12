@@ -35,7 +35,7 @@ internal static class WordTimings
     static HttpClient MakeHttp()
     {
         var h = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
-        h.DefaultRequestHeaders.UserAgent.ParseAdd("desktop-lyrics-client/1.0");
+        h.DefaultRequestHeaders.UserAgent.ParseAdd($"LAIOWallpaper/{Program.Version}"); // LRCLIB asks clients to name themselves
         return h;
     }
 

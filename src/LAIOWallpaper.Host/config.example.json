@@ -6,14 +6,14 @@
     {
       "match": "primary",
       "type": "web",
-      "url": "http://192.168.1.10:6060",
+      "url": "http://192.168.1.10:6060",  // a page to show (a dashboard on your network, say)
       // "healthUrl": "http://192.168.1.10:6060/favicon.ico"   (default: {origin}/favicon.ico)
       // Optional: a scene or video drawn INSIDE the page, behind its widgets (same fields as a scene/video monitor).
       // The page gets window.laio.background.mount(element); a page that never calls it has its full-screen
       // <video> replaced. Leave it out to show the page exactly as the server sends it.
       "background": {
         "type": "scene",
-        "path": "C:/Program Files (x86)/Steam/steamapps/workshop/content/431960/3771397959",
+        "path": "C:/Program Files (x86)/Steam/steamapps/workshop/content/431960/1111111111",
         "properties": { "camerashake": false }
       }
     },
@@ -26,7 +26,7 @@
       // A Wallpaper Engine scene: its folder (e.g. a Workshop item), project.json or scene.pkg.
       "match": "DISPLAY3",
       "type": "scene",
-      "path": "C:/Program Files (x86)/Steam/steamapps/workshop/content/431960/1269545194",
+      "path": "C:/Program Files (x86)/Steam/steamapps/workshop/content/431960/2222222222",
       "properties": { "camerashake": false },
       "fps": 30,
       // Sound volume 0-100 (scenes and videos). Left out = muted.
@@ -44,7 +44,7 @@
   // "playlists": [
   //   { "name": "Evenings", "minutes": 60, "order": "shuffle", "countWhilePaused": false, "fade": true,
   //     "items": [
-  //       { "type": "scene", "path": "C:/Program Files (x86)/Steam/steamapps/workshop/content/431960/1269545194", "volume": 20 },
+  //       { "type": "scene", "path": "C:/Program Files (x86)/Steam/steamapps/workshop/content/431960/2222222222", "volume": 20 },
   //       { "type": "video", "path": "C:/Videos/wallpaper.mp4" }
   //     ] }
   // ],
@@ -60,7 +60,7 @@
   // While nobody uses the PC for "minutes": "keep" running, "dim" the wallpapers, or "pause" them (black).
   // "idle": { "minutes": 10, "action": "dim" },
   // OLED monitors ("match" values): black while you're away, and moved by a few pixels every few minutes.
-  // "oled": [ "LEN66D6" ],
+  // "oled": [ "ABC1234" ],
   // Local control API for other programs on this PC (see ControlApi.cs for the endpoints). The key goes in
   // "Authorization: Bearer <key>"; Program settings shows it and makes a new one.
   // "api": { "enabled": true, "port": 7650, "key": "..." },
@@ -111,7 +111,7 @@
   //   [{ "words": "fire, burn*", "color": "#FF6A1A", "effect": "glow" | "flicker" | "pulse" | "big" | "shake" | "rise" |
   //      "fall" | "rainbow" | "glitch" }]. Left out = a starter set; [] = none.
   // "sceneWidgets": {
-  //   "2987520959": [
+  //   "3333333333": [
   //     { "widget": "title", "x": 0.872, "y": 0.33, "size": 32, "width": 0.33, "angle": 90, "font": "fonts/Lazer84.ttf",
   //       "color": "1 1 1", "alpha": 0.95, "effectsFrom": "build", "shadow": true },
   //     { "widget": "artist", "x": 0.847, "y": 0.33, "size": 16, "width": 0.33, "angle": 90, "upper": true,
@@ -120,14 +120,16 @@
   //       "effectsFrom": "build" }
   //   ]
   // },
-  // Where scene widgets get the song. The Spotify extension (Spicetify's songTracker.js) sends it straight here, to
-  // http://127.0.0.1:<songPort> (default 7651; 0 = don't listen). A Trakt Revampt server's Spotify feed
-  // (/api/spotify/stream, with line-timed lyrics) can be used as well or instead.
+  // Where text areas get the song (Program settings, "Spotify and lyrics"). The LAIOWallpaper extension for Spotify
+  // (extension/laiowallpaper.js, a Spicetify extension) sends it straight here, to http://127.0.0.1:<songPort>
+  // (default 7651; 0 = songs from Spotify off). A song server's feed (/api/spotify/stream with line-timed lyrics, as a
+  // Trakt Revampt server sends) can be used as well. "lyricsLookups": false never asks LRCLIB for word times.
   // "songPort": 7651,
   // "songServer": "http://192.168.1.10:6060",
+  // "lyricsLookups": true,
   // Links a page may open outside the wallpaper. Everything else is blocked.
   "openExternally": [ "spotify:", "https://open.spotify.com/" ],
-  // Only scenes need it: Wallpaper Engine's install folder, for its shared assets.
+  // Only scenes need it: Wallpaper Engine's install folder, for its shared assets. Found through Steam when it isn't here.
   "wallpaperEngineDir": "C:/Program Files (x86)/Steam/steamapps/common/wallpaper_engine",
   // Folders the Wallpapers menu lists. Leave it out to use Wallpaper Engine's own: the Workshop folder
   // (steamapps/workshop/content/431960) plus projects/myprojects and projects/defaultprojects.

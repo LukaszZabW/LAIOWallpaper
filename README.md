@@ -1,0 +1,90 @@
+# LAIOWallpaper
+
+Animated desktop wallpapers for Windows, from your Wallpaper Engine library, drawn by LAIOWallpaper's own renderer.
+It can also show the song Spotify plays and its lyrics, as moving text placed inside a scene.
+
+- **Wallpapers:** scenes and videos from Wallpaper Engine's Workshop and your own projects, a different one on each
+  monitor, with playlists, a schedule, and each wallpaper's own settings.
+- **Lyrics in the scene:** text areas you place on a scene show the song title, the artist, or the lyrics, in 20
+  moving styles that change with the song. Words such as colours, fire, rain or love light up in their own colour
+  and effect, and you can add your own.
+- **Lighter on the PC:** it pauses behind fullscreen apps and games, can dim or pause while you're away, and has
+  per-monitor OLED care.
+- **Optional:** a web page (a dashboard, say) shown over a monitor's wallpaper, and a local control API for scripts.
+
+## What you need
+
+- **Windows 10 or 11** (64-bit).
+- **Wallpaper Engine** from Steam: its wallpapers are the library, and scenes use its shared files. It's found
+  wherever Steam keeps it. Don't let Wallpaper Engine itself run at the same time, or both draw on the desktop.
+- **.NET 9 Desktop Runtime (x64)**, from [dotnet.microsoft.com](https://dotnet.microsoft.com/download/dotnet/9.0).
+  Setup tells you if it's missing.
+- **WebView2 Runtime**, which Windows 11 already has. On Windows 10, get it from
+  [Microsoft](https://developer.microsoft.com/microsoft-edge/webview2/) if wallpapers stay black.
+- For lyrics: **Spotify** with **[Spicetify](https://spicetify.app)**.
+
+## Install
+
+1. Unzip `LAIOWallpaper-1.0.0.zip` anywhere.
+2. Right-click `Setup.ps1` and pick **Run with PowerShell**. Or, in a terminal in that folder:
+   ```powershell
+   powershell -NoProfile -ExecutionPolicy Bypass -File .\Setup.ps1
+   ```
+   Add `-Startup` to start it with Windows (also a switch in its settings).
+
+It installs for your Windows user only, at `%LOCALAPPDATA%\LAIOWallpaper\app`, and adds **LAIOWallpaper** to the Start
+menu. The first start opens the **Wallpapers** menu: pick a monitor at the top, then a wallpaper.
+
+Later on, double-click the tray icon (in the taskbar's corner) or use the Start menu entry to open the menu again.
+The gear at the top right holds the program settings.
+
+## Lyrics from Spotify
+
+1. Set up Spicetify for your Spotify ([its guide](https://spicetify.app/docs/getting-started)).
+2. In the unzipped folder, run the extension's installer. Spotify restarts with it:
+   ```powershell
+   powershell -NoProfile -ExecutionPolicy Bypass -File .\extension\install-extension.ps1
+   ```
+3. In the Wallpapers menu, open a scene's settings (the monitor's **Settings**), choose **Edit text areas…**, and add
+   **+ Lyrics** (or a title or artist). Drag it where you want it. **Preview with made-up lyrics** shows how it moves
+   without music; **Save** keeps it.
+
+The extension only talks to LAIOWallpaper on this PC (`http://127.0.0.1:7651`) and to Spotify for the lyrics.
+**Program settings → Spotify and lyrics** shows whether Spotify is sending, and can switch songs off.
+
+To take the extension out again, run `install-extension.ps1 -Remove`.
+
+## What goes online
+
+- **LRCLIB** ([lrclib.net](https://lrclib.net)): to time each word, LAIOWallpaper asks for the song by title, artist
+  and length. It also uses LRCLIB to find timed lines for songs whose Spotify lyrics have none. Switch it off under
+  **Program settings → Look up when each word is sung**; lines then come in at the song's pace.
+- **Spotify's lyrics**: fetched by the extension inside Spotify, with Spotify's own sign-in, as Spotify's lyrics view
+  does.
+- **Web pages and a song server**: only if you set them up.
+
+Nothing else is sent anywhere. Lyrics and song titles are never written to the log.
+
+## Remove
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\Setup.ps1 -Uninstall
+```
+
+This removes the program, its Start menu entry and its start-with-Windows entry. Add `-RemoveSettings` to delete the
+settings (`%APPDATA%\LAIOWallpaper`) and logs too. Windows shows its own wallpaper again.
+
+## Build from source
+
+You need the .NET 9 SDK.
+
+- `tools\install.ps1` builds and installs over a running copy.
+- `tools\release.ps1` makes the zip in `dist\`.
+- `src\LAIOWallpaper.Host\config.example.json` explains every setting in the config file.
+- `docs\lyrics-styles.md` describes the lyric styles, marks and keywords.
+
+## Credits
+
+Scenes are drawn with WebWallGL (MIT licence; its notice ships in `app\web\vendor\webwallgl\LICENSE`). LAIOWallpaper is
+not made by or affiliated with Wallpaper Engine, Steam, Spotify or Spicetify. Workshop wallpapers belong to their
+creators and are never included.

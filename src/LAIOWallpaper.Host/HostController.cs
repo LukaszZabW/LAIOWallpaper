@@ -32,6 +32,7 @@ internal sealed partial class HostController : Form
     readonly NotifyIcon tray = new();
     readonly Library library;
     readonly NowPlaying nowPlaying;
+    EventWaitHandle? showMenu;
     readonly SongFeed songFeed;
     readonly OtherSound otherSound;
     MenuWindow? menu;
@@ -73,8 +74,11 @@ internal sealed partial class HostController : Form
         await BuildAsync("startup");
         playlistTimer.Start();
         if (config.NowPlaying) await nowPlaying.StartAsync();
-        songFeed.Configure(config.SceneWidgets != null ? config.SongServer : null, config.SceneWidgets != null ? config.SongPort : 0);
+        ConfigureSong();
         if (Program.OpenMenu) OpenMenu();
+        // A second start of the program (the Start menu entry) asks this one to open the menu.
+        showMenu = new EventWaitHandle(false, EventResetMode.AutoReset, Program.ShowMenuEvent(Program.InstanceId));
+        ThreadPool.RegisterWaitForSingleObject(showMenu, (_, _) => { if (IsHandleCreated && !closing) BeginInvoke(OpenMenu); }, null, Timeout.Infinite, executeOnlyOnce: false);
         watchdog.Tick += (_, _) =>
         {
             Check(); UpdateOtherSound();
@@ -309,11 +313,10 @@ internal sealed partial class HostController : Form
         tray.Text = "LAIOWallpaper";
         tray.Icon = MakeIcon();
         var menu = new ContextMenuStrip();
-        menu.Items.Add(new ToolStripMenuItem("LAIOWallpaper") { Enabled = false });
+        menu.Items.Add(new ToolStripMenuItem($"LAIOWallpaper {Program.Version}") { Enabled = false });
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(new ToolStripMenuItem("Wallpapers…", null, (_, _) => OpenMenu()) { Font = new Font(menu.Font, FontStyle.Bold) });
         tray.DoubleClick += (_, _) => OpenMenu();
-        menu.Items.Add("Reload wallpapers", null, (_, _) => { foreach (var w in walls) w.ReloadContent("tray"); });
         var nextItem = new ToolStripMenuItem("Next wallpaper (playlists)");
         nextItem.Click += async (_, _) => await NextAllAsync();
         menu.Items.Add(nextItem);
@@ -321,8 +324,11 @@ internal sealed partial class HostController : Form
         var pauseItem = new ToolStripMenuItem("Pause");
         pauseItem.Click += async (_, _) => { pause.Manual = !pause.Manual; pauseItem.Checked = pause.Manual; await pause.EvaluateAsync(); };
         menu.Items.Add(pauseItem);
-        menu.Items.Add("Rebuild (re-attach to desktop)", null, async (_, _) => await BuildAsync("tray"));
-        menu.Items.Add("Reload config", null, async (_, _) =>
+        // For when something looks wrong: most people never need these.
+        var fix = new ToolStripMenuItem("Troubleshooting");
+        fix.DropDownItems.Add("Reload wallpapers", null, (_, _) => { foreach (var w in walls) w.ReloadContent("tray"); });
+        fix.DropDownItems.Add("Re-attach to the desktop", null, async (_, _) => await BuildAsync("tray"));
+        fix.DropDownItems.Add("Reload the config file", null, async (_, _) =>
         {
             FlushSettings();
             try { config = HostConfig.Load(configPath); }
@@ -335,21 +341,31 @@ internal sealed partial class HostController : Form
             Log.Write($"config reloaded: {config.Monitors.Count} monitor entr{(config.Monitors.Count == 1 ? "y" : "ies")}");
             audio.SetDevice(config.Audio?.Device);
             if (config.NowPlaying) await nowPlaying.StartAsync(); else if (nowPlaying.Running) nowPlaying.Stop();
-            songFeed.Configure(config.SceneWidgets != null ? config.SongServer : null, config.SceneWidgets != null ? config.SongPort : 0);
+            ConfigureSong();
             config.OtherSoundPlaying = otherSound.Playing != null; // the watcher follows the new config on the next tick
             var roots = (config.LibraryFolders ?? Library.DefaultRoots(config.WallpaperEngineDir)).Select(Path.GetFullPath).ToList();
             if (!roots.SequenceEqual(library.Roots, StringComparer.OrdinalIgnoreCase)) _ = Task.Run(() => library.SetRoots(roots));
             await BuildAsync("config reloaded");
             UpdateApi();
         });
+        fix.DropDownItems.Add(new ToolStripSeparator());
+        fix.DropDownItems.Add("Open the config file", null, (_, _) => Shell(configPath));
+        fix.DropDownItems.Add("Open the log", null, (_, _) => Shell(Log.File));
         menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add("Open config", null, (_, _) => Shell(configPath));
-        menu.Items.Add("Open log", null, (_, _) => Shell(Log.File));
+        menu.Items.Add(fix);
+        menu.Items.Add("About LAIOWallpaper", null, (_, _) => About());
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Exit", null, (_, _) => Close());
         tray.ContextMenuStrip = menu;
         tray.Visible = true;
     }
+
+    void About() =>
+        MessageBox.Show($"LAIOWallpaper {Program.Version}\n\nAnimated wallpapers from Wallpaper Engine, drawn by its own renderer, with lyrics from Spotify.\n\n" +
+            "Scenes are drawn with WebWallGL (MIT licence); its notice is in the program folder (web\\vendor\\webwallgl\\LICENSE). " +
+            "Word timing comes from LRCLIB (lrclib.net) when that is switched on.\n\n" +
+            $"Settings: {configPath}\nLog: {Log.File}",
+            "About LAIOWallpaper", MessageBoxButtons.OK, MessageBoxIcon.Information);
 
     // ---------------------------------------------------------------- Wallpapers menu
 
@@ -397,12 +413,13 @@ internal sealed partial class HostController : Form
             case "textzonessave": return await TextZonesSaveAsync(Arg("device"), args);
             case "textzonesclose": return await TextZonesCloseAsync(Arg("device"));
             case "program": return ProgramDto();
+            case "setpage": return await SetPageAsync(Arg("device"), Arg("url"));
             case "setprogram": return await SetProgramAsync(args);
             default: throw new InvalidOperationException($"unknown command {cmd}");
         }
     }
 
-    object State() => new { monitors = MonitorsDto(), library = LibraryDto(), playlists = PlaylistsDto() };
+    object State() => new { monitors = MonitorsDto(), library = LibraryDto(), playlists = PlaylistsDto(), libraryScanned = library.Scanned, weFound = config.WeFound };
 
     object LibraryDto() => library.Items.Select(i => new
     {
@@ -636,7 +653,7 @@ internal sealed partial class HostController : Form
         {
             title = item?.Title ?? folder, folder, path = e.Path, info,
             list = config.SceneWidgetsFor(folder) is { } raw ? JsonNode.Parse(raw) : new JsonArray(),
-            songServer = config.SongServer != null || config.SongPort > 0,
+            song = SongDto(),
             keywords = LyricKeywords.For(config), defaultKeywords = LyricKeywords.Default,
         };
     }
@@ -706,7 +723,7 @@ internal sealed partial class HostController : Form
         foreach (var w in walls) if (w.HasSceneWidgets) w.Post(kwMsg);
         settingsSave.Stop();
         config.Save(configPath);
-        songFeed.Configure(config.SceneWidgets != null ? config.SongServer : null, config.SceneWidgets != null ? config.SongPort : 0);
+        ConfigureSong();
         // Running a draft: it has the zones' layers already, unless it was loaded with others.
         bool draft = wall.DraftWidgets != null;
         wall.DraftWidgets = null; editorLast.Remove(wall); draftLoading.Remove(wall);
@@ -777,7 +794,84 @@ internal sealed partial class HostController : Form
             oled = Displays.Enumerate() is var ds ? ds.Select(d => new { match = Displays.MatchFor(d, ds), label = MonitorLabel(d), on = config.IsOled(d) }).ToList() : null,
             schedule = ScheduleDto(),
             api = new { on = config.Api is { Enabled: true }, port = config.Api?.Port ?? 7650, key = config.Api?.Key, error = apiError, listening = apiListeners.Count > 0 },
+            song = SongDto(),
+            pages = PagesDto(),
         };
+    }
+
+    /// <summary>Lets songs in as the config says: the extension's port and a song server, whether or not any scene has
+    /// text areas yet (so the first song is there when one is added); LRCLIB lookups on or off.</summary>
+    void ConfigureSong()
+    {
+        songFeed.Lookups = config.LyricsLookups;
+        songFeed.Configure(config.SongServer, config.SongPort);
+    }
+
+    object SongDto() => new
+    {
+        on = config.SongPort > 0, port = config.SongPort, listening = songFeed.Listening > 0,
+        heardSecondsAgo = songFeed.LastHeard is { } t ? (int?)Math.Max(0, (DateTime.UtcNow - t).TotalSeconds) : null,
+        lookups = config.LyricsLookups, server = config.SongServer,
+    };
+
+    /// <summary>Each monitor with the web page it shows, if any (a page drawn over the monitor's wallpaper).</summary>
+    object PagesDto()
+    {
+        var displays = Displays.Enumerate();
+        var pairs = Displays.Assign(config.Monitors, displays, log: false);
+        return displays.Select(d => new
+        {
+            device = d.DeviceName, label = MonitorLabel(d),
+            url = pairs.FirstOrDefault(p => p.Display.DeviceName == d.DeviceName).Config is { Type: "web" } e ? e.Url : null,
+        }).ToList();
+    }
+
+    /// <summary>
+    /// Shows a web page on a monitor (url), or takes it away (empty). The wallpaper the monitor shows goes behind the
+    /// page as its background, and comes back as the monitor's own when the page goes; a playlist keeps playing either
+    /// way. The config is saved first, then only that monitor is rebuilt.
+    /// </summary>
+    async Task<object?> SetPageAsync(string device, string url)
+    {
+        url = url.Trim();
+        if (url.Length > 0 && !(Uri.TryCreate(url, UriKind.Absolute, out var u) && u.Scheme is "http" or "https"))
+            throw new InvalidOperationException("That isn't a web address (it should start with http:// or https://).");
+        var d = FindDisplay(device);
+        SyncPlaylists();
+        var next = config.Clone();
+        var e = EntryFor(next, d);
+        if (url.Length > 0)
+        {
+            if (e == null)
+            {
+                var displays = Displays.Enumerate();
+                var match = d.Model.Length > 0 && displays.Count(x => x.Model == d.Model) == 1 ? d.Model : d.DeviceName.TrimStart('\\', '.');
+                next.Monitors.Add(new MonitorConfig { Match = match, Type = "web", Url = url });
+            }
+            else if (e.Type == "web") { e.Url = url; e.HealthUrl = null; }
+            else
+            {
+                e.Background = new MonitorConfig { Type = e.Type, Path = e.Path, Properties = e.Properties, Fps = e.Fps, Volume = e.Volume, Picture = e.Picture };
+                e.Type = "web"; e.Url = url; e.HealthUrl = null; e.Path = null; e.Properties = null; e.Fps = null; e.Volume = null; e.Picture = null;
+            }
+        }
+        else if (e is { Type: "web" })
+        {
+            if (e.Background is { } b)
+            {
+                e.Type = b.Type; e.Path = b.Path; e.Properties = b.Properties; e.Fps = b.Fps; e.Volume = b.Volume; e.Picture = b.Picture;
+                e.Url = null; e.HealthUrl = null; e.Background = null;
+            }
+            else next.Monitors.Remove(e);
+        }
+        else return PagesDto();
+        settingsSave.Stop();
+        next.Save(configPath);
+        config = next;
+        Log.Write($"menu: {d.Model} {(url.Length > 0 ? "shows a web page" : "web page removed")}");
+        await SwapWallAsync(d);
+        menu?.Push("state", State()); // the monitors at the top of the menu show the page too
+        return PagesDto();
     }
 
     /// <summary>The scene or video a wall shows (a web page's background), for program-wide changes.</summary>
@@ -936,6 +1030,23 @@ internal sealed partial class HostController : Form
                 UpdateApi();
                 changes.Add($"api {(config.Api.Enabled ? "on" : "off")}");
             }
+        }
+        if (a.TryGetProperty("song", out var sg) && sg.ValueKind == JsonValueKind.Object)
+        {
+            // on: the extension's port (the default one when switched on); lookups: LRCLIB; server: a URL, "" = none.
+            if (sg.TryGetProperty("on", out var on) && on.ValueKind is JsonValueKind.True or JsonValueKind.False)
+                config.SongPort = on.GetBoolean() ? (config.SongPort > 0 ? config.SongPort : 7651) : 0;
+            if (sg.TryGetProperty("lookups", out var lk) && lk.ValueKind is JsonValueKind.True or JsonValueKind.False)
+                config.LyricsLookups = lk.GetBoolean();
+            if (sg.TryGetProperty("server", out var sv) && sv.ValueKind is JsonValueKind.String or JsonValueKind.Null)
+            {
+                var url = (sv.ValueKind == JsonValueKind.Null ? "" : sv.GetString() ?? "").Trim().TrimEnd('/');
+                if (url.Length > 0 && !(Uri.TryCreate(url, UriKind.Absolute, out var su) && su.Scheme is "http" or "https"))
+                    throw new InvalidOperationException("That isn't a web address (it should start with http:// or https://).");
+                config.SongServer = url.Length > 0 ? url : null;
+            }
+            ConfigureSong();
+            changes.Add($"songs from Spotify {(config.SongPort > 0 ? "on" : "off")}; lyrics lookups {(config.LyricsLookups ? "on" : "off")}; song server {(config.SongServer != null ? "set" : "none")}");
         }
         if (changes.Count > 0) Log.Write($"menu: program settings: {string.Join("; ", changes)}");
         settingsSave.Stop(); settingsSave.Start();

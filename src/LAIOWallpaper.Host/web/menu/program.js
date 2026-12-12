@@ -119,6 +119,9 @@ const Program = (() => {
     body.lastChild.id = "prNow";
     status();
 
+    renderSong(body);
+    renderPages(body);
+
     body.append(el("div", "dr-sec", "Wallpaper folders"));
     const lib = d.library || { custom: false, folders: [] };
     const paths = lib.folders.map(f => f.path);
@@ -208,13 +211,93 @@ const Program = (() => {
 
   async function setSchedule(list) { await now({ schedule: list }, true); }
 
+  /** A row with a text box and a button (Enter does the same): onGo(value). */
+  function inputRow(label, value, placeholder, button, onGo, hint) {
+    const { el } = Settings.ui;
+    const row = el("div", "row wide");
+    const box = el("div", "img-pick");
+    const input = el("input", "pr-text"); input.type = "text"; input.value = value || ""; input.placeholder = placeholder; input.spellcheck = false;
+    input.setAttribute("aria-label", label);
+    const go = el("button", "btn", button);
+    go.addEventListener("click", () => onGo(input.value.trim()));
+    input.addEventListener("keydown", e => { if (e.key === "Enter") onGo(input.value.trim()); });
+    box.append(input, go);
+    row.append(el("span", "lbl", label), box);
+    if (hint) row.append(el("div", "hint", hint));
+    return row;
+  }
+
+  /** Songs and lyrics for text areas on scenes: from Spotify (the LAIOWallpaper extension), LRCLIB lookups, a song server. */
+  function renderSong(body) {
+    const { el, switchRow } = Settings.ui;
+    const s = data.song || { on: false };
+    body.append(el("div", "dr-sec", "Spotify and lyrics"));
+    body.append(switchRow("Get songs from Spotify", s.on, v => now({ song: { on: v } }, true),
+      "Text areas on scenes show the song Spotify plays and its lyrics. Needs the LAIOWallpaper extension in Spotify (it comes with the program: extension\\install-extension.ps1, which uses Spicetify)."));
+    if (s.on) {
+      const note = el("div", "dr-note", "");
+      note.id = "prSong";
+      body.append(note);
+      songStatus();
+    }
+    body.append(switchRow("Look up when each word is sung", s.lookups, v => now({ song: { lookups: v } }, true),
+      "Asks LRCLIB (lrclib.net) by the song's title, artist and length, so words come in on the beat, and finds times for songs whose Spotify lyrics have none. Off: lines come in at the song's pace, and nothing is looked up."));
+    body.append(inputRow("Song server", s.server, "Leave empty: none", s.server ? "Change" : "Use",
+      v => now({ song: { server: v } }, true),
+      "Only if you run a server that sends the song too (Trakt Revampt's /api/spotify/stream). Empty it to stop."));
+  }
+
+  function songStatus() {
+    const n = $("prSong"), s = data && data.song;
+    if (!n || !s) return;
+    n.textContent = !s.listening ? `Can't listen for Spotify on port ${s.port}: another program is using it. Change "songPort" in the config, and "laiowallpaper:url" in the extension to match.`
+      : s.heardSecondsAgo == null ? "Not heard from Spotify yet. Is Spotify open with the extension installed? It sends when a song starts, and every 30 s while one plays."
+      : `Spotify is sending: last heard ${s.heardSecondsAgo < 60 ? `${s.heardSecondsAgo} s` : `${Math.round(s.heardSecondsAgo / 60)} min`} ago.`;
+  }
+
+  /** A web page on a monitor (a dashboard such as Trakt Revampt's), drawn over its wallpaper. The menu remembers the last
+   *  address used on each monitor, so a page switched off comes back with one click. */
+  function renderPages(body) {
+    const { el } = Settings.ui;
+    body.append(el("div", "dr-sec", "Web pages"));
+    const remembered = (() => { try { return JSON.parse(localStorage.getItem("laio.pages") || "{}"); } catch { return {}; } })();
+    for (const p of data.pages || []) {
+      if (p.url) {
+        const row = el("div", "row wide");
+        const box = el("div", "img-pick");
+        const off = el("button", "btn", "Turn off");
+        off.addEventListener("click", () => { remembered[p.device] = p.url; localStorage.setItem("laio.pages", JSON.stringify(remembered)); setPage(p.device, ""); });
+        box.append(el("code", "api-val", p.url), off);
+        row.append(el("span", "lbl", p.label), box);
+        body.append(row);
+      } else {
+        body.append(inputRow(p.label, remembered[p.device] || "", "https://… (none)", "Show", v => {
+          if (!v) return;
+          remembered[p.device] = v; localStorage.setItem("laio.pages", JSON.stringify(remembered));
+          setPage(p.device, v);
+        }));
+      }
+    }
+    body.append(el("div", "dr-note", "A page shows over the monitor's wallpaper, which plays behind it where the page leaves room (a page made for LAIOWallpaper, or one with a full-screen video). While the page's server can't be reached, a waiting screen shows and it tries again every few seconds."));
+  }
+
+  async function setPage(device, url) {
+    try {
+      const pages = await host.call("setpage", { device, url });
+      if (!open_) return;
+      data.pages = pages;
+      const scroll = $("drBody").scrollTop; render(); $("drBody").scrollTop = scroll;
+      host.toast(url ? "The page is on." : "The page is off.");
+    } catch (e) { host.toast(e.message || String(e), true); }
+  }
+
   /** The control API: on/off, its address and key. */
   function renderApi(body) {
     const { el, switchRow } = Settings.ui;
     const api = data.api || { on: false };
     body.append(el("div", "dr-sec", "Control API"));
     body.append(switchRow("Let other programs control the wallpapers", api.on, v => now({ api: v }, true),
-      "A small server only programs on this PC can reach (LAIOServer, GameManager, scripts): they can see what each monitor shows, pause, change wallpapers and playlists. Web pages can't use it."));
+      "A small server only programs on this PC can reach (your scripts, stream tools, home automation): they can see what each monitor shows, pause, change wallpapers and playlists. Web pages can't use it."));
     if (!api.on) return;
     if (api.error) body.append(el("div", "dr-note", api.error));
     const url = `http://localhost:${api.port}/api`;
@@ -286,7 +369,7 @@ const Program = (() => {
     // Keep the "playing" and "muted now" lines current while the panel is open.
     setInterval(async () => {
       if (!open_ || inflight || queued) return;
-      try { const d = await host.call("program", {}); if (open_) { data.playing = d.playing; data.otherSound = d.otherSound; data.otherSoundWatching = d.otherSoundWatching; status(); } } catch { }
+      try { const d = await host.call("program", {}); if (open_) { data.playing = d.playing; data.otherSound = d.otherSound; data.otherSoundWatching = d.otherSoundWatching; data.song = d.song; status(); songStatus(); } } catch { }
     }, 3000);
   }
 

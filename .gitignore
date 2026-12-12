@@ -9,3 +9,5 @@ tools/spike1/out/
 tools/spike3/out/
 docs/research/spike3-img/
 tools/fidelity/out/
+# release zips (tools\release.ps1)
+dist/

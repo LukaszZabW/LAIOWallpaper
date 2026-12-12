@@ -7,7 +7,7 @@ namespace LAIOWallpaper.Host;
 
 /// <summary>
 /// The local control API ("api" in the config): a small HTTP server on this PC only (127.0.0.1 and ::1), for
-/// LAIOServer, GameManager or a script to see and change what the wallpapers do. Every request but /api/health needs
+/// a script or another program to see and change what the wallpapers do. Every request but /api/health needs
 /// the key ("Authorization: Bearer &lt;key&gt;" or "X-LAIO-Key: &lt;key&gt;"), and requests from web pages (with an
 /// Origin header) are refused, so a website can't drive it from the browser.
 ///
@@ -23,7 +23,7 @@ namespace LAIOWallpaper.Host;
 ///   POST /api/playlist/stop {"monitor"}             keep the current wallpaper, stop changing
 ///   POST /api/off      {"monitor"}        Windows wallpaper on that monitor (a web page: its own background)
 ///   POST /api/reload                      reload every wallpaper
-/// "monitor" is a model id (as in the config, e.g. "LEN66D6"), "primary" or a device name ("DISPLAY2").
+/// "monitor" is a model id (as in the config, e.g. "DEL4321"), "primary" or a device name ("DISPLAY2").
 /// Answers are JSON; an error is {"error": "..."} with status 400 (bad request), 401 (key), 403 (web page), 404.
 /// </summary>
 internal sealed partial class HostController
