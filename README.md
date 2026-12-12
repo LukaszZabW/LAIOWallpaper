@@ -83,6 +83,10 @@ You need the .NET 9 SDK.
 - `src\LAIOWallpaper.Host\config.example.json` explains every setting in the config file.
 - `docs\lyrics-styles.md` describes the lyric styles, marks and keywords.
 
+## Licence
+
+LAIOWallpaper is released under the MIT licence (see `LICENSE`).
+
 ## Credits
 
 Scenes are drawn with WebWallGL (MIT licence; its notice ships in `app\web\vendor\webwallgl\LICENSE`). LAIOWallpaper is
