@@ -10,6 +10,8 @@
 //   font: an installed font ("Impact") or a scene font file ("fonts/Lazer84.ttf"); size: the biggest point size
 //     (about 3.4 scene px a point; text shrinks to fit the zone); color: a CSS colour (title, artist, song);
 //     align: "left", "center", "right"; upper: capitals; shadow: true/false
+//   backdrop: "halo" (a dark glow around the letters) or "cloud" (a soft dark cloud behind them), to read text on
+//     bright parts of the wallpaper; backdropStrength: its darkness, 10-100 (70)
 //   lyrics: styles, mix, colors, lead, as for "lyricsPop" (lyricsengine.js); sound: false turns off the loudness
 //     glow (on by default: the sound the host sends the scene, lyricsengine.js listenerOf). With several lyrics zones each line
 //     picks one (by a seed from the song and line), so lines move around the scene.
@@ -45,6 +47,8 @@
       colors: (Array.isArray(z.colors) ? z.colors : []).filter(c => typeof c === "string" && COLOR_RE.test(c)).slice(0, 8),
       lead: num(z.lead, 250, -2000, 2000),
       sound: z.sound !== false,
+      backdrop: ["halo", "cloud"].includes(z.backdrop) ? z.backdrop : null,
+      backdropStrength: num(z.backdropStrength, 70, 10, 100),
     }));
   }
 
@@ -229,6 +233,49 @@
       return [(l + r) / 2, (t + b) / 2, turned ? b - t : r - l, turned ? r - l : b - t];
     }
 
+    // A zone with a backdrop is drawn on a canvas of its own first. A black copy of it, spread out a little (halo) or a
+    // lot (cloud) and blurred, goes on the layer under it, so it follows the letters whatever the lyrics style draws.
+    const offs = new WeakMap();
+    const canvasOf = (st, k, w, h) => {
+      let c = offs.get(st)?.[k];
+      if (!c) { const m = offs.get(st) || {}; c = m[k] = document.createElement("canvas"); offs.set(st, m); }
+      if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+      const g = c.getContext("2d");
+      g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.filter = "none"; g.clearRect(0, 0, w, h);
+      return [c, g];
+    };
+    function withBackdrop(ctx, st, zw, zh, paint) {
+      const z = st.z, m = ctx.getTransform(), s = Math.max(0.25, Math.hypot(m.a, m.b));
+      const a = z.backdropStrength / 100, px = z.size * 3.4 * s; // the text's size, in canvas pixels
+      const halo = z.backdrop === "halo";
+      const spread = Math.max(1.5, px * (halo ? 0.05 : 0.2)), blur = Math.max(2, px * (halo ? 0.06 : 0.45));
+      // Room around the zone for the dark part, which reaches past it (text can fill a zone).
+      const pad = Math.ceil(spread + blur * 2), ow = Math.max(1, Math.ceil(zw * s)) + 2 * pad, oh = Math.max(1, Math.ceil(zh * s)) + 2 * pad;
+      const [off, o] = canvasOf(st, "text", ow, oh);
+      o.setTransform(s, 0, 0, s, pad, pad);
+      paint(o);
+      const [sil, g] = canvasOf(st, "dark", ow, oh);
+      g.filter = "brightness(0)"; // black, same alpha
+      for (let k = 0; k < 12; k++) { const t = k / 12 * 2 * Math.PI; g.drawImage(off, Math.cos(t) * spread, Math.sin(t) * spread); }
+      g.drawImage(off, 0, 0);
+      // A cloud: thin letters leave little to blur, so a blurred copy stacked a few times fills the shape in first.
+      let dark = sil;
+      if (!halo) {
+        const [fill, f] = canvasOf(st, "fill", ow, oh);
+        f.filter = `blur(${(spread * 0.7).toFixed(1)}px)`;
+        for (let k = 0; k < 5; k++) f.drawImage(sil, 0, 0);
+        dark = fill;
+      }
+      const x = -pad / s, w = ow / s, h = oh / s;
+      ctx.save();
+      ctx.globalAlpha *= Math.min(1, a * (halo ? 1.15 : 0.95));
+      ctx.filter = `blur(${(blur / s).toFixed(1)}px)`;
+      ctx.drawImage(dark, x, x, w, h);
+      if (!halo) ctx.drawImage(dark, x, x, w, h);
+      ctx.restore();
+      ctx.drawImage(off, x, x, w, h); // the text itself, crisp, on top
+    }
+
     function drawGroup(g, ctx, W, H) {
       if (hidden) return;
       const now = performance.now(), chosen = lyricZone(), v = info().view;
@@ -245,10 +292,12 @@
           ctx.restore();
         }
         const [cx, cy, zw, zh] = shownPart(z, W, H, v);
+        if (st.r ? st !== chosen : !st.shown && !st.from) continue; // nothing to draw
+        // Draws the zone's text with the zone's top left at 0, 0.
+        const paint = c => { if (st.r) st.r.draw(c, zw, zh); else { c.translate(zw / 2, zh / 2); drawText(c, st, zw, zh, now); } };
         ctx.save();
-        ctx.translate(cx, cy); ctx.rotate(-z.angle * DEG);
-        if (st.r) { if (st === chosen) { ctx.translate(-zw / 2, -zh / 2); st.r.draw(ctx, zw, zh); } }
-        else drawText(ctx, st, zw, zh, now);
+        ctx.translate(cx, cy); ctx.rotate(-z.angle * DEG); ctx.translate(-zw / 2, -zh / 2);
+        if (z.backdrop) withBackdrop(ctx, st, zw, zh, paint); else paint(ctx);
         ctx.restore();
       }
     }

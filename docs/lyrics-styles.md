@@ -230,6 +230,9 @@ wallpaper, as its monitor shows it:
 - On the side, set what the area shows and its depth (behind a scene layer, or on top). You can also give it a scene
   layer's effects, plus a font, size and angle. Lyrics areas also take styles, how often the style changes, colours
   and how early lyrics show. Title and artist areas take a colour, alignment, capitals and a shadow.
+- **Behind the text** makes an area readable on bright parts of the wallpaper: a dark glow around the letters, or a
+  soft dark cloud behind them, with a darkness slider. It follows whatever the area draws, every lyrics style included
+  (`backdrop`: "halo" or "cloud", `backdropStrength`: 10-100).
 - On a video, areas are drawn over the video (scenezones.js `flat()`, on a canvas in video.html): there are no layers,
   so depth and effects don't apply, and fonts are installed ones.
 - Every change shows on the wallpaper at once, with outlines. "Preview with made-up lyrics" plays a made-up song when

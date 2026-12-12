@@ -205,6 +205,10 @@ const TextZones = (() => {
     body.append(sliderRow(z.show === "lyrics" ? "Text size" : "Largest size", z.size || (z.show === "lyrics" ? 56 : 32), { min: 8, max: 160, step: 1, format: x => `${x} pt` },
       x => set("size", x, false)));
     body.append(sliderRow("Angle", z.angle || 0, { min: -180, max: 180, step: 1, format: x => `${x}°` }, x => { z.angle = x; draw(); apply(); }));
+    body.append(selectRow("Behind the text", [["", "Nothing"], ["halo", "Dark glow around the letters"], ["cloud", "Soft dark cloud"]], z.backdrop || "",
+      v => set("backdrop", v, true), "Makes the text easy to read on bright parts of the wallpaper."));
+    if (z.backdrop) body.append(sliderRow("Darkness", z.backdropStrength ?? 70, { min: 10, max: 100, step: 5, format: x => `${x}%` },
+      x => set("backdropStrength", x === 70 ? null : x, false)));
     if (z.show === "lyrics") {
       body.append(el("div", "dr-sec", "Lyrics"));
       const st = el("div", "zed-styles");
