@@ -108,17 +108,22 @@ of sound and is off in silence.
 
 The glow follows the loudness over seconds, so it never pulses. The beat is separate:
 
-- **Finding it** (`listenerOf`): an onset is the bass (bands 1-6, about 45-160 Hz) jumping up more than it usually
-  does. The onsets of the last 8 s suggest a tempo (60-187 BPM, leaning to 80-150) and where its beats fall; the beat
-  locks onto a suggestion that fits 75% of the onsets' strength and came three onsets running, then follows it,
-  nudged by every onset on its grid and trusted less for every one off it. It pulses on each beat of the grid (70 ms
-  early, as the sound reaches the page late) only while locked and trusted, with a beat heard in the last 2 s: random
-  bumps, a break or silence give nothing, and a steady song keeps its beat through a soft bar. When twice as slow
-  fits the drums nearly as well, it takes the slow one (other bass notes between beats don't double it). Tried only
-  on made-up drums (`tools/lyrics-preview.html?audio=fake`, and a Node run over 20 random patterns): steady kicks at
-  75-170 BPM lock within 4-8 s and pulse within ~20 ms of the beat; with loud random bass notes mixed in it sometimes
-  pulses every other beat or, for a slow song, also between beats; random bumps alone now and then lock for a few
-  seconds. Real songs are the test.
+- **Finding it** (`listenerOf`): the way beat trackers do, from how the sound repeats, not from single hits (a
+  loud mix barely dips between drum hits, and the bands reach the page only 16-30 times a second). Each new set of
+  bands gives an onset strength: how much the 64 bands rose. Every 500 ms the last 8 s of it give a tempo guess, the
+  lag (320-1000 ms, leaning to 80-150 BPM) where it repeats most, folded into 60-120 BPM (an 82 BPM song and its
+  double read the same; a 170 BPM song pulses on every other beat), and a phase, where a comb of that period catches
+  the most. It locks when guesses 2 and 4 s apart agree on the tempo and on where the beats fall, and most of the
+  hits land near those beats. Then it follows its own guess: every 500 ms it asks the newest sound whether it still
+  repeats at that tempo, and each of the last 3.5 s of beats finds its nearest hit, pulling the phase and the tempo
+  (a phase-locked loop). Lost trust (no beat, random bumps) lets go within a few seconds. It pulses on each beat (70 ms
+  early, as the sound reaches the page late) only while locked and trusted.
+  Tried on two recordings of a real song's bands (82 BPM; the installed version caught 4 beats in one and went double
+  speed in the other; this one pulses on the beat, 720-740 ms apart, all through one and in the other all but a
+  10 s stretch where the song's beat goes unclear) and on made-up drums
+  (`tools/lyrics-preview.html?audio=fake`, and Node runs over random patterns): 75-170 BPM, with jitter, missing hits
+  or random bass notes, lock within 5-10 s and pulse within ~15-45 ms of the drum; plain noise gives nothing, random
+  bumps alone now and then a few pulses; after the drums stop it keeps going for about 3 s.
 - **Showing it**: words that have landed kick a little (up to 8%) and flash a glow in the tint, loud styles most,
   calm ones barely; a held word rides it hardest. A text area's **Beat** setting: Off, Subtle (default) or Strong
   (`"beat": "off"|"strong"`); the fit leaves room for the biggest kick.

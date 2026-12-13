@@ -1232,99 +1232,148 @@
   // headphone volume peaks near 0.15), so it is relative to the song itself: the loudness of the last ~1.5 s (all bands)
   // against the loudest of the last ~45 s, 0 below three quarters of it, rising (squared) to 1 at it. It comes in over
   // the first 8 s of sound, and is 0 in silence. It moves slowly on purpose: no beat, no pulsing.
-  // { beat }: the kick drum's beat, 1 on each beat fading in ~110 ms. An onset is the bass (bands 1-6, about 45-160 Hz)
-  // jumping up more than it usually does (its rise over the mean rise plus 1.5 deviations, 200 ms apart at least).
-  // The onsets of the last 8 s suggest a tempo: the period (320-1000 ms, so 60-187 BPM) that most gaps between them are
-  // whole multiples of (a gap of n periods counts 1/n), leaning to 80-150 BPM, and where its beats fall (fit: the share
-  // of the last 6 s' onset strength within 50 ms of that grid, with 6 onsets or more); twice as slow when that fits
-  // nearly as well (the onsets between were other bass notes). The beat locks onto a suggestion
-  // that fits 75% or more (8 onsets in the window) and came 3 onsets running, then follows it: an onset within 45 ms of a beat pulls the grid a
-  // third of the way to it and raises the lock's trust (c), one off the grid lowers it (each by its strength against
-  // the usual onset), a suggestion half as fast (see above) or a much better fitting one replaces it; under 0.3 trust it lets go. Locked with trust 0.5 or
-  // more, 55% of the last 6 s' onset strength on its grid, and a beat heard in the last 2 s (or 3 beats), it pulses on every beat of the grid (a steady song keeps its
-  // beat through a soft bar), fully from 0.7, 70 ms early to make up for the sound reaching the page late. No lock (no
-  // steady drum, a break, silence): 0. { bpm, conf } for tests.
+  // { beat }: the music's beat, 1 on each beat fading in ~110 ms. Found the way beat trackers do, from how the sound
+  // repeats rather than from single hits (a loud mix barely dips between drum hits, and the bands arrive only 16-30
+  // times a second): the onset strength of each new set of bands is how much the 64 bands rose. Every 500 ms the last
+  // 8 s of it (a 10 ms grid, smoothed over 30 ms) give a guess: the tempo, the lag (320-1000 ms, leaning to 80-150 BPM,
+  // read between the steps) where it repeats most, folded into 60-120 BPM; and the phase, where a comb of that period
+  // (newer beats counting more) catches most. It locks when guesses 2 and 4 s apart agree on the tempo (5%) and the
+  // beats (12% of one), and most of the hits land near those beats. Locked, every 500 ms it asks the newest sound about
+  // its own tempo and phase (does it still repeat there, do hits still land there) and each of its beats of the last
+  // 3.5 s finds its nearest hit, pulling the phase and the tempo (a phase-locked loop); failing, trust drops and under
+  // 0.3 it lets go. Locked with trust 0.5 or more and sound playing, it pulses on every beat, fully from 0.7, 70 ms
+  // early as the sound reaches the page late. { bpm, conf } for tests.
   const listeners = new WeakMap();
   function listenerOf(get) {
     if (typeof get !== "function") return null;
     if (listeners.has(get)) return listeners.get(get);
     let last = -1, slow = 0, top = 0, heard = 0, out = { loud: 0, beat: 0 };
-    let sig = -1, bass0 = 0, fm = 0, fv = 0, lastOn = -1e9, ons = [], sAvg = 0, lock = null, seen = null, again = 0;
-    const fitOf = (per, ph0, now) => {
-      let on = 0, all = 0, n = 0;
-      for (const x of ons) if (now - x.t < 6000) { const y = ((x.t - ph0) % per + per) % per; n++; all += x.s; if (Math.min(y, per - y) < 50) on += x.s; }
-      return n >= 6 ? on / Math.max(1e-6, all) : 0;
-    };
-    const suggest = now => {
-      let best = 0, per = 0;
-      for (let P = 320; P <= 1000; P += 5) {
-        let sc = 0;
-        for (let i = 0; i < ons.length; i++) for (let j = i + 1; j < ons.length && ons[j].t - ons[i].t < 4200; j++) {
-          const d = ons[j].t - ons[i].t, n = Math.round(d / P);
-          if (n < 1 || n > 8) continue;
-          const e = d - n * P; sc += Math.exp(-e * e / 1250) / n;
+    let sig = -1, prevB = null, env = [], lastEst = -1e9, hist = [], lock = null, last1 = null;
+    const WIN = 8000, N = WIN / 10, TOL = 0.05, C0 = 3, S0 = 2.5, SH = 0.45;
+    const fold = per => { while (per < 500) per *= 2; while (per >= 1000) per /= 2; return per; };
+    // The last 8 s, ready to ask: how much does it repeat after lag (10 ms steps, fractional), and how much of it lands
+    // on a comb of that period at each phase.
+    const look = now => {
+      if (env.length < 40) return null;
+      const t0 = now - WIN, g = new Float32Array(N), sm = new Float32Array(N);
+      const mean = env.reduce((x, e) => x + e[1], 0) / env.length;
+      for (const [t, v] of env) { const i = Math.round((t - t0) / 10); if (i >= 0 && i < N) g[i] += Math.max(0, v - mean); }
+      for (let i = 0; i < N; i++) for (let j = -3; j <= 3; j++) { const k = i + j; if (k >= 0 && k < N && g[k]) sm[i] += g[k] * (1 - Math.abs(j) / 4); }
+      let e0 = 0; for (let i = 0; i < N; i++) e0 += sm[i] * sm[i];
+      if (e0 <= 0) return null;
+      const ac1 = lag => { let x = 0; for (let i = 0; i + lag < N; i++) x += sm[i] * sm[i + lag]; return x / e0 * N / (N - lag); };
+      const ac = lag => { const l = Math.floor(lag), f = lag - l; return ac1(l) * (1 - f) + (f ? ac1(l + 1) * f : 0); };
+      let base = 0;
+      for (let lag = 32; lag <= 100; lag++) base += ac1(lag) * Math.exp(-Math.pow(Math.log2(lag / 52), 2) / 0.5);
+      base /= 69;
+      // the comb at each phase (0..lag-1, 10 ms steps), newer beats counting more: [best phase, best, mean]
+      const comb = lag => {
+        let bp = 0, bs = -1, ss = 0; const n = Math.round(lag);
+        for (let ph = 0; ph < n; ph++) {
+          let x = 0;
+          for (let j = 0, w = 1; ; j++, w *= 0.85) { const i = Math.round(N - 1 - ph - j * lag); if (i < 1) break; x += (sm[i] + 0.5 * (sm[i - 1] + (sm[i + 1] || 0))) * w; }
+          ss += x; if (x > bs) { bs = x; bp = ph; }
         }
-        sc *= Math.exp(-Math.pow(Math.log2(P / 520), 2) / 0.5);
-        if (sc > best) { best = sc; per = P; }
-      }
-      if (!per) return null;
-      let cx = 0, cy = 0;
-      for (const x of ons) { const a = 2 * Math.PI * (x.t % per) / per, w = x.s * (1 - (now - x.t) / 10000); cx += Math.cos(a) * w; cy += Math.sin(a) * w; }
-      const ph0 = ((Math.atan2(cy, cx) / (2 * Math.PI)) * per + per) % per, fit = fitOf(per, ph0, now);
-      // Twice as slow fits nearly as well (within 0.12): the onsets between were other notes; take the slow one.
-      if (per * 2 <= 1000) {
-        const a = fitOf(per * 2, ph0, now), b = fitOf(per * 2, ph0 + per, now);
-        if (Math.max(a, b) >= fit - 0.12) return { per: per * 2, ph0: a >= b ? ph0 : ph0 + per, fit: Math.max(a, b) };
-      }
-      return { per, ph0, fit };
+        return { ph: bp, best: bs, mean: ss / n, at: ph => { let x = 0; for (let j = 0, w = 1; ; j++, w *= 0.85) { const i = Math.round(N - 1 - ph - j * lag); if (i < 1) break; x += (sm[i] + 0.5 * (sm[i - 1] + (sm[i + 1] || 0))) * w; } return x; } };
+      };
+      return { ac, ac1, base, comb, sm, t0 };
     };
-    const onset = (now, s) => {
-      ons.push({ t: now, s }); ons = ons.filter(x => now - x.t < 8000);
-      sAvg = sAvg ? sAvg + (s - sAvg) * 0.1 : s;
-      const w = Math.min(1.5, s / sAvg);
-      if (lock) {
-        const y = ((now - lock.ph0) % lock.per + lock.per) % lock.per, err = y > lock.per / 2 ? y - lock.per : y;
-        if (Math.abs(err) < 45) { lock.c += (1 - lock.c) * 0.2 * Math.min(1, w); lock.ph0 += err / 3; lock.onAt = now; }
-        else lock.c -= lock.c * 0.15 * w;
-        if (lock.c < 0.3) lock = null;
-        else lock.fit = fitOf(lock.per, lock.ph0, now);
+    // Its own guess at the tempo: the lag that repeats most (320-1000 ms, leaning to 80-150 BPM, read between the 10 ms
+    // steps), half as fast when that repeats nearly as much, then folded into 500-1000 ms (60-120 BPM: an 82 BPM song
+    // and its 164 read the same, a 170 BPM song pulses on every other beat).
+    const guess = (lk, now) => {
+      let best = 0, bl = 0;
+      for (let lag = 32; lag <= 100; lag++) { const v = lk.ac1(lag) * Math.exp(-Math.pow(Math.log2(lag / 52), 2) / 0.5); if (v > best) { best = v; bl = lag; } }
+      if (!bl || bl === 32 || bl === 100) return null;
+      // the peak's centre (frames come every 30-60 ms, so one beat apart is several lags wide)
+      const r = Math.max(2, Math.round(bl * 0.07)), lo = Math.max(32, bl - r), hi = Math.min(100, bl + r);
+      let m = Infinity; for (let l = lo; l <= hi; l++) m = Math.min(m, lk.ac1(l));
+      let sw = 0, sl = 0; for (let l = lo; l <= hi; l++) { const v = lk.ac1(l) - m; sw += v; sl += v * l; }
+      const lag = fold((sw > 0 ? sl / sw : bl) * 10) / 10;
+      const c = lk.comb(lag);
+      return { per: lag * 10, beatAt: now - c.ph * 10, contrast: lk.ac(lag) / Math.max(1e-6, lk.base), sharp: c.best / Math.max(1e-6, c.mean), t: now };
+    };
+    const near = (a, b) => Math.abs(a - b) <= b * TOL;
+    const inPhase = (a, b, per) => { const y = ((a - b) % per + per) % per; return Math.min(y, per - y) <= per * 0.12; };
+    // A phase-locked loop on the hits themselves: each beat it says in the last 3.5 s (not the newest 100 ms) looks for
+    // the strongest hit within 15% of a beat; err: their weighted mean error (ms, + late). share: how much of all the
+    // hits of those 3.5 s land within 15% of a beat (on a steady beat most do; random bumps, about a third).
+    const hits = (lk, per, ph, now) => {
+      const { sm, t0 } = lk, win = per * 0.15, from = Math.max(t0 + 10, now - 3500), to = now - 100;
+      let se = 0, sw = 0, n = 0, inside = 0, all = 0;
+      for (let t = from; t <= to; t += 10) { const i = Math.round((t - t0) / 10); if (i > 0 && i < N) all += sm[i]; }
+      for (let b = ph + Math.floor((to - ph) / per) * per; b > from; b -= per) {
+        let bx = 0, bt = 0;
+        for (let t = Math.max(from, b - win); t <= Math.min(to, b + win); t += 10) {
+          const i = Math.round((t - t0) / 10);
+          if (i > 0 && i < N) { inside += sm[i]; if (sm[i] > bx) { bx = sm[i]; bt = t; } }
+        }
+        if (bx > 0) { se += (bt - b) * bx; sw += bx; n++; }
       }
-      if (ons.filter(x => now - x.t < 6000).length < 8) return;
-      const c = suggest(now);
-      if (!c) return;
-      again = seen && Math.abs(c.per - seen) <= seen * 0.02 ? again + 1 : 0; seen = c.per; // the same tempo suggested again
-      if (lock && Math.abs(c.per - lock.per) <= lock.per * 0.02) lock.per += (c.per - lock.per) * 0.2; // the same tempo, a little finer
-      else if (lock && Math.abs(c.per - 2 * lock.per) <= lock.per * 0.04) lock = { ...lock, per: c.per, ph0: c.ph0, fit: c.fit }; // half as fast fits as well
-      else if (lock && c.fit >= 0.75 && c.fit > fitOf(lock.per, lock.ph0, now) + 0.25) lock = null; // a much better one
-      if (!lock && c.fit >= 0.75 && again >= 2) lock = { per: c.per, ph0: c.ph0, c: c.fit, fit: c.fit, onAt: now };
+      return { err: sw ? se / sw : 0, share: all ? inside / all : 0, n };
+    };
+    const track = now => {
+      const lk = look(now), e = lk && guess(lk, now);
+      last1 = e;
+      const good = e && e.contrast >= C0 && e.sharp >= S0;
+      hist.push(good ? e : null);
+      if (hist.length > 9) hist.shift();
+      if (lock) {
+        // the lock's own tempo and phase, asked of the newest sound: does it still repeat at that lag, and do the beats
+        // still land where it says (or near: follow them)?
+        const lag = lock.per / 10, c = lk && lk.comb(lag);
+        const ph = c ? Math.round(((now - lock.ph) % lock.per + lock.per) % lock.per / 10) : 0, n = Math.round(lag), w = Math.round(lag * 0.15);
+        let bx = -1, bj = 0;
+        if (c) for (let j = -w; j <= w; j++) { const x = c.at(((ph + j) % n + n) % n); if (x > bx) { bx = x; bj = j; } }
+        const ok = c && lk.ac(lag) / Math.max(1e-6, lk.base) >= C0 * 0.8 && bx >= Math.max(c.mean * S0 * 0.8, c.best * 0.6) && (lock.sh += ((c ? hits(lk, lock.per, lock.ph, now).share : 0) - lock.sh) * 0.3) >= SH;
+        if (ok) {
+          lock.c += (1 - lock.c) * 0.25;
+          const h = hits(lk, lock.per, lock.ph, now);
+          if (h.n) {
+            lock.ph += h.err * 0.35;
+            lock.per = Math.max(500, Math.min(1000, lock.per + h.err * 0.05));
+          }
+        } else {
+          lock.c -= lock.c * 0.2;
+          if (lock.c < 0.3) lock = null;
+        }
+      }
+      // A lock needs the same tempo, with the beats where it said, in guesses 2 and 4 s apart (half their sound new).
+      if (!lock && good && hist.length === 9) {
+        const a = hist[4], b = hist[0];
+        if (a && b && near(a.per, e.per) && near(b.per, e.per) && inPhase(e.beatAt, a.beatAt, e.per) && inPhase(e.beatAt, b.beatAt, e.per) && hits(lk, e.per, e.beatAt, now).share >= SH + 0.05) lock = { per: e.per, ph: e.beatAt, c: 0.6, sh: SH + 0.1 };
+      }
     };
     const at = now => {
       if (now - last < 12) return out;
       const sp = get(), dt = last < 0 ? 33 : Math.min(250, now - last); last = now;
       if (!sp || !sp.left || !sp.right) return (out = { loud: 0, beat: 0 });
-      let all = 0, bass = 0;
+      let all = 0;
       for (let i = 0; i < 64; i++) all += sp.left[i] + sp.right[i];
-      for (let i = 1; i <= 6; i++) bass += sp.left[i] + sp.right[i];
-      all /= 128; bass /= 12;
+      all /= 128;
       slow += (all - slow) * (1 - Math.exp(-dt / 1500));
       top = Math.max(slow, top * Math.exp(-dt / 45000));
       heard = slow < 0.004 ? 0 : heard + dt;
       const x = slow < 0.004 ? 0 : clamp01((slow - 0.75 * top) / (0.25 * top));
-      if (all !== sig) { // new bands from the host (it sends ~32 a second; frames between repeat them)
+      if (all !== sig) { // new bands from the host (frames between repeat them)
         sig = all;
-        const flux = Math.max(0, bass - bass0); bass0 = bass;
-        if (flux > fm + 1.5 * Math.sqrt(fv) + 0.02 && now - lastOn > 200 && bass > 0.08) { lastOn = now; onset(now, flux); }
-        fm += (flux - fm) * 0.08; fv += ((flux - fm) ** 2 - fv) * 0.08;
+        const b = new Float32Array(64);
+        let f = 0;
+        for (let i = 0; i < 64; i++) { b[i] = (sp.left[i] + sp.right[i]) / 2; if (prevB) f += Math.max(0, b[i] - prevB[i]); }
+        if (prevB) env.push([now, f / 64]);
+        prevB = b;
+        while (env.length && now - env[0][0] >= WIN) env.shift();
       }
+      if (now - lastEst >= 500) { lastEst = now; track(now); }
       let beat = 0;
-      const on = lock && lock.c >= 0.5 && lock.fit >= 0.55 && now - lock.onAt < Math.max(2000, 3 * lock.per) && slow >= 0.004;
+      const on = lock && lock.c >= 0.5 && slow >= 0.004;
       if (on) {
-        const y = ((now + 70 - lock.ph0) % lock.per + lock.per) % lock.per;
+        const y = ((now + 70 - lock.ph) % lock.per + lock.per) % lock.per;
         beat = Math.exp(-y / 110) * clamp01((lock.c - 0.45) / 0.25);
       }
       return (out = { loud: x * x * clamp01(heard / 8000), beat, bpm: on ? Math.round(60000 / lock.per) : 0, conf: lock ? lock.c : 0 });
     };
-    const L = { at, debug: () => ({ slow, top, lock: lock && { ...lock }, onsets: ons.length }) };
+    const L = { at, debug: () => ({ slow, top, lock: lock && { ...lock }, est: last1 && { ...last1 } }) };
     listeners.set(get, L);
     return L;
   }
