@@ -111,7 +111,7 @@ const Program = (() => {
       v => send({ audio: { source: v || null } }),
       audio.spotifyOnlyWorks
         ? "While Spotify plays, scenes and the lyrics follow only its sound and ignore videos, games and calls; 4 seconds after it stops, everything again. Only Spotify: still while Spotify plays nothing on this PC."
-        : "Hearing Spotify on its own needs a newer Windows (10 build 20348 or 11); until then they hear everything."));
+        : "Hearing Spotify on its own needs Windows 11; on this Windows they hear everything."));
     body.append(switchRow("Mute while other apps play sound", d.muteWhenOtherSound, v => send({ muteWhenOtherSound: v }),
       "Spotify, a video, a game: wallpapers go quiet while anything else is heard, and come back 3 seconds after it stops. Visualisers still follow the music."));
     body.append(el("div", "dr-note", ""));
