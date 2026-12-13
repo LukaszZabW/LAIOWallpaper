@@ -45,12 +45,12 @@ internal static class WordTimings
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"{title}\0{artist}\0{string.Join("\n", lines)}")))[..24].ToLowerInvariant();
 
     /// <summary>The words' times for these lines (null per line where none fit; null altogether when there are none,
-    /// or LRCLIB can't be reached: that is not cached, so the next play asks again).</summary>
-    public static async Task<(Timed?[]? Lines, bool Fresh)> GetAsync(string key, string title, string artist, long durationMs,
+    /// or LRCLIB can't be reached: Reached false, not cached, so the caller asks again later).</summary>
+    public static async Task<(Timed?[]? Lines, bool Fresh, bool Reached)> GetAsync(string key, string title, string artist, long durationMs,
         IReadOnlyList<(long T, string W)> lines, CancellationToken stop)
     {
         var file = Path.Combine(Dir, key + ".json");
-        if (Read(file, lines.Count) is { } cached) return (cached.Lines, false);
+        if (Read(file, lines.Count) is { } cached) return (cached.Lines, false, true);
         Timed?[]? best = null; double bestScore = 0; bool reached = false;
         foreach (var (t, a) in Queries(title, artist))
         {
@@ -76,9 +76,9 @@ internal static class WordTimings
             }
             if (best != null) break;
         }
-        if (!reached) return (null, false);
+        if (!reached) return (null, false, false);
         Write(file, best);
-        return (best, true);
+        return (best, true, true);
     }
 
     /// <summary>Timed lines from LRCLIB for a song whose Spotify lyrics have none: Lines (ms from the song's start, text;
@@ -90,13 +90,13 @@ internal static class WordTimings
 
     /// <summary>The timed lines for a song Spotify has only untimed lyrics for (null: no entry that is surely this
     /// recording). spotifyText: Spotify's lines, most of which the entry must have. Kept in memory only (lyrics are never
-    /// written to disk); null with Fresh false when LRCLIB can't be reached, so the next event asks again.</summary>
-    public static async Task<(Filled? Lines, bool Fresh)> LinesAsync(string title, string artist, long durationMs,
+    /// written to disk); null with Reached false when LRCLIB can't be reached, so the caller asks again later.</summary>
+    public static async Task<(Filled? Lines, bool Fresh, bool Reached)> LinesAsync(string title, string artist, long durationMs,
         IReadOnlyList<string> spotifyText, CancellationToken stop)
     {
-        if (durationMs <= 0) return (null, false);
+        if (durationMs <= 0) return (null, false, true);
         var key = $"{title}\0{artist}\0{durationMs / 1000}\0{string.Join("\n", spotifyText)}";
-        lock (filled) if (filled.TryGetValue(key, out var had)) return (had, false);
+        lock (filled) if (filled.TryGetValue(key, out var had)) return (had, false, true);
         var want = spotifyText.Select(Norm).Where(n => n.Length >= 4).Distinct().ToList();
         var cands = new List<(Filled F, double Match, long Diff, int Timed, long First, long Last)>(); bool reached = false;
         foreach (var (t, a) in Queries(title, artist))
@@ -148,9 +148,9 @@ internal static class WordTimings
             long mf = Med(top.Select(c => c.First)), ml = Med(top.Select(c => c.Last));
             best = top.OrderBy(c => (Math.Abs(c.First - mf) + Math.Abs(c.Last - ml)) / 250).ThenByDescending(c => c.Timed).First().F;
         }
-        if (!reached) return (null, false);
+        if (!reached) return (null, false, false);
         lock (filled) { if (filled.Count >= 64) filled.Clear(); filled[key] = best; }
-        return (best, true);
+        return (best, true, true);
     }
 
     static string Norm(string s) => string.Concat(s.Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant));

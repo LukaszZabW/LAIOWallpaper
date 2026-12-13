@@ -38,6 +38,16 @@ internal sealed class SongFeed : IDisposable
     string? fillKey;            // the untimed song that fill is for
     JsonArray? fill;            // its timed lines from LRCLIB ({t, w, d?, e?}; null: none)
     string? filling;            // the untimed song being looked up
+    string? failedKey;          // a lookup (words or lines) that couldn't reach LRCLIB, and when: asked again after
+    DateTime failedAt;          // RetryAfter, on the next event (the extension sends one at least every 30 s)
+    static readonly TimeSpan RetryAfter = TimeSpan.FromSeconds(25);
+    string trackUri = "";       // the song's Spotify id, when the source sends it: another version of a song with the
+                                // same title and artist is another song (its lyrics and times differ)
+    DateTime heardAt;           // when the last event came (UTC), from either source
+    System.Threading.Timer? quiet;
+    // Playing, and nothing heard for this long (the extension sends at least every 30 s while playing), or well past
+    // the song's end: Spotify has gone (quit, crashed, the PC slept), so the song is taken as stopped.
+    static readonly TimeSpan GoneAfter = TimeSpan.FromSeconds(95);
 
     /// <summary>Look words' times and untimed songs' lines up on LRCLIB (the config's "lyricsLookups").</summary>
     public bool Lookups { get; set; } = true;
@@ -63,11 +73,28 @@ internal sealed class SongFeed : IDisposable
         run = new CancellationTokenSource();
         if (url != null) _ = RunAsync($"{url}/api/spotify/stream", run.Token);
         if (songPort > 0) Listen(songPort, run.Token);
+        quiet = new System.Threading.Timer(_ => ui.Post(__ => CheckGone(), null), null, 15_000, 15_000);
+    }
+
+    // On the UI thread: a song still "playing" with its source gone silent stops (pages hide it).
+    void CheckGone()
+    {
+        if (run == null || last == null || last["playing"]?.GetValue<bool>() != true) return;
+        var now = DateTime.UtcNow;
+        long dur = (long?)last["durationMs"] ?? 0, pos = (long?)last["progressMs"] ?? 0;
+        // (silence counts only once the extension posts here: a server's feed may send only changes)
+        bool silent = heardLocal && now - heardAt > GoneAfter, over = dur > 0 && pos + (now - anchor).TotalMilliseconds > dur + 15_000;
+        if (!silent && !over) return;
+        last["progressMs"] = Math.Min(dur > 0 ? dur : long.MaxValue, pos + (long)(now - anchor).TotalMilliseconds);
+        last["playing"] = false; anchor = now;
+        Log.Write($"song feed: nothing heard for {(int)(now - heardAt).TotalSeconds} s; taken as stopped");
+        broadcast(Message());
     }
 
     public void Stop()
     {
         run?.Cancel(); run?.Dispose(); run = null; server = null; port = 0; lookingUp = null; filling = null;
+        quiet?.Dispose(); quiet = null; trackUri = ""; failedKey = null;
         try { listener?.Stop(); } catch { }
         listener = null;
         if (last != null) { last = null; broadcast(Message()); } // widgets fade out
@@ -189,6 +216,7 @@ internal sealed class SongFeed : IDisposable
     {
         if (run == null) return;
         if (fromExtension) LastHeard = DateTime.UtcNow;
+        heardAt = DateTime.UtcNow;
         if (fromExtension && !heardLocal) { heardLocal = true; Log.Write("song feed: the Spotify extension is sending here"); }
         JsonNode? n;
         try { n = JsonNode.Parse(json); } catch (JsonException) { return; }
@@ -222,7 +250,10 @@ internal sealed class SongFeed : IDisposable
                 if (t <= now.AddSeconds(5) && now - t < TimeSpan.FromMilliseconds(Math.Max(Num("durationMs"), 0) + 10000)) at = t > now ? now : t;
             }
         }
-        bool newSong = last == null || (string?)last["title"] != Str("name") || (string?)last["artist"] != Str("artist");
+        string uri = Str("uri");
+        bool newSong = last == null || (string?)last["title"] != Str("name") || (string?)last["artist"] != Str("artist")
+            || uri.Length > 0 && trackUri.Length > 0 && uri != trackUri;
+        if (uri.Length > 0) trackUri = uri;
         // The Spotify extension sends a song's first event before its lyrics and a "lyrics_update" once they are in;
         // an event without lyrics for the same song keeps the ones it has.
         bool gotLyrics = lines.Count > 0;
@@ -249,23 +280,29 @@ internal sealed class SongFeed : IDisposable
         string title = (string?)s["title"] ?? "", artist = (string?)s["artist"] ?? "";
         var key = WordTimings.KeyOf(title, artist, lines.Select(l => l.Item2).ToList());
         if (key == wordsKey) { Apply(s, la); return; }
-        if (key == lookingUp || run == null) return;
+        if (key == lookingUp || run == null || key == failedKey && DateTime.UtcNow - failedAt < RetryAfter) return;
         lookingUp = key;
         var stop = run.Token;
         long duration = (long?)s["durationMs"] ?? 0;
         _ = Task.Run(async () =>
         {
-            (WordTimings.Timed?[]? Lines, bool Fresh) r;
+            (WordTimings.Timed?[]? Lines, bool Fresh, bool Reached) r;
             try { r = await WordTimings.GetAsync(key, title, artist, duration, lines, stop); }
-            catch (Exception ex) when (ex is not OperationCanceledException) { Log.Write($"song feed: word times: {ex.GetType().Name}"); r = (null, false); }
+            catch (Exception ex) when (ex is not OperationCanceledException) { Log.Write($"song feed: word times: {ex.GetType().Name}"); r = (null, false, false); }
             catch (OperationCanceledException) { return; }
             ui.Post(_ =>
             {
                 if (lookingUp != key || stop.IsCancellationRequested) return;
-                lookingUp = null; wordsKey = key; words = r.Lines;
+                lookingUp = null;
+                // LRCLIB not reached: not taken as an answer, asked again on an event after RetryAfter.
+                if (!r.Reached) { failedKey = key; failedAt = DateTime.UtcNow; Log.Write("song feed: word times: LRCLIB not reached; will ask again"); return; }
+                wordsKey = key; words = r.Lines;
                 int n = words?.Count(w => w != null) ?? 0;
                 if (r.Fresh || n > 0) Log.Write($"song feed: word times for {n} of {lines.Count} lines{(r.Fresh ? "" : " (cached)")}");
-                if (last != null && last["from"] == null && last["lines"] is JsonArray now && n > 0) { Apply(last, now); broadcast(Message()); }
+                // (only to the song looked up: playback may have moved on to another song with as many lines)
+                if (last != null && last["from"] == null && last["lines"] is JsonArray now && n > 0
+                    && WordTimings.KeyOf((string?)last["title"] ?? "", (string?)last["artist"] ?? "", now.Select(l => (string?)l?["w"] ?? "").ToList()) == key)
+                { Apply(last, now); broadcast(Message()); }
             }, null);
         }, stop);
     }
@@ -280,7 +317,7 @@ internal sealed class SongFeed : IDisposable
         if (!Lookups) return;
         var key = FillKeyOf(s, spotifyLines);
         if (key == fillKey) { UseFill(s); return; }
-        if (key == filling || run == null) return;
+        if (key == filling || run == null || key == failedKey && DateTime.UtcNow - failedAt < RetryAfter) return;
         filling = key;
         var stop = run.Token;
         string title = (string?)s["title"] ?? "", artist = (string?)s["artist"] ?? "";
@@ -288,14 +325,16 @@ internal sealed class SongFeed : IDisposable
         var text = spotifyLines.Select(l => (string?)l?["w"] ?? "").ToList();
         _ = Task.Run(async () =>
         {
-            (WordTimings.Filled? Lines, bool Fresh) r;
+            (WordTimings.Filled? Lines, bool Fresh, bool Reached) r;
             try { r = await WordTimings.LinesAsync(title, artist, duration, text, stop); }
-            catch (Exception ex) when (ex is not OperationCanceledException) { Log.Write($"song feed: timed lines: {ex.GetType().Name}"); r = (null, false); }
+            catch (Exception ex) when (ex is not OperationCanceledException) { Log.Write($"song feed: timed lines: {ex.GetType().Name}"); r = (null, false, false); }
             catch (OperationCanceledException) { return; }
             ui.Post(_ =>
             {
                 if (filling != key || stop.IsCancellationRequested) return;
-                filling = null; fillKey = key; fill = null;
+                filling = null;
+                if (!r.Reached) { failedKey = key; failedAt = DateTime.UtcNow; Log.Write("song feed: timed lines: LRCLIB not reached; will ask again"); return; }
+                fillKey = key; fill = null;
                 if (r.Lines is { } f)
                 {
                     fill = new JsonArray();

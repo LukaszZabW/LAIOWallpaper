@@ -1858,8 +1858,7 @@
               const q = lookOf(i), b = (meas.font = fontOf(r.px * size(i), q ? q.font : fam, q ? q.weight : weight), meas.measureText(words[i]));
               m = Math.max(m, down ? b.actualBoundingBoxDescent ?? r.px * 0.35 : b.actualBoundingBoxAscent ?? r.px * 0.35);
             }
-            meas.textBaseline = "alphabetic";
-            return m;
+            return m; // (meas stays on "middle", as every word's ink is measured)
           };
           const items = []; let y = -total / 2, lastX = 0, lastW = 0, tagX = null, more = 0;
           const firstX = first >= 0 ? xOf(rows[first], first) : 0;
@@ -2057,6 +2056,16 @@
     // all by 2.6 s; "teleport": all
     // at once, glitching out, within 0.3 s. Words a music break had taken stay gone. Returns whether any is left.
     let past = null;
+    // A word shown until its block's end (in a word-at-a-time style, the block's last word), while the block is drawn
+    // on past that end (a music break, a hand-over): the same word with its end moved to t1, so it stays until it
+    // leaves rather than vanishing as the next line's time comes.
+    const stays = new WeakMap();
+    function stayTo(it, end0, t1) {
+      if (it.end == null || it.end < end0 - 1 || it.end >= t1) return it;
+      let c = stays.get(it);
+      if (!c || c.end !== t1) { c = { ...it, end: t1 }; stays.set(it, c); }
+      return c;
+    }
     function drawPast(ctx, W, H, ci, at, how, part) {
       const song = getSong();
       if (!song || !song.playing || !Array.isArray(song.lines) || !song.lines.length) return false;
@@ -2092,7 +2101,7 @@
           for (const v of evs) if (v.t <= at) ev = v;
           if (ev && ev.out && left.has(it)) left.set(it, Math.min(left.get(it), ev.t));
         }
-        past = { k, st: { ...st, t1: Math.max(st.t1, at + 4000) }, left, kind: tele ? "glitch" : leaveKind(st.name, st.S), at };
+        past = { k, st: { ...st, t1: Math.max(st.t1, at + 4000) }, end0: st.t1, left, kind: tele ? "glitch" : leaveKind(st.name, st.S), at };
       }
       if (past.gone) return false;
       const ms = nowMs(), st = past.st;
@@ -2104,10 +2113,10 @@
       ctx.translate(-st.cx, -st.cy);
       let any = false;
       for (const it of st.items) {
-        const a0 = look(st, it, ms), a = a0 && leaveLook(a0, it, ms, past.left.get(it), past.kind);
+        const w = stayTo(it, past.end0, st.t1), a0 = look(st, w, ms), a = a0 && leaveLook(a0, w, ms, past.left.get(it), past.kind);
         if (!a) { if (ms < past.left.get(it)) any = true; continue; }
         any = true;
-        paintItem(ctx, st, it, a, ms, { loud: 0 });
+        paintItem(ctx, st, w, a, ms, { loud: 0 });
       }
       ctx.restore();
       return any;
@@ -2140,8 +2149,8 @@
       for (let it of st.items) {
         let a;
         const ev = B && lastEvent(B, it, ms);
-        if (!ev) a = look(sx, it, ms);
-        else if (ev.out) { it = ev.base; const a0 = look(sx, it, ms); a = a0 && leaveLook(a0, it, ms, ev.t, st.brk.state.kind); }
+        if (!ev) { if (B) it = stayTo(it, st.t1, sx.t1); a = look(sx, it, ms); }
+        else if (ev.out) { it = stayTo(ev.base, st.t1, sx.t1); const a0 = look(sx, it, ms); a = a0 && leaveLook(a0, it, ms, ev.t, st.brk.state.kind); }
         else { it = ev.again; a = look(sx, it, ms); } // back: the word again, its entrance from then
         if (!a) continue;
         paintItem(ctx, sx, it, it.word === newest ? onBeat(a, it, ms, env, bk) : a, ms, snd);

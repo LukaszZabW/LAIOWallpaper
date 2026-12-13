@@ -174,9 +174,12 @@
         const prev = old[i];
         const same = prev && prev.z.show === z.show && JSON.stringify([prev.z.font, prev.z.size, prev.z.styles, prev.z.mix, prev.z.colors, prev.z.sound, prev.z.held, prev.z.beat, prev.z.breaks])
           === JSON.stringify([z.font, z.size, z.styles, z.mix, z.colors, z.sound, z.held, z.beat, z.breaks]);
-        const st = { z, g, missing, shown: prev?.shown ?? "", from: prev?.from ?? "", at: prev?.at ?? 0 };
+        // A renderer kept for the same look reads its clock through `clock`, so a new "Show early" (lead) applies at once.
+        const clock = same && prev.clock ? prev.clock : { z };
+        clock.z = z;
+        const st = { z, g, missing, clock, shown: prev?.shown ?? "", from: prev?.from ?? "", at: prev?.at ?? 0 };
         if (z.show === "lyrics") st.r = same && prev.r ? prev.r : window.LaioLyrics.renderer(
-          { size: z.size, family: () => family(z.font), colors: z.colors, styles: z.styles, mix: z.mix, audio: z.sound ? hear : null, held: z.held, beat: z.beat, breaks: z.breaks }, cur, () => pos(z));
+          { size: z.size, family: () => family(z.font), colors: z.colors, styles: z.styles, mix: z.mix, audio: z.sound ? hear : null, held: z.held, beat: z.beat, breaks: z.breaks }, cur, () => pos(clock.z));
         return st;
       });
       dirty = true;
