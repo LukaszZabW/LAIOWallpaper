@@ -17,8 +17,9 @@ namespace LAIOWallpaper.Host;
 /// text differs, get null and keep lyricsengine.js's estimate. Looked up once per song and lyrics, and cached on disk
 /// (only times, never lyrics; a miss for a week). What plays is never logged.
 /// For a song whose Spotify lyrics have no times (UNSYNCED), LinesAsync takes the timed lines themselves from LRCLIB
-/// ("syncedLyrics"), only from an entry as long as the song (within 2 s) whose text has most of Spotify's lines; those
-/// are kept in memory only, never on disk.
+/// ("syncedLyrics"), only from an entry as long as the song (within 2 s) whose text has most of Spotify's lines and
+/// whose lines all fall within the song, preferring the one that agrees with the other uploads; those are kept in
+/// memory only, never on disk.
 /// </summary>
 internal static class WordTimings
 {
@@ -97,7 +98,7 @@ internal static class WordTimings
         var key = $"{title}\0{artist}\0{durationMs / 1000}\0{string.Join("\n", spotifyText)}";
         lock (filled) if (filled.TryGetValue(key, out var had)) return (had, false);
         var want = spotifyText.Select(Norm).Where(n => n.Length >= 4).Distinct().ToList();
-        Filled? best = null; (double, long, int) bestRank = default; bool reached = false;
+        var cands = new List<(Filled F, double Match, long Diff, int Timed, long First, long Last)>(); bool reached = false;
         foreach (var (t, a) in Queries(title, artist))
         {
             JsonArray? results;
@@ -116,7 +117,11 @@ internal static class WordTimings
                 long diff = (long)Math.Abs(secs * 1000 - durationMs);
                 if (secs <= 0 || diff > FillSlackMs) continue; // another version (or unknown): its times would be wrong
                 var lines = ParseLrc(o["syncedLyrics"]!.GetValue<string>());
-                if (lines.Count(l => Norm(l.W).Length > 0) < 3) continue;
+                var sung = lines.Where(l => Norm(l.W).Length > 0).ToList();
+                if (sung.Count < 3) continue;
+                // Timed to something else (some uploads run their lines past the song's end, or crammed into its
+                // start): every line must be sung within the song.
+                if (sung[^1].T > durationMs + FillSlackMs) continue;
                 double match = 1;
                 if (want.Count > 0)
                 {
@@ -127,12 +132,21 @@ internal static class WordTimings
                 var words = new Timed?[lines.Count];
                 if (o["lyricsfile"]?.GetValueKind() == JsonValueKind.String && Parse(o["lyricsfile"]!.GetValue<string>()) is { } run)
                     words = Fit(lines, run, out _);
-                int timed = words.Count(w => w != null);
-                // The text first, then the length; word times only between entries alike in both.
-                var rank = (Math.Round(match, 1), -diff / 500, timed);
-                if (best == null || rank.CompareTo(bestRank) > 0) { best = new Filled(lines, words); bestRank = rank; }
+                cands.Add((new Filled(lines, words), Math.Round(match, 1), diff / 500, words.Count(w => w != null), sung[0].T, sung[^1].T));
             }
-            if (best != null) break;
+            if (cands.Count > 0) break;
+        }
+        // The text first, then the length; between entries alike in both, the one whose first and last sung lines are
+        // nearest the others' (the median): uploads of one song often differ by seconds, and the first LRCLIB lists can
+        // be a careless one. Word times last.
+        Filled? best = null;
+        if (cands.Count > 0)
+        {
+            var top = cands.Where(c => c.Match == cands.Max(x => x.Match)).ToList();
+            top = top.Where(c => c.Diff == top.Min(x => x.Diff)).ToList();
+            long Med(IEnumerable<long> v) { var a = v.Order().ToArray(); return a[a.Length / 2]; }
+            long mf = Med(top.Select(c => c.First)), ml = Med(top.Select(c => c.Last));
+            best = top.OrderBy(c => (Math.Abs(c.First - mf) + Math.Abs(c.Last - ml)) / 250).ThenByDescending(c => c.Timed).First().F;
         }
         if (!reached) return (null, false);
         lock (filled) { if (filled.Count >= 64) filled.Clear(); filled[key] = best; }
