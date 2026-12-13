@@ -323,12 +323,12 @@ wallpaper, as its monitor shows it:
   scene loaded again, which Save does.
 
 With several lyrics areas, a block (the lines on screen together) stays in one area, and the lyrics move on to
-another (by a seed, never the same one) only where the song moves on, and after at least 10 s in one area: after a
-pause (an empty or ♪ line), as a part sung before starts or ends (a chorus coming back; a part of two blocks or more,
-so one repeated line doesn't move it), or after 24 s. A 3-minute song moved 8 times this way (17 when the hook and
-every 4th block moved it too, often a few seconds apart). The plan is made
-once a song, so it is the same every time (scenezones.js `areaPlan`). When the next block goes to another area,
-the old one's **Next area** setting (`"handover"`) says how it leaves:
+another (by a seed, never the same one) where it fits, but not at every such place, and never after a single block
+there: after a pause (an empty or ♪ line) or as a part sung before starts or ends (a chorus coming back), 65 in 100
+times; as the song's hook comes in or after 4 blocks in one area, 35 in 100; after 8 blocks, surely. So it may go back
+and forth where the song does, just not every time. The plan is made once a song, so it is the same every time
+(scenezones.js `areaPlan`). A 3.5-minute song moved 12 times (21 when every such place moved it).
+When the next block goes to another area, the old one's **Next area** setting (`"handover"`) says how it leaves:
 
 - **Hand over** (default): it stays, and its words (rows, for ribbon) leave one by one in reading order, each as a
   word of the new block lands in the other area but never in a burst (at least 220 ms apart, down to 120 in a long

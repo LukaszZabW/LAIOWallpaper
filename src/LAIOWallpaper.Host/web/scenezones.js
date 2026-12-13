@@ -185,26 +185,26 @@
     let pick = null, hand = null, zap = null; // lyricZone()'s
     build();
 
-    // Each block's zone, for the whole song (the same each time it plays, seeking too): the lyrics stay in a zone at
-    // least 10 s and go on to another (by a seed, never the same one) where the song moves on: after a pause (an empty
-    // or ♪ line), as a part sung before starts or ends (a chorus coming back, lyricsengine.js ref; only a part of two
-    // blocks or more, so one repeated line doesn't flip it), or after 24 s in one zone. An empty block keeps the zone
-    // before it. (On a 3-minute song: 8 moves, against 17 when a hook or a 4-block run moved it too.)
+    // Each block's zone, for the whole song (the same each time it plays, seeking too): a block stays in its zone and
+    // the lyrics may go on to another (by a seed, never the same one) where it fits, but not at every such place, and
+    // never after a single block there: after a pause (an empty or ♪ line) or as a part sung before starts or ends (a
+    // chorus coming back, lyricsengine.js ref), 65 in 100 times; as the song's hook comes in or after 4 blocks in one
+    // zone, 35 in 100; after 8 blocks, surely. An empty block keeps the zone before it. (On a 3.5-minute song: 12
+    // moves, against 21 when every such place moved it.)
     let areaKey = "", areaOut = [];
     function areaPlan(s, lz) {
       const k = `${s.title}\0${s.artist}\0${s.lines.length}\0${s.lines[0].t}\0${lz.length}`;
       if (k === areaKey) return areaOut;
-      const ch = lz[0].r.plan()?.chunks || [], n = lz.length, rep = c => !!c && c.ref != null;
-      let z = hash(`${s.title}\0${s.artist}`) % n, since = null, pv = null, gap = false;
+      const ch = lz[0].r.plan()?.chunks || [], n = lz.length, rep = c => c.ref != null;
+      let z = hash(`${s.title}\0${s.artist}`) % n, run = 0, pv = null, gap = false;
       areaOut = ch.map((cu, i) => {
         if (!cu.n) { gap = true; return z; }
-        let j = i + 1;
-        while (j < ch.length && !ch[j].n) j++;
-        const nx = ch[j], held = since == null ? 0 : cu.t - since;
-        const section = pv && rep(cu) !== rep(pv) && (!nx || rep(nx) === rep(cu));
-        if (pv && held >= 10000 && (gap || section || held >= 24000)) { z = (z + 1 + hash(`${s.title}\0${i}`) % (n - 1)) % n; since = cu.t; }
-        if (since == null) since = cu.t;
-        pv = cu; gap = false;
+        if (pv && run >= 2) {
+          const roll = hash(`${s.title}\0c${i}`) % 100;
+          const strong = gap || rep(cu) !== rep(pv), weak = (cu.hook && !pv.hook) || run >= 4;
+          if (strong && roll < 65 || weak && roll < 35 || run >= 8) { z = (z + 1 + hash(`${s.title}\0${i}`) % (n - 1)) % n; run = 0; }
+        }
+        run++; pv = cu; gap = false;
         return z;
       });
       areaKey = k;
