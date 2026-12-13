@@ -84,6 +84,13 @@ the look changes once, between the first play and the second, and then stays).
   giant, echo, western, headline, stacked (a little for an even, driving one); a bright one wide, tracking, cinema,
   neon; a sparse one (few hits, little beat) marker, typewriter, karaoke; a busy, flat one glitch, shatter, drip.
 
+What is heard is what the visualisers hear: everything on the output, unless Settings → Sound → "Visualisers hear"
+is "Only Spotify" (`audio.source: "spotify"`: a process-loopback capture of Spotify, `ProcessLoopback.cs`). With
+everything, a video, a game or a call during a first play is measured as the song's (a later pair of plays that
+agree puts it right), and a song playing on another device (the song server's feed) is measured from whatever this
+PC plays. With only Spotify, neither: Spotify playing elsewhere is silence here, and a play of silence isn't kept.
+Measured on the same music, Spotify alone: the same level either way, so the steps mean the same.
+
 Weight comes in later: only once 8 songs are remembered, so until then only clearly sparse, busy-and-flat, driving or
 slow songs look different on their second play. The thresholds come from the docs' notes on recorded songs, not from
 recordings of their own: they need checking on real songs at a low, a normal and a high volume. A volume change during a song isn't guarded yet (it can widen the

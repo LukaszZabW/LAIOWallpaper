@@ -54,7 +54,7 @@ internal sealed partial class HostController : Form
         nowPlaying = new NowPlaying(BroadcastMedia);
         songFeed = new SongFeed(json => { foreach (var w in walls) if (w.HasSceneWidgets && !w.Paused) w.Post(json); });
         otherSound = new OtherSound(OnOtherSound);
-        audio.SetDevice(config.Audio?.Device);
+        audio.SetDevice(config.Audio?.Device, config.Audio?.SpotifyOnly ?? false);
         displayDebounce.Tick += (_, _) => { displayDebounce.Stop(); _ = OnDisplaysChangedAsync(); };
         settingsSave.Tick += (_, _) => FlushSettings();
         audioTimer.Tick += (_, _) => PushAudio();
@@ -339,7 +339,7 @@ internal sealed partial class HostController : Form
                 return;
             }
             Log.Write($"config reloaded: {config.Monitors.Count} monitor entr{(config.Monitors.Count == 1 ? "y" : "ies")}");
-            audio.SetDevice(config.Audio?.Device);
+            audio.SetDevice(config.Audio?.Device, config.Audio?.SpotifyOnly ?? false);
             if (config.NowPlaying) await nowPlaying.StartAsync(); else if (nowPlaying.Running) nowPlaying.Stop();
             ConfigureSong();
             config.OtherSoundPlaying = otherSound.Playing != null; // the watcher follows the new config on the next tick
@@ -777,6 +777,7 @@ internal sealed partial class HostController : Form
             audio = new
             {
                 muted = config.Audio?.Muted ?? false, volume = config.Audio?.Volume ?? 100, device = config.Audio?.Device,
+                source = config.Audio?.Source, spotifyOnlyWorks = ProcessLoopback.Supported,
                 devices = AudioSpectrum.Outputs().Select(o => new { id = o.Id, name = o.Name }),
             },
             nowPlaying = config.NowPlaying,
@@ -934,7 +935,7 @@ internal sealed partial class HostController : Form
         if (a.TryGetProperty("audio", out var ae) && ae.ValueKind == JsonValueKind.Object)
         {
             var cur = config.Audio ?? new AudioConfig();
-            var next = new AudioConfig { Muted = cur.Muted, Volume = cur.Volume, Device = cur.Device };
+            var next = new AudioConfig { Muted = cur.Muted, Volume = cur.Volume, Device = cur.Device, Source = cur.Source };
             if (ae.TryGetProperty("muted", out var m) && m.ValueKind is JsonValueKind.True or JsonValueKind.False) next.Muted = m.GetBoolean();
             if (ae.TryGetProperty("volume", out var v) && v.TryGetInt32(out var vol)) next.Volume = Math.Clamp(vol, 0, 100);
             bool deviceChanged = false;
@@ -946,10 +947,17 @@ internal sealed partial class HostController : Form
                 deviceChanged = id != cur.Device;
                 next.Device = id;
             }
+            if (ae.TryGetProperty("source", out var so) && so.ValueKind is JsonValueKind.String or JsonValueKind.Null)
+            {
+                var src = so.ValueKind == JsonValueKind.Null ? null : so.GetString();
+                if (!string.IsNullOrEmpty(src) && src != "spotify") throw new InvalidOperationException("Unknown sound source.");
+                next.Source = src == "spotify" ? src : null;
+                deviceChanged |= next.Source != cur.Source;
+            }
             config.Audio = AudioConfig.Clean(next);
-            if (deviceChanged) audio.SetDevice(config.Audio?.Device);
+            if (deviceChanged) audio.SetDevice(config.Audio?.Device, config.Audio?.SpotifyOnly ?? false);
             await ApplyVolumesAsync();
-            changes.Add($"audio muted={config.Audio?.Muted ?? false} volume={config.Audio?.Volume ?? 100} device={(config.Audio?.Device == null ? "default" : "chosen")}");
+            changes.Add($"audio muted={config.Audio?.Muted ?? false} volume={config.Audio?.Volume ?? 100} device={(config.Audio?.Device == null ? "default" : "chosen")} source={config.Audio?.Source ?? "output"}");
         }
         if (Has("muteWhenOtherSound", JsonValueKind.True) && a.GetProperty("muteWhenOtherSound").GetBoolean() != config.MuteWhenOtherSound)
         {

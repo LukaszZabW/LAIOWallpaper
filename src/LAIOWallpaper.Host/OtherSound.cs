@@ -181,7 +181,7 @@ internal sealed class OtherSound : IDisposable
         return set;
     }
 
-    static Dictionary<int, (int Parent, string Name)> Processes()
+    internal static Dictionary<int, (int Parent, string Name)> Processes()
     {
         var map = new Dictionary<int, (int, string)>();
         var snap = CreateToolhelp32Snapshot(2 /* TH32CS_SNAPPROCESS */, 0);
