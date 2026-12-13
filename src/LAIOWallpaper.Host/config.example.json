@@ -100,8 +100,8 @@
   //   One-line text in a scene's font file shrinks to fit (to half size) before it ends in "…"
   //   box: "r g b", a caption box behind the text; boxPadding: its margin (0.5 of the text height)
   //   colors (lyricsPop): tints (hex); the text is white and each song takes one of these (white ones are left out),
-  //   default [ "#7FB8FF", "#FF8FB1", "#B69CFF", "#7FE0C3", "#FFC26B" ]; with none set, a song takes its tint from its
-  //   cover's strongest colours (made as light as these), unless "cover": false
+  //   default [ "#7FB8FF", "#FF8FB1", "#B69CFF", "#7FE0C3", "#FFC26B" ]; a colourful cover picks the one nearest its
+  //   own colour (with none set: its colours made as light as these), unless "cover": false
   //   styles (lyricsPop): any of the 23 in docs/lyrics-styles.md, e.g. "classic", "oneword", "karaoke", "outline", "neon"
   //     (default: all)
   //   mix (lyricsPop): "line" (a style per line, default) or "song" (one per song)

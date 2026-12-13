@@ -14,8 +14,8 @@ In `sceneWidgets` (see `config.example.json`), a `lyricsPop` widget takes:
 | `mix` | `"shape"` (default, "Follow the song" in the menu): the song's shape decides (see The song's shape); `"line"`: a style per line, never the same twice in a row, each to lines it suits (see Picking a style); `"song"`: one style per song |
 | `size` | base point size (a point is about 3.4 scene px); styles make words bigger or smaller from it |
 | `font` | an installed font (`"Impact"`) or a scene font file (`"fonts/Lazer84.ttf"`); each style's own when left out |
-| `colors` | tints (hex): the text is white and each song takes one of these (white ones are left out); default soft blue, pink, lavender, mint and amber, or the cover's colours (`cover`) |
-| `cover` | `false`: no tints from the song's cover. By default, with no `colors` of the area's own, a song's tints are its cover's strongest colours (see Colours below) |
+| `colors` | tints (hex): the text is white and each song takes one of these (white ones are left out), the one nearest its cover's colour when the cover has one (`cover`); default soft blue, pink, lavender, mint and amber |
+| `cover` | `false`: the song's cover doesn't choose the tint. By default a colourful cover picks the area's colour nearest its own; with no `colors` set, the cover's colours are the tints (see Colours below) |
 | `lead` | ms to show lyrics early, for the delay from Spotify (default 250) |
 
 Each line's choices (style, layout, tilt, colours) come from a seed of the song title, artist and line number, so the
@@ -300,12 +300,13 @@ handle timing, colours or fitting:
   line, an empty one, or a line sung before (a chorus coming back starts its own block and keeps its look). A slow
   song is unchanged.
 - **Colours.** The text is white (`main`). Each song takes one tint (`accent`) from the widget's colours, whose hue
-  drifts up to 25° either way through the song. With no colours of the area's own, the colours to pick from are the
-  song's cover's: the app reads the cover once (Spotify's image servers only; `CoverColors.cs`) for its up to 3 strongest
-  hues, at least 35° apart (a grey or black-and-white cover gives none: the built-in five), and the engine makes each
-  a tint like the built-in ones, strong and as bright to the eye (`pastelOf`), leaving out one within 30° of a
-  keyword's colour unless that leaves none (`tintsOf`); the song's seed and its theme pick among them as among the
-  five. The cover arrives a moment after the song: the line on screen keeps its colours and the next takes the tint; `flash` is the tint, lighter. Every white word comes in in that light
+  drifts up to 25° either way through the song. The cover chooses among them: the app reads the song's cover once
+  (Spotify's image servers only; `CoverColors.cs`) for its up to 3 strongest hues, at least 35° apart (a grey or
+  black-and-white cover gives none: the colours as without a cover), leaving out one within 30° of a keyword's colour
+  unless that leaves none (`tintsOf`). With colours of the area's own (a palette that suits its wallpaper), the
+  colours to pick from are the area's nearest each cover hue (within 60°; none that close: as without a cover), so the lyrics keep to the wallpaper and follow the
+  song; with none set, the cover's hues themselves, each made a tint like the built-in five, strong and as bright to
+  the eye (`pastelOf`). The song's seed and its theme pick among them as among the five. The cover arrives a moment after the song: the line on screen keeps its colours and the next takes the tint; `flash` is the tint, lighter. Every white word comes in in that light
   tint and turns white over 0.65 s (a held word or the line's tint word over 1.4 s), so colour moves through the line as it is sung and the screen settles to white.
   Keywords bring the other colours.
 - **Place.** When the line leaves room in its area (a big area, a short line), it goes to one of nine spots (a

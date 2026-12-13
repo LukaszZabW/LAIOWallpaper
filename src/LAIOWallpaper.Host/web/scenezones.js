@@ -12,8 +12,9 @@
 //     align: "left", "center", "right"; upper: capitals; shadow: true/false
 //   backdrop: "halo" (a dark glow around the letters) or "cloud" (a soft dark cloud behind them), to read text on
 //     bright parts of the wallpaper; backdropStrength: its darkness, 10-100 (70)
-//   lyrics: styles, mix, colors, lead, as for "lyricsPop" (lyricsengine.js); cover: false (no tints from the song's
-//     cover; by default a song takes its tint from its cover's colours when the zone has no colors of its own); held: "off" or "big" (held words,
+//   lyrics: styles, mix, colors, lead, as for "lyricsPop" (lyricsengine.js); cover: false (the song's cover doesn't
+//     choose the tint; by default a colourful cover picks the zone's colour nearest its own, or with no colors set,
+//     gives the tint itself); held: "off" or "big" (held words,
 //     normal by default); beat: "off" or "strong" (words kick on the drum beat, subtle by default; needs sound);
 //     breaks: "off" or "leave" (music breaks: a pause in the singing of 4 s or more with music playing; by default the
 //     line's words leave on the music's strong beats and come back in their places as others leave, until the singing

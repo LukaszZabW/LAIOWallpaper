@@ -10,8 +10,9 @@
 (() => {
   const DEG = Math.PI / 180;
   const SAFE = 0.44;      // the block stays 6% in from each edge: effects such as a colour split shift the picture
-  // Colours: text settles to white. Each song takes one tint (from the widget's colours that aren't white, else its
-  // cover's strongest hues made like TINTS (tintsOf), else TINTS), whose hue drifts a little through the song. Every word comes in in it and turns white: a plain word from
+  // Colours: text settles to white. Each song takes one tint (from the widget's colours that aren't white, those
+  // nearest its cover's strongest hues when it has a colourful cover; with none set, the cover's hues made like TINTS,
+  // else TINTS: tintsOf), whose hue drifts a little through the song. Every word comes in in it and turns white: a plain word from
   // the light tint over FADE ms, a line's accent word (its biggest) from the full tint over SETTLE ms. The tint stays
   // only on glows and halos, repeats and quotes, and keywords without a colour; keywords bring the other colours.
   const WHITE = "#FFFFFF";
@@ -1787,15 +1788,21 @@
     const given = (o.colors || []).map(c => String(c).toUpperCase()).join() === OLD_COLORS ? [] : o.colors || [];
     const own = given.filter(c => isHex(c) && !whitish(c)), tints = own.length ? own : TINTS;
     // Tints from the cover (o.cover, on by default): a song's cover's strongest hues (song.cover, from the host's
-    // CoverColors, strongest first) in place of the built-in five, made like them (pastelOf); not when the area has
-    // colours of its own, which are the user's choice. A hue within 30° of a keyword's colour is left out (the keyword
-    // would stand out less), unless that leaves none. A cover with little colour sends none: the built-in five.
-    const COVER = o.cover !== false && !own.length;
+    // CoverColors, strongest first). With no colours of the area's own: each made a tint like the built-in five
+    // (pastelOf), in their place. With the area's own (a palette that suits its wallpaper): for each cover hue, the
+    // area's colour nearest it, within 60° (one further off wouldn't follow the cover: none, the colours as without a
+    // cover), so the lyrics keep to the wallpaper and follow the cover. A hue within 30° of a
+    // keyword's colour is left out (the keyword would stand out less), unless that leaves none. A cover with little
+    // colour sends none: the colours as without a cover. The song's seed and its theme pick among the result.
+    const COVER = o.cover !== false;
     const tintsOf = song => {
       const hs = COVER && Array.isArray(song.cover) ? song.cover.filter(h => Number.isFinite(h)).slice(0, 3) : [];
       if (!hs.length) return tints;
-      const kh = kwHues(), clear = hs.filter(h => !kh.some(k => hueDist(h, k) < 30));
-      return (clear.length ? clear : hs).map(pastelOf);
+      const kh = kwHues(), clear = hs.filter(h => !kh.some(k => hueDist(h, k) < 30)), use = clear.length ? clear : hs;
+      if (!own.length) return use.map(pastelOf);
+      const near = h => own.reduce((a, c) => { const x = hueOf(c), d = x == null ? 999 : hueDist(x, h); return d < a.d ? { c, d } : a; }, { c: null, d: 61 }).c;
+      const pick = [...new Set(use.map(near).filter(Boolean))];
+      return pick.length ? pick : tints;
     };
     const ear = listenerOf(o.audio);
     // "Held words": off, normal (1) or big (1.6). "Beat": off, subtle (1) or strong (2); none without the sound.
