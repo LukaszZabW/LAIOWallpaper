@@ -251,7 +251,9 @@
     keys.forEach((ks, i) => { for (const p of find(ks, hook)) for (let x = 0; x < hook.length; x++) toks[i][p + x].hook = true; });
     return hook.join(" ");
   }
-  const HOOK = { color: null, effect: "glow", own: true }; // the hook's words (keeping their colour), unless a keyword of the user's says otherwise
+  // The hook's words (keeping their colour), unless a keyword of the user's says otherwise: they pop in like a keyword
+  // and stand apart by their row (placeRows); no glow (a haze of the tint around them looked smudged).
+  const HOOK = { color: null, effect: "none", own: true };
   const ASIDE = 0.65; // a word in brackets: this size, dimmer
 
   // What a word's marks do to its look `a` (from the style, after keywords): in brackets dimmer; in quotes, or said
@@ -1846,15 +1848,37 @@
           const big = rows.findIndex(r => r.w === bw);
           const xOf = (r, k) => (align === "left" ? -bw / 2 : align === "right" ? bw / 2 - r.w
             : align === "stairs" || align === "mirror" ? ((align === "stairs") === (k < big) ? bw / 2 - r.w : -bw / 2) : -r.w / 2);
-          const items = []; let y = -total / 2, lastX = 0, lastW = 0, tagX = null;
+          // A tag after the line clears the row above it: its letters' tops (measured, in its font) below that row's
+          // letters' bottoms, with a gap, the 7° tilt's lift over the part tucked under counted; a long tag tucks under
+          // 1.2 letters' height at most. (A fixed step let a tall font, or a long tilted word, run into the row.)
+          const inkOf = (r, down) => {
+            let m = 0;
+            meas.textBaseline = "middle";
+            for (let i = r.from; i < r.to; i++) {
+              const q = lookOf(i), b = (meas.font = fontOf(r.px * size(i), q ? q.font : fam, q ? q.weight : weight), meas.measureText(words[i]));
+              m = Math.max(m, down ? b.actualBoundingBoxDescent ?? r.px * 0.35 : b.actualBoundingBoxAscent ?? r.px * 0.35);
+            }
+            meas.textBaseline = "alphabetic";
+            return m;
+          };
+          const items = []; let y = -total / 2, lastX = 0, lastW = 0, tagX = null, more = 0;
           const firstX = first >= 0 ? xOf(rows[first], first) : 0;
           rows.forEach((r, k) => {
             y += step(r);
             let x = xOf(r, k);
+            const h = r.tag && r.kind === "aside" ? ASIDE : 1;
             if (r.before) x = tagX ??= firstX - Math.max(...rows.filter(q => q.before).map(q => q.w)) * 0.75;
-            else if (r.tag) x = tagX ??= lastX + lastW - r.w * 0.25;
-            else { tagX = null; lastX = x; lastW = r.w; }
-            const x0 = x, h = r.tag && r.kind === "aside" ? ASIDE : 1, space = width(" ", r.px) * (r.tag ? 0.85 : 1);
+            else if (r.tag) {
+              x = tagX ??= lastX + lastW - Math.min(r.w * 0.25, r.px * h * 1.2);
+              const p = rows[k - 1];
+              if (p) {
+                const hp = p.tag && p.kind === "aside" ? ASIDE : 1, under = p.tag ? 0 : Math.max(0, lastX + lastW - x);
+                const dcy = step(r) + p.px * hp * 0.35 - r.px * h * 0.35;
+                const need = inkOf(p, true) + inkOf(r, false) + r.px * 0.1 + under * Math.tan(-TAG);
+                if (need > dcy) { y += need - dcy; more += need - dcy; }
+              }
+            } else { tagX = null; lastX = x; lastW = r.w; }
+            const x0 = x, space = width(" ", r.px) * (r.tag ? 0.85 : 1);
             for (let i = r.from; i < r.to; i++) {
               const ww = wOf(i, r.px), cx = x + ww / 2;
               items.push({ word: i, text: words[i], cx, cy: y - r.px * h * 0.35 + (r.tag ? (cx - x0) * Math.tan(TAG) : 0),
@@ -1863,6 +1887,7 @@
               x += ww + space;
             }
           });
+          if (more) for (const it of items) it.cy -= more / 2; // still centred
           return items;
         },
       };

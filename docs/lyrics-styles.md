@@ -64,11 +64,13 @@ Repeats (worked out once per song):
 - **A line sung again right away** (the same as one of the last two lines, or mostly the same): its words pop a little
   harder each time it comes, with no change of colour.
 - **The hook**: the title when the lyrics sing it in 2+ lines, else the run of 2 to 4 words sung in the most lines (3+,
-  longer runs favoured). Its words glow, in their own colour, through the whole song. A keyword of the user's wins.
+  longer runs favoured). Its words pop in like a keyword's and keep their own colour, with no glow (a haze of the
+  tint around them looked smudged). A keyword of the user's wins.
   In a line with other words (not counting words in brackets or quotes), the hook starts and ends a row of its own
   and, where words sit in rows (`placeRows`), hangs off the line like a quote: a tag tilted up 7°, before the line
-  when it opens it ("this is where your" over the start of LYRICS GO), after it otherwise. A line that is all hook
-  stays a line.
+  when it opens it ("this is where your" over the start of LYRICS GO), after it otherwise. A tag after the line
+  tucks under the row's end by a quarter of its width, 1.2 letters' height at most, and drops until its letters clear
+  the row's (measured in their fonts, the tilt counted). A line that is all hook stays a line.
 
 ## Held words
 
