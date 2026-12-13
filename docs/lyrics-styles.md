@@ -254,6 +254,35 @@ It follows the loudness over seconds, so it never pulses. The beat is separate:
 An earlier beat kick (the whole line growing 3% on every bass hit) was taken out as too much; this one follows the
 tempo instead of every hit, is subtle by default, and can be turned off on its own.
 
+**Moments in the music.** With the Beat on (Subtle or Strong), the listener also tells moments as they happen
+(`listenerOf`: `moments`, from each new set of bands; their mean is the level, 60 dB from 0 to 1), and the block moves
+on them, on top of its style:
+- **Cut-outs** (the band stops for a beat, as at the end of a chorus): the level 12 dB or more under the top of the
+  last 2 s in two sets running, from near that top 100-300 ms before. The words vanish (for 0.9 s at most, then they
+  fade back: a quiet part, not a cut-out) and slam back, big and in the light tint, as the sound is back (within 8 dB
+  of that top, by 1.2 s). Music thinning out or fading away doesn't fall that fast.
+- **Hard hits after a line is sung** (the "dun dun dun" of a riff): a hit is an onset 3x the median of the last 8 s,
+  90 ms or more after the last. From 400 ms after a line's last word until the next block (a gap shorter than a music
+  break's 4 s; not in a ballad, drive under 0.15) each hard hit takes the next word in reading order, the style's own
+  way (rows for a style that leaves by rows); more at a time when far fewer hits are likely before the next block (at
+  the rate they came lately). What is left goes with the line change. A block handed over to another area keeps the
+  words the hits took gone.
+- **Line changes on the beat**: with the beat found (on the half beats when a fast beat is folded to every other
+  one), on the last beat 90-520 ms before the next block (400 ms or more into this one) the block goes at once: a
+  whip, a slam or a zoom, picked by the block (calm styles zoom); an area it moves on from doesn't hand it over word by
+  word then. A block that starts within 100 ms of a beat lands with a kick. Not into a music break.
+- **Lifts** (a louder part landing, as a chorus): the last 330 ms 4 dB or more over the 4 s before, with a clear hit in
+  the last 400 ms, 6 s apart at most and not within 4.5 s of a cut-out: the block kicks 10%.
+
+They were learnt from two songs mapped by hand (recorded, their beats, stops, riff hits and build-ups found offline,
+and moves placed on them; taken out again, as per-song work). The moves that looked right there are the ones the sound
+tells as it happens; a build-up's swell isn't, since a build-up is only clear once it has landed (in one of the songs
+neither its busyness nor its loudness rose before the chorus), so only its landing (a lift) moves. On the second song's
+sound: the cut-outs made in a copy of it found 8 of 8 (seen ~70 ms in, back within 40 ms of the sound), and none
+elsewhere but where it thins into its breakdown (no sound back: the words come back without a slam); its choruses and
+the part after the breakdown lift, and 2 places in verses; its verse riff gives 2.4 hard hits a second (most on the
+riff's own hits), its choruses 0.4. The first song also taught the beat listener its bar count (above).
+
 **Music breaks.** When the singing stops for 4 s or more before the next words (the last word sung, a held one let
 go, to the next block with words; empty and ♪ lines count as the break; the song's last line has 25 s) and music is
 playing as the break starts, the line doesn't just sit there or vanish:
