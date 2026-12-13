@@ -101,7 +101,8 @@
   //   box: "r g b", a caption box behind the text; boxPadding: its margin (0.5 of the text height)
   //   colors (lyricsPop): tints (hex); the text is white and each song takes one of these (white ones are left out),
   //   default [ "#7FB8FF", "#FF8FB1", "#B69CFF", "#7FE0C3", "#FFC26B" ]
-  //   styles (lyricsPop): any of "classic", "oneword", "karaoke", "outline", "glitch", "typewriter" (default: all)
+  //   styles (lyricsPop): any of the 23 in docs/lyrics-styles.md, e.g. "classic", "oneword", "karaoke", "outline", "neon"
+  //     (default: all)
   //   mix (lyricsPop): "line" (a style per line, default) or "song" (one per song)
   //   Text areas, set in the Wallpapers menu (a scene's or video's settings > "Edit text areas…"), are entries with
   //   widget "zone" (a video's are keyed by its folder too, or by the file name for a loose video file; behind,

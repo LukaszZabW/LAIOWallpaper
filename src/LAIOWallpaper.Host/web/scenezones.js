@@ -17,8 +17,8 @@
 //     breaks: "off" or "leave" (music breaks: a pause in the singing of 4 s or more with music playing; by default the
 //     line's words leave on the music's strong beats and come back in their places as others leave, until the singing
 //     is back; "leave": they only leave; "off": the line stays as it is; needs sound);
-//     sound: false turns off the loudness
-//     glow (on by default: the sound the host sends the scene, lyricsengine.js listenerOf). With several lyrics zones a block (the
+//     sound: false turns off what follows the music (the lean to the tint when loud, the beat, music breaks; on by
+//     default: the sound the host sends the scene, lyricsengine.js listenerOf). With several lyrics zones a block (the
 //     lines on screen together) stays in one, and the lyrics move on to another where it fits (areaPlan);
 //     handover: "teleport" or "cut" (how a zone's block leaves when the next goes to another zone; by default it
 //     stays and its words leave one by one as the new ones come in there; "teleport": they glitch out, with a streak

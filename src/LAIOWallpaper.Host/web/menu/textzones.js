@@ -231,10 +231,11 @@ const TextZones = (() => {
       cols.title = "Lyrics are white; each song takes one of these as its tint (words come in in it, and the main word keeps it). White is left out.";
       const box = el("div", "zed-colors");
       const old = (z.colors || []).map(c => String(c).toUpperCase()).join() === "#FFD60A,#FF5FA2,#FFFFFF"; // the old default: not set
-      const cur = z.colors && z.colors.length && !old ? [...z.colors] : ["#7FB8FF", "#FF8FB1", "#B69CFF"];
-      cur.slice(0, 3).forEach((c, k) => {
-        const inp = el("input"); inp.type = "color"; inp.value = c.length === 7 ? c : "#ffffff";
-        inp.addEventListener("input", () => { cur[k] = inp.value.toUpperCase(); set("colors", cur.slice(0, 3), false); });
+      // The engine's five tints when none are set (lyricsengine.js TINTS); a saved list shows all of its own (up to 8).
+      const cur = (z.colors && z.colors.length && !old ? [...z.colors] : ["#7FB8FF", "#FF8FB1", "#B69CFF", "#7FE0C3", "#FFC26B"]).slice(0, 8);
+      cur.forEach((c, k) => {
+        const inp = el("input"); inp.type = "color"; inp.value = /^#[0-9a-f]{6}$/i.test(c) ? c : "#ffffff";
+        inp.addEventListener("input", () => { cur[k] = inp.value.toUpperCase(); set("colors", cur.slice(), false); });
         box.append(inp);
       });
       cols.append(box);

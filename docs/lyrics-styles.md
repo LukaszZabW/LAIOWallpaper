@@ -128,7 +128,7 @@ It follows the loudness over seconds, so it never pulses. The beat is separate:
   bumps alone now and then a few pulses; after the drums stop it keeps going for about 3 s.
 - **Showing it**: the newest word on screen (the last to land) kicks a little (up to 8%) and turns to an outline for a
   moment: its fill (all the style draws) fades out over 90 ms and comes back over 650 ms while an outline in its
-  colour shows; once a bar (every 4th beat), every 2nd with a Strong beat on driving music; loud styles most,
+  colour shows; every 4th beat (counted from when the beat was found, not lined up with the song's bars), every 2nd with a Strong beat on driving music; loud styles most,
   calm ones barely, a held word hardest, the outline style and those with text on a band or tape (ribbon, typewriter) only kick (`beatHollow: false`). (A glow of the tint on
   the beat was tried first and taken out.) A text area's **Beat** setting: Off, Subtle (default) or Strong
   (`"beat": "off"|"strong"`); the fit leaves room for the biggest kick.
@@ -186,9 +186,9 @@ the PC plays, not only Spotify, and the full mix: it can't tell when a word is s
 | `ribbon` | the line on a slanted coloured band that wipes in, a thinner band of another colour behind it; words pop onto it and it drifts sideways |
 | `orbit` | the line wrapped round a circle (an arch when short; two or three rings turning opposite ways when long), letters bent along it, spinning into place. Its rings shrink whole to fit, so where an area leaves its words under 36 px (or under 35% of what classic gets there) the block takes classic instead (or another of the area's styles); a full-screen area keeps it, an 800 x 300 one doesn't |
 | `western` | big slab-serif words (Rockwell), one or two at a time, in white, cream or the song's tint, printed with a hard shadow |
-| `sticker` | the CapCut caption: one chunky rounded lowercase word at a time, white or pale yellow with a thick black outline, bouncing in |
+| `sticker` | the CapCut caption: one chunky rounded lowercase word at a time, white with a thick black outline, bouncing in |
 | `tracking` | one serif word at a time, its letters drifting apart while it is sung; the line's longest word in the accent colour |
-| `drip` | graffiti words in a glowing colour (hot pink when the line's is white) at odd angles and sizes, paint dripping from them |
+| `drip` | graffiti words in a glowing colour (the song's tint when the line's is white) at odd angles and sizes, paint dripping from them |
 | `marker` | brush-marker capitals (Ink Free) in a soft glow, written on from the left, the line split above and below the middle |
 | `shatter` | heavy glowing words that fly together from shards as they come in and burst into pieces and sparks as the line leaves |
 | `wide` | the sci-fi film caption: thin capitals spaced far apart, centred in calm rows; each word comes into focus as it is sung (a blur clearing, a faint red/cyan fringe settling), white shading down to silver |
@@ -221,7 +221,7 @@ handle timing, colours or fitting:
   song is unchanged.
 - **Colours.** The text is white (`main`). Each song takes one tint (`accent`) from the widget's colours, whose hue
   drifts up to 25° either way through the song; `flash` is the tint, lighter. Every white word comes in in that light
-  tint and turns white over 0.65 s, so colour moves through the line as it is sung and the screen settles to white.
+  tint and turns white over 0.65 s (a held word or the line's tint word over 1.4 s), so colour moves through the line as it is sung and the screen settles to white.
   Keywords bring the other colours.
 - **Place.** When the line leaves room in its area (a big area, a short line), it goes to one of nine spots (a
   corner, an edge's middle, the middle), never the same as the line before; otherwise a little off the middle.

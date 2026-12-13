@@ -718,7 +718,7 @@ internal sealed partial class HostController : Form
         {
             // The starter set unchanged stays "left out", so a later version's starter set applies.
             var list = LyricKeywords.Clean(kw);
-            config.LyricKeywords = list.ToJsonString() == LyricKeywords.Default.ToJsonString() ? null : JsonSerializer.Deserialize<JsonElement>(list.ToJsonString());
+            config.LyricKeywords = list.ToJsonString() == LyricKeywords.DefaultCleaned ? null : JsonSerializer.Deserialize<JsonElement>(list.ToJsonString());
         }
         var kwMsg = LyricKeywords.Message(LyricKeywords.For(config));
         foreach (var w in walls) if (w.HasSceneWidgets) w.Post(kwMsg);

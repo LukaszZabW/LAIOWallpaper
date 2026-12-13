@@ -62,6 +62,9 @@ internal static class LyricKeywords
 
     public static JsonArray Default => (JsonArray)JsonNode.Parse(DefaultJson)!;
 
+    /// <summary>The starter set as Clean leaves it (an "effect": "none" dropped), for telling it apart from the menu's.</summary>
+    public static string DefaultCleaned => Clean(JsonSerializer.Deserialize<JsonElement>(DefaultJson)).ToJsonString();
+
     /// <summary>Entries the menu sent, kept to objects with words and a colour or effect.</summary>
     public static JsonArray Clean(JsonElement list)
     {
