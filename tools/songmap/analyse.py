@@ -163,8 +163,8 @@ def slot(t):
     i = int((t - OFF) / 5)
     if i < 12 or i + 24 >= len(db5): return 0, 0
     top = db5[i:i + 8].max(); return top - db5[i - 12:i].min(), top - db5[i + 16:i + 24].mean()
-bar_starts = [first + (bar_k + 4 * m) * per_ms for m in range(int(len(x) / RATE * 1000 / (4 * per_ms)) + 1)]
-bar_starts = [b for b in bar_starts if b + 4 * per_ms < len(x) / RATE * 1000]
+bar_starts = [first + (bar_k + 4 * m) * per_ms for m in range(int((OFF + len(x) / RATE * 1000) / (4 * per_ms)) + 1)]
+bar_starts = [b for b in bar_starts if b >= OFF + 100 and b + 4 * per_ms < OFF + len(x) / RATE * 1000]  # (inside the recording)
 bar_loud = [float(np.mean(db5[int((b - OFF) / 5):int((b + 4 * per_ms - OFF) / 5)])) for b in bar_starts]
 mid = float(np.median(bar_loud)); riff = []
 for b, loud in zip(bar_starts, bar_loud):
@@ -184,7 +184,7 @@ if opt("--json"):
     out["beat_ms"] = [ms(b) for b in beats]; out["riff"] = riff
     json.dump(out, open(opt("--json"), "w"))
 if opt("--map"):
-    end = len(x) / RATE * 1000 - 2000
+    end = OFF + len(x) / RATE * 1000 - 2000
     m = {"v": 1, "beat": {"t0": out["grid"]["t0"], "per": out["grid"]["per"], "bar": bar_k},
          "stops": [{"t": s["ms"], "len": s["len_ms"]} for s in stops if s["len_ms"] >= 300 and s["ms"] < end],
          "hits": riff, "builds": [{"from": b["from_ms"], "to": b["to_ms"]} for b in builds]}
