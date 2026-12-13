@@ -12,7 +12,8 @@
 //     align: "left", "center", "right"; upper: capitals; shadow: true/false
 //   backdrop: "halo" (a dark glow around the letters) or "cloud" (a soft dark cloud behind them), to read text on
 //     bright parts of the wallpaper; backdropStrength: its darkness, 10-100 (70)
-//   lyrics: styles, mix, colors, lead, as for "lyricsPop" (lyricsengine.js); held: "off" or "big" (held words,
+//   lyrics: styles, mix, colors, lead, as for "lyricsPop" (lyricsengine.js); cover: false (no tints from the song's
+//     cover; by default a song takes its tint from its cover's colours when the zone has no colors of its own); held: "off" or "big" (held words,
 //     normal by default); beat: "off" or "strong" (words kick on the drum beat, subtle by default; needs sound);
 //     breaks: "off" or "leave" (music breaks: a pause in the singing of 4 s or more with music playing; by default the
 //     line's words leave on the music's strong beats and come back in their places as others leave, until the singing
@@ -53,6 +54,7 @@
       styles: [...new Set((Array.isArray(z.styles) ? z.styles : []).filter(n => typeof n === "string" && window.LaioLyrics?.styles[n]))], // none: all
       mix: z.mix === "song" || z.mix === "line" ? z.mix : "shape",
       colors: (Array.isArray(z.colors) ? z.colors : []).filter(c => typeof c === "string" && COLOR_RE.test(c)).slice(0, 8),
+      cover: z.cover !== false,
       lead: num(z.lead, 250, -2000, 2000),
       sound: z.sound !== false,
       held: ["off", "big"].includes(z.held) ? z.held : null,
@@ -172,14 +174,14 @@
         const missing = g < 0;
         if (missing) g = 0; // no layer at that depth until the scene loads again: shown on the first one meanwhile
         const prev = old[i];
-        const same = prev && prev.z.show === z.show && JSON.stringify([prev.z.font, prev.z.size, prev.z.styles, prev.z.mix, prev.z.colors, prev.z.sound, prev.z.held, prev.z.beat, prev.z.breaks])
-          === JSON.stringify([z.font, z.size, z.styles, z.mix, z.colors, z.sound, z.held, z.beat, z.breaks]);
+        const same = prev && prev.z.show === z.show && JSON.stringify([prev.z.font, prev.z.size, prev.z.styles, prev.z.mix, prev.z.colors, prev.z.sound, prev.z.held, prev.z.beat, prev.z.breaks, prev.z.cover])
+          === JSON.stringify([z.font, z.size, z.styles, z.mix, z.colors, z.sound, z.held, z.beat, z.breaks, z.cover]);
         // A renderer kept for the same look reads its clock through `clock`, so a new "Show early" (lead) applies at once.
         const clock = same && prev.clock ? prev.clock : { z };
         clock.z = z;
         const st = { z, g, missing, clock, shown: prev?.shown ?? "", from: prev?.from ?? "", at: prev?.at ?? 0 };
         if (z.show === "lyrics") st.r = same && prev.r ? prev.r : window.LaioLyrics.renderer(
-          { size: z.size, family: () => family(z.font), colors: z.colors, styles: z.styles, mix: z.mix, audio: z.sound ? hear : null, held: z.held, beat: z.beat, breaks: z.breaks }, cur, () => pos(clock.z));
+          { size: z.size, family: () => family(z.font), colors: z.colors, styles: z.styles, mix: z.mix, audio: z.sound ? hear : null, held: z.held, beat: z.beat, breaks: z.breaks, cover: z.cover }, cur, () => pos(clock.z));
         return st;
       });
       dirty = true;

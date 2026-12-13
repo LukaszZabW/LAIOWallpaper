@@ -240,6 +240,9 @@ const TextZones = (() => {
       });
       cols.append(box);
       body.append(cols);
+      const cov = switchRow("Tints from the cover", z.cover !== false, v => set("cover", v ? null : false, false));
+      cov.title = "Each song takes its tint from its cover's strongest colours, made as light as the tints above, so the words still fade to white the same way. Covers with little colour use the tints above. Off once you change the tints above: your colours come first.";
+      body.append(cov);
       body.append(sliderRow("Show early", z.lead ?? 250, { min: -500, max: 1500, step: 50, format: x => `${x} ms`, hint: "Raise it if the lyrics come late, lower it if early." },
         x => set("lead", x === 250 ? null : x, false)));
       const held = selectRow("Held words", [["off", "Off"], ["", "Normal"], ["big", "Big"]], z.held || "", v => set("held", v || null, false));

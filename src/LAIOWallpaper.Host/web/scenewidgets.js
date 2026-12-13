@@ -89,6 +89,7 @@ export function update(value) {
       box: typeof w.box === "string" && /^\s*[\d.]+\s+[\d.]+\s+[\d.]+\s*$/.test(w.box) ? w.box.trim() : null,
       boxPadding: num(w.boxPadding, 0.5, 0, 3),
       colors: (Array.isArray(w.colors) ? w.colors : []).filter(c => typeof c === "string" && /^#[0-9a-f]{3,8}$/i.test(c)).slice(0, 8),
+      cover: w.cover !== false,
       // lyricsPop: the styles to mix (lyricsengine.js; all when none): picked by the song's shape, a new one each line,
       // or one per song.
       styles: (Array.isArray(w.styles) ? w.styles : typeof w.styles === "string" ? [w.styles] : [])
@@ -278,7 +279,7 @@ export function update(value) {
   // redrawn (a new frame value) at up to FPS while there is lyric to show, and once more to clear it.
   function popLayer(w, i, getSong, nowMs, hide) {
     const FPS = 30;
-    const r = window.LaioLyrics.renderer({ size: w.size, family: () => family(w), colors: w.colors, styles: w.styles, mix: w.mix, audio: hear }, getSong, nowMs);
+    const r = window.LaioLyrics.renderer({ size: w.size, family: () => family(w), colors: w.colors, styles: w.styles, mix: w.mix, audio: hear, cover: w.cover }, getSong, nowMs);
     let drawn = false, lastBump = 0;
     const layer = { frame: 0, draw: (ctx, W, H) => { drawn = hide.on ? false : r.draw(ctx, W, H); }, renderer: r };
     (window.__laioCanvas ??= {})[`laio_k${i}`] = layer;

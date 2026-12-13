@@ -10,8 +10,8 @@
 (() => {
   const DEG = Math.PI / 180;
   const SAFE = 0.44;      // the block stays 6% in from each edge: effects such as a colour split shift the picture
-  // Colours: text settles to white. Each song takes one tint (from the widget's colours that aren't white, else
-  // TINTS), whose hue drifts a little through the song. Every word comes in in it and turns white: a plain word from
+  // Colours: text settles to white. Each song takes one tint (from the widget's colours that aren't white, else its
+  // cover's strongest hues made like TINTS (tintsOf), else TINTS), whose hue drifts a little through the song. Every word comes in in it and turns white: a plain word from
   // the light tint over FADE ms, a line's accent word (its biggest) from the full tint over SETTLE ms. The tint stays
   // only on glows and halos, repeats and quotes, and keywords without a colour; keywords bring the other colours.
   const WHITE = "#FFFFFF";
@@ -346,6 +346,32 @@
     const h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
     return ((h * 60) % 360 + 360) % 360;
   };
+  const hueDist = (a, b) => Math.min(Math.abs(a - b), 360 - Math.abs(a - b));
+  // A cover's hue (0-360, as the host reads it: CoverColors.cs) as a tint like the built-in ones (TINTS), in OKLCH, where
+  // equal numbers look equally bright and strong whatever the hue: their strength (chroma 0.13) and brightness (0.79;
+  // up to 0.84 for greens, 0.9 for yellows, which at 0.79 turn olive), the strength lowered until it is a colour the
+  // screen can show. So words fade from it to white, its lighter "flash" and the brackets' colour turned from it work
+  // the same, and dark or muddy covers don't make dirty words.
+  const lin = v => ((v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+  const unlin = v => 255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055);
+  const okHueOf = hue => { // the OKLCH hue of the pure colour of that hue
+    const h = ((hue % 360) + 360) % 360, x = 1 - Math.abs((h / 60) % 2 - 1);
+    const [r, g, b] = (h < 60 ? [1, x, 0] : h < 120 ? [x, 1, 0] : h < 180 ? [0, 1, x] : h < 240 ? [0, x, 1] : h < 300 ? [x, 0, 1] : [1, 0, x]).map(v => lin(v * 255));
+    const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b), m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b), s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+    return (Math.atan2(0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s, 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s) * 180 / Math.PI + 360) % 360;
+  };
+  const oklch = (L, C, h) => {
+    const A = C * Math.cos(h * DEG), B = C * Math.sin(h * DEG);
+    const l = (L + 0.3963377774 * A + 0.2158037573 * B) ** 3, m = (L - 0.1055613458 * A - 0.0638541728 * B) ** 3, s = (L - 0.0894841775 * A - 1.291485548 * B) ** 3;
+    return [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s, -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s, -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s];
+  };
+  const pastelOf = hue => {
+    const h = okHueOf(hue), L = 0.79 + 0.05 * Math.max(0, 1 - hueDist(h, 150) / 90) + 0.07 * Math.max(0, 1 - hueDist(h, 105) / 35);
+    for (let c = 0.13; c > 0; c -= 0.005) { const x = oklch(L, c, h); if (x.every(v => v >= -0.0005 && v <= 1.0005)) return hexOf(x.map(unlin)); }
+    return hexOf(oklch(L, 0, h).map(unlin));
+  };
+  // The keyword colours' hues (white and grey ones left out), for cover tints to keep clear of.
+  const kwHues = () => [...kwExact.values(), ...kwPrefix.map(x => x[1])].map(e => e.color && !whitish(e.color) ? hueOf(e.color) : null).filter(h => h != null);
 
   // The hook's words (keeping their colour), unless a keyword of the user's says otherwise: they pop in like a keyword
   // and stand apart by their row (placeRows); no glow (a haze of the tint around them looked smudged).
@@ -1755,11 +1781,22 @@
   //      colors (hex tints for songs to take one of; white ones are left out), audio() (the sound, for
   //      listenerOf; none: no sound effects), styles (names to mix), mix ("line": a style per line, "song": one per song),
   //      held ("off" | "big"; else normal), beat ("off" | "strong"; else subtle), breaks ("off" | "leave"; else words leave
-  //      and come back) }
+  //      and come back), cover (false: no tints from the song's cover) }
   // getSong(): { playing, title, artist, sync, lines: [{t, w}] }; nowMs(): the song position to draw.
   function renderer(o, getSong, nowMs) {
     const given = (o.colors || []).map(c => String(c).toUpperCase()).join() === OLD_COLORS ? [] : o.colors || [];
     const own = given.filter(c => isHex(c) && !whitish(c)), tints = own.length ? own : TINTS;
+    // Tints from the cover (o.cover, on by default): a song's cover's strongest hues (song.cover, from the host's
+    // CoverColors, strongest first) in place of the built-in five, made like them (pastelOf); not when the area has
+    // colours of its own, which are the user's choice. A hue within 30° of a keyword's colour is left out (the keyword
+    // would stand out less), unless that leaves none. A cover with little colour sends none: the built-in five.
+    const COVER = o.cover !== false && !own.length;
+    const tintsOf = song => {
+      const hs = COVER && Array.isArray(song.cover) ? song.cover.filter(h => Number.isFinite(h)).slice(0, 3) : [];
+      if (!hs.length) return tints;
+      const kh = kwHues(), clear = hs.filter(h => !kh.some(k => hueDist(h, k) < 30));
+      return (clear.length ? clear : hs).map(pastelOf);
+    };
     const ear = listenerOf(o.audio);
     // "Held words": off, normal (1) or big (1.6). "Beat": off, subtle (1) or strong (2); none without the sound.
     const HELD = o.held === "off" ? 0 : o.held === "big" ? 1.6 : 1;
@@ -1917,7 +1954,10 @@
       // (the words too: corrected lyrics with the same times are planned again; hashed only when the lines change)
       if (lines !== planLines) { planLines = lines; planWords = hash(lines.map(l => l.w).join("\n")); }
       // (and which play: a song started again is planned again, with what the sound memory has learned of it since)
-      const k = `${song.title}\0${song.artist}\0${lines.length}\0${lines[0].t}\0${lines[lines.length - 1].t}\0${planWords}\0${playNo}`;
+      // (and the tints: a cover's colours arrive a moment after the song; the line on screen keeps its colours, the next
+      // takes the new tint)
+      const pal = tintsOf(song);
+      const k = `${song.title}\0${song.artist}\0${lines.length}\0${lines[0].t}\0${lines[lines.length - 1].t}\0${planWords}\0${playNo}\0${pal.join()}`;
       if (k === planKey) return plan;
       planKey = k;
       const toks = lines.map(l => toksOf(l.w));
@@ -1962,7 +2002,7 @@
         }
       });
       const tag = `${song.title}\0${song.artist}`;
-      let profile = null, tint = tints[hash(`${tag}\0tint`) % tints.length];
+      let profile = null, tint = pal[hash(`${tag}\0tint`) % pal.length];
       if (SHAPE) {
         profile = shapeOf(lines, toks);
         // From a song's second play: what it sounded like (soundOf), when the area hears the sound.
@@ -1971,7 +2011,7 @@
         profile.sound = mem && { weight: mem.weight ?? 0, density: mem.density, dynamics: mem.dynamics, pulse: mem.pulse, steady: mem.steady, frozen: !!mem.frozen };
         const th = THEMES.find(x => x.name === profile.theme);
         // a theme: one of the two colours nearest its hue, by the song's seed (so songs of a theme still differ)
-        if (th) { const near = [...tints].sort((a, b) => hueGap(a, th.hue) - hueGap(b, th.hue)); tint = near[hash(`${tag}\0tint`) % Math.min(2, near.length)]; }
+        if (th) { const near = [...pal].sort((a, b) => hueGap(a, th.hue) - hueGap(b, th.hue)); tint = near[hash(`${tag}\0tint`) % Math.min(2, near.length)]; }
         profile.cast = castOf(chunks, profile, th, tag);
         profile.tint = tint;
       } else if (use.length === 1 || o.mix === "song") {

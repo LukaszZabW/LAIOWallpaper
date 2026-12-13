@@ -7,7 +7,8 @@ namespace LAIOWallpaper.Host;
 /// The song for scene widgets (web/scenewidgets.js), from the Spotify extension (extension/laiowallpaper.js, a Spicetify extension) on this
 /// PC, which posts what it reports (song, artist, playing, position, line-timed lyrics) straight to
 /// http://127.0.0.1:&lt;songPort&gt;/api/spotify/playback, and/or a song server's feed (Trakt Revampt's) of the same (Server-Sent
-/// Events at /api/spotify/stream). Sends each change to the scene pages that have widgets as {t:"song", playing, title, artist, progressMs, age, sync, lines:[{t, w, d?, e?}], words?}. A line's
+/// Events at /api/spotify/stream). Sends each change to the scene pages that have widgets as {t:"song", playing, title, artist, progressMs, age, sync, lines:[{t, w, d?, e?}], words?, cover?}.
+/// "cover" is the cover's strongest hues (CoverColors), once read: the lyrics' tint comes from them. A line's
 /// "d" is when each of its words is sung (ms after "t"; "e": when it ends) where LRCLIB knows (WordTimings), and
 /// "words" says they are in; they come a moment after the lyrics, looked up in the background. "age" is how long ago
 /// (ms) the position was taken, so a page that gets the state later (it just loaded, or was paused) still finds the
@@ -43,6 +44,10 @@ internal sealed class SongFeed : IDisposable
     static readonly TimeSpan RetryAfter = TimeSpan.FromSeconds(25);
     string trackUri = "";       // the song's Spotify id, when the source sends it: another version of a song with the
                                 // same title and artist is another song (its lyrics and times differ)
+    string? coverUrl;           // the song's cover (CoverColors.UrlOf), the one being read, and one that couldn't be
+    string? coverReading;       // read and when (tried again after a minute)
+    string? coverFailed;
+    DateTime coverFailedAt;
     DateTime heardAt;           // when the last event came (UTC), from either source
     System.Threading.Timer? quiet;
     // Playing, and nothing heard for this long (the extension sends at least every 30 s while playing), or well past
@@ -265,6 +270,7 @@ internal sealed class SongFeed : IDisposable
             ["progressMs"] = Num("progressMs"), ["durationMs"] = Num("durationMs"), ["sync"] = sync, ["lines"] = lines,
         };
         anchor = at;
+        Cover(last, Str("albumArt"));
         if (sync == "UNSYNCED" && lines.Count > 0) Fill(last, lines); else Words(last);
         if (lyricsNow) Log.Write($"song feed: lyrics arrived: {lines.Count} lines, {sync ?? "?"}");
         if (newSong) Log.Write($"song feed: {(playing ? "playing" : "not playing")}; lyrics: {(lines.Count > 0 ? $"{lines.Count} lines, {sync ?? "?"}" : "none")}");
@@ -303,6 +309,36 @@ internal sealed class SongFeed : IDisposable
                 if (last != null && last["from"] == null && last["lines"] is JsonArray now && n > 0
                     && WordTimings.KeyOf((string?)last["title"] ?? "", (string?)last["artist"] ?? "", now.Select(l => (string?)l?["w"] ?? "").ToList()) == key)
                 { Apply(last, now); broadcast(Message()); }
+            }, null);
+        }, stop);
+    }
+
+    // The cover's hues on the state: at once when read before, else read in the background and sent when in (only to
+    // the song still playing). A cover that couldn't be read is tried again after a minute, on a later event.
+    void Cover(JsonObject s, string art)
+    {
+        var url = CoverColors.UrlOf(art);
+        coverUrl = url;
+        if (url == null) return;
+        if (CoverColors.Cached(url) is { } known) { if (known.Length > 0) s["cover"] = new JsonArray(known.Select(h => (JsonNode)h).ToArray()); return; }
+        if (url == coverReading || run == null || url == coverFailed && DateTime.UtcNow - coverFailedAt < TimeSpan.FromMinutes(1)) return;
+        coverReading = url;
+        var stop = run.Token;
+        _ = Task.Run(async () =>
+        {
+            int[]? hues = null; string? error = null;
+            try { hues = await CoverColors.GetAsync(url, stop); }
+            catch (OperationCanceledException) when (stop.IsCancellationRequested) { return; }
+            catch (Exception ex) { error = ex.GetType().Name; }
+            ui.Post(_ =>
+            {
+                if (coverReading == url) coverReading = null;
+                if (stop.IsCancellationRequested) return;
+                if (hues == null) { coverFailed = url; coverFailedAt = DateTime.UtcNow; Log.Write($"song feed: cover colours: {error}; will try again"); return; }
+                Log.Write($"song feed: cover colours: {hues.Length}");
+                if (hues.Length == 0 || last == null || coverUrl != url) return;
+                last["cover"] = new JsonArray(hues.Select(h => (JsonNode)h).ToArray());
+                broadcast(Message());
             }, null);
         }, stop);
     }
