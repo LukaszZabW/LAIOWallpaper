@@ -231,7 +231,7 @@ handle timing, colours or fitting:
 
 The style supplies:
 
-- `layout(L)` → `{ items, tilt?, zoom?, swap?, ...anything the style needs later }`
+- `layout(L)` → `{ items, tilt?, zoom?, ...anything the style needs later }`
   - `L` has `words` (capitals), `times` (each word's start), `t0`, `t1` (this line and the next), `end` (the last
     word's start), `W`, `H` (the layer in px), `base` (the base size in px), `rnd()` and `pick(array)` (seeded),
     `width(text, px, font?, weight?)`, `rowsOf(from, to, mostWords = 2, letters = 13)`, `placeRows(rows, base,

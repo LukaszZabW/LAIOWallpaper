@@ -344,9 +344,9 @@
     return S.hold ? S.hold(a, it, ms) || a : a;
   }
   // Heavier letters for a held word: a stroke in the letters' colour, drawn before them (a style's paint calls it).
-  const heavy = (ctx, look, color, text, x = 0) => {
+  const heavy = (ctx, look, color, text) => {
     if (!(look.hBold > 0.15)) return;
-    ctx.save(); ctx.lineJoin = "round"; ctx.lineWidth = look.hBold * 2; ctx.strokeStyle = color; ctx.strokeText(text, x, 0); ctx.restore();
+    ctx.save(); ctx.lineJoin = "round"; ctx.lineWidth = look.hBold * 2; ctx.strokeStyle = color; ctx.strokeText(text, 0, 0); ctx.restore();
   };
   // A word sung long, spelled long: "LOVE" with its last vowel said again n times ("LOOOVE", "STAAAY"); a y only
   // where there is no other ("MYYY").
@@ -810,7 +810,7 @@
         r.forEach(it => { it.color = "main"; });
       }
       const dir = L.rnd() < 0.5 ? -1 : 1;
-      return { items, tilt: dir * (6 + L.rnd() * 6) * DEG, zoom: 0, swap: false, drift: dir };
+      return { items, tilt: dir * (6 + L.rnd() * 6) * DEG, zoom: 0, drift: dir };
     },
     animate(it, ms) {
       const age = ms - it.t;
@@ -1828,7 +1828,7 @@
         }
         toks = toks.map((t, k) => (k + 1 < toks.length && !t.brk && !!toks[k + 1].hang !== !!t.hang ? { ...t, brk: true } : t));
       }
-      const words = toks.map(t => t.w.toLocaleUpperCase()), text = words.join(" ");
+      const words = toks.map(t => t.w.toLocaleUpperCase());
       rnd(); // (was the line's colour pick: kept so each line's layout stays as it was)
       // White text; the song's tint, its hue drifting up to 25° either way through the song; flash: the tint, lighter.
       const tag = `${song.title}\0${song.artist}`, songEnd = Math.max(60000, lines[lines.length - 1].t);
@@ -1838,7 +1838,7 @@
       // would read as white): blue gives coral, pink periwinkle, violet peach, mint purple, amber indigo.
       const aside = [120, 150, 180, -150, -120].map(d => hueTurn(accent, d)).reduce((x, y) => (lum(y) < lum(x) ? y : x));
       const L = {
-        text, words, marks: toks, t0, t1, end, times, W, H, base: o.size * 3.4, rnd, pick, width, family: fam,
+        words, marks: toks, t0, t1, end, times, W, H, base: o.size * 3.4, rnd, pick, width, family: fam,
         ownFont: !!(o.family && o.family()) && !S.keepFont, // the area has a font set: styles keep to it
         // Rows of words [from, to): at most `most` words or `letters` letters (a longer word gets a row of its own); a
         // row ends where a phrase does (a comma, a full stop, the end of a line...).
@@ -1911,7 +1911,7 @@
             for (let i = r.from; i < r.to; i++) {
               const ww = wOf(i, r.px), cx = x + ww / 2;
               items.push({ word: i, text: words[i], cx, cy: y - r.px * h * 0.35 + (r.tag ? (cx - x0) * Math.tan(TAG) : 0),
-                px: r.px * size(i), w: ww, row: k, sized: true, ...(r.tag ? { rot: TAG, tag: true } : {}),
+                px: r.px * size(i), w: ww, row: k, sized: true, ...(r.tag ? { rot: TAG } : {}),
                 ...(lookOf(i) ? { font: lookOf(i).font, weight: lookOf(i).weight, quoted: toks[i].quote } : {}) });
               x += ww + space;
             }
@@ -1925,8 +1925,9 @@
         name, S, family: fam, weight, items: out.items, t0, t1, base: L.base, width,
         colors: { main, accent, flash, aside }, extra: out,
         entrance: out.entrance,
-        swapAt: (out.swap !== false && t1 - t0 > 3500 && rnd() < 0.5, Infinity), // colours no longer swap halfway (the draw stays as seeded)
       };
+      // (was the draw for swapping the line's colours halfway, taken out: kept so each line's tilt and place stay as they were)
+      if (name !== "ribbon" && t1 - t0 > 3500) rnd();
       for (const it of st.items) {
         // Marks (punctuation, repeats, the hook) go to items that show one word (not two words at once).
         const tk = toks[it.word], one = !!tk && String(it.key ?? it.text).toLocaleUpperCase() === words[it.word];
@@ -2047,10 +2048,9 @@
       if (it.hold && ms >= it.t) a = holdLook(it.kw || it.mk ? a : { ...a }, it, ms, HELD, st.S);
       return a;
     }
-    function colorOf(st, role, ms) {
-      const swapped = ms >= st.swapAt;
-      if (role === "main") return swapped ? st.colors.accent : st.colors.main;
-      if (role === "accent") return swapped ? st.colors.main : st.colors.accent;
+    function colorOf(st, role) {
+      if (role === "main") return st.colors.main;
+      if (role === "accent") return st.colors.accent;
       if (role === "flash") return st.colors.flash;
       if (role === "aside") return st.colors.aside;
       return role || st.colors.main;
@@ -2242,7 +2242,7 @@
       ctx.textBaseline = "middle"; ctx.textAlign = "center";
       ctx.shadowColor = "rgba(0,0,0,0.45)"; ctx.shadowBlur = it.px * 0.12; ctx.shadowOffsetY = it.px * 0.04;
       const role = a.color ?? it.color;
-      let color = colorOf(st, role, ms);
+      let color = colorOf(st, role);
       // Plain words (the line's own colours, or white ones) come in in the tint and turn white; keyword colours,
       // marks and colourless keywords (keep) don't. a.plain tells a style's paint which it has.
       a.plain = !a.kwColor && !a.keep && (role === "main" || role === "accent" || role === "flash" || (isHex(color) && whitish(color)));
