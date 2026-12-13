@@ -54,7 +54,7 @@ internal sealed partial class HostController : Form
         nowPlaying = new NowPlaying(BroadcastMedia);
         songFeed = new SongFeed(json => { foreach (var w in walls) if (w.HasSceneWidgets && !w.Paused) w.Post(json); });
         otherSound = new OtherSound(OnOtherSound);
-        audio.SetDevice(config.Audio?.Device, config.Audio?.SpotifyOnly ?? false);
+        audio.SetDevice(config.Audio?.Device, config.Audio?.Hear ?? AudioSpectrum.Source.Auto);
         displayDebounce.Tick += (_, _) => { displayDebounce.Stop(); _ = OnDisplaysChangedAsync(); };
         settingsSave.Tick += (_, _) => FlushSettings();
         audioTimer.Tick += (_, _) => PushAudio();
@@ -272,13 +272,16 @@ internal sealed partial class HostController : Form
 
     /// <summary>~30 Hz: send the spectrum to every scene that wants it (window.chrome.webview message, read by the
     /// page's WebWallGL audio source). Repeated silence is sent once, not 30 times a second.</summary>
+    string? heard0;
     void PushAudio()
     {
         var (l, r) = audio.Update();
+        // "s": where the sound comes from (AudioSpectrum.Heard): "spotify" or "mixed"; left out: the output, as chosen.
+        var heard = audio.Heard;
         bool silent = l.All(v => v < 0.002f) && r.All(v => v < 0.002f);
-        if (silent && audioSilentSent) return;
-        audioSilentSent = silent;
-        var sb = new System.Text.StringBuilder("{\"t\":\"audio\",\"l\":[", 1200);
+        if (silent && audioSilentSent && heard0 == heard) return;
+        audioSilentSent = silent; heard0 = heard;
+        var sb = new System.Text.StringBuilder(heard == null ? "{\"t\":\"audio\",\"l\":[" : $"{{\"t\":\"audio\",\"s\":\"{heard}\",\"l\":[", 1200);
         void Append(float[] a) { for (int i = 0; i < a.Length; i++) { if (i > 0) sb.Append(','); sb.Append(a[i].ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)); } }
         Append(l); sb.Append("],\"r\":["); Append(r); sb.Append("]}");
         var json = sb.ToString();
@@ -339,7 +342,7 @@ internal sealed partial class HostController : Form
                 return;
             }
             Log.Write($"config reloaded: {config.Monitors.Count} monitor entr{(config.Monitors.Count == 1 ? "y" : "ies")}");
-            audio.SetDevice(config.Audio?.Device, config.Audio?.SpotifyOnly ?? false);
+            audio.SetDevice(config.Audio?.Device, config.Audio?.Hear ?? AudioSpectrum.Source.Auto);
             if (config.NowPlaying) await nowPlaying.StartAsync(); else if (nowPlaying.Running) nowPlaying.Stop();
             ConfigureSong();
             config.OtherSoundPlaying = otherSound.Playing != null; // the watcher follows the new config on the next tick
@@ -950,14 +953,14 @@ internal sealed partial class HostController : Form
             if (ae.TryGetProperty("source", out var so) && so.ValueKind is JsonValueKind.String or JsonValueKind.Null)
             {
                 var src = so.ValueKind == JsonValueKind.Null ? null : so.GetString();
-                if (!string.IsNullOrEmpty(src) && src != "spotify") throw new InvalidOperationException("Unknown sound source.");
-                next.Source = src == "spotify" ? src : null;
+                if (!string.IsNullOrEmpty(src) && src is not ("spotify" or "output")) throw new InvalidOperationException("Unknown sound source.");
+                next.Source = string.IsNullOrEmpty(src) ? null : src;
                 deviceChanged |= next.Source != cur.Source;
             }
             config.Audio = AudioConfig.Clean(next);
-            if (deviceChanged) audio.SetDevice(config.Audio?.Device, config.Audio?.SpotifyOnly ?? false);
+            if (deviceChanged) audio.SetDevice(config.Audio?.Device, config.Audio?.Hear ?? AudioSpectrum.Source.Auto);
             await ApplyVolumesAsync();
-            changes.Add($"audio muted={config.Audio?.Muted ?? false} volume={config.Audio?.Volume ?? 100} device={(config.Audio?.Device == null ? "default" : "chosen")} source={config.Audio?.Source ?? "output"}");
+            changes.Add($"audio muted={config.Audio?.Muted ?? false} volume={config.Audio?.Volume ?? 100} device={(config.Audio?.Device == null ? "default" : "chosen")} source={config.Audio?.Source ?? "auto"}");
         }
         if (Has("muteWhenOtherSound", JsonValueKind.True) && a.GetProperty("muteWhenOtherSound").GetBoolean() != config.MuteWhenOtherSound)
         {

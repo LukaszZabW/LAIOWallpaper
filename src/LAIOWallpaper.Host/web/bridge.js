@@ -77,7 +77,7 @@
   let media = null; // created with the scene (WebWallGL is loaded then)
   window.chrome?.webview?.addEventListener("message", e => {
     const d = e.data;
-    if (d && d.t === "audio") { spectrum.left.set(d.l); spectrum.right.set(d.r); state.audioMessages++; }
+    if (d && d.t === "audio") { spectrum.left.set(d.l); spectrum.right.set(d.r); spectrum.src = d.s || null; state.audioMessages++; }
     else if (d && d.t === "settings") { state.settingsMessages = (state.settingsMessages || 0) + 1; applySettings(d); }
     else if (d && d.t === "media" && media) { state.mediaMessages = (state.mediaMessages || 0) + 1; media.update(d); }
   });

@@ -1653,8 +1653,10 @@
       slow += (all - slow) * (1 - Math.exp(-dt / 1500));
       top = Math.max(slow, top * Math.exp(-dt / 45000));
       heard = slow < 0.004 ? 0 : heard + dt;
-      // (the sound memory measures only while a renderer says its song plays: not in a pause, nor a track without words)
-      const live = rec && !rec.saved && now - rec.at < 1000 && now >= rec.quiet; // (and not in the 5 s after a seek)
+      // (the sound memory measures only while a renderer says its song plays: not in a pause, nor a track without words;
+      // and not the output's sound when the host was asked to hear Spotify alone (sp.src "mixed": Spotify is quiet
+      // here, so the song plays elsewhere, or Windows is too old))
+      const live = rec && !rec.saved && now - rec.at < 1000 && now >= rec.quiet && sp.src !== "mixed"; // (nor 5 s after a seek)
       if (live && slow >= 0.004) rec.music += dt;
       const x = slow < 0.004 ? 0 : clamp01((slow - 0.75 * top) / (0.25 * top));
       if (all !== sig) { // new bands from the host (frames between repeat them)

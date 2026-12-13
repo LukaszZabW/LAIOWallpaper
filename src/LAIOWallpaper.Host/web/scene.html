@@ -97,7 +97,8 @@
   window.laioScene.spectrum = spectrum; // diagnostics: the last bands the host sent
   window.chrome?.webview?.addEventListener("message", e => {
     const d = e.data;
-    if (d && d.t === "audio") { spectrum.left.set(d.l); spectrum.right.set(d.r); window.laioScene.audioMessages++; }
+    // (d.s: "spotify" when only Spotify's sound, "mixed" when the output though Spotify alone was asked for)
+    if (d && d.t === "audio") { spectrum.left.set(d.l); spectrum.right.set(d.r); spectrum.src = d.s || null; window.laioScene.audioMessages++; }
     else if (d && d.t === "settings") { window.laioScene.settingsMessages++; window.laioScene.lastSettings = d; applySettings(d); }
     else if (d && d.t === "media" && media) { window.laioScene.mediaMessages = (window.laioScene.mediaMessages || 0) + 1; media.update(d); }
     else if (d && d.t === "song") { window.laioScene.songMessages = (window.laioScene.songMessages || 0) + 1; lastSong = d; widgets?.update(d); zones?.update(d); }

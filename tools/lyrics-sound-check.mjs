@@ -27,9 +27,9 @@ const songOf = title => ({ playing: true, title, artist: "Test Artist", sync: tr
 // same play heard by a second monitor's page).
 let seed = 1, wall0 = Date.now();
 const noise = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-function play(song, sound, same = false) {
+function play(song, sound, same = false, src = null) {
   if (!same) wall0 += 600000;
-  const sp = { left: new Float32Array(64), right: new Float32Array(64) }, get = () => sp, L = listenerOf(get);
+  const sp = { left: new Float32Array(64), right: new Float32Array(64), src }, get = () => sp, L = listenerOf(get);
   const end = song.lines[song.lines.length - 1].t, key = soundKeyOf(song);
   for (let t = 0; t <= end + 5000; t += 40) {
     const b = sound(t);
@@ -78,6 +78,11 @@ const c = songOf("Edge Case");
 play(c, driving);
 assert.equal(play(c, sparse).density, 2, "one play that disagrees: the first stays");
 assert.equal(play(c, sparse).density, 0, "two that agree with each other: replaced");
+
+// The host was asked to hear Spotify alone, but Spotify is quiet here (it plays on another device): the output's
+// sound isn't the song's, and nothing is kept.
+assert.equal(play(songOf("Elsewhere"), driving, false, "mixed"), null, "the output while Spotify alone was asked for: nothing kept");
+assert.ok(play(songOf("Here"), driving, false, "spotify"), "Spotify's own sound: kept");
 
 // Half a song, then 3 minutes of other sound while no song is reported (a pause, a video, a track without words),
 // then another song: the half play isn't remembered, and the other sound isn't counted as the song's.

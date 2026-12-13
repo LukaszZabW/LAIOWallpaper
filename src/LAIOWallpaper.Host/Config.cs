@@ -126,17 +126,17 @@ internal sealed class AudioConfig
     /// <summary>Output device (its Windows endpoint id) whose sound audio visualisers follow. Left out = the default
     /// output, followed when it changes.</summary>
     public string? Device { get; set; }
-    /// <summary>"spotify": visualisers (and the lyrics' beat) follow only what Spotify plays, on any output. Left out =
-    /// everything on the output.</summary>
+    /// <summary>What visualisers (and the lyrics' beat) hear: left out = only Spotify while it plays, else the output;
+    /// "output" = always everything on the output; "spotify" = always only Spotify (on any output).</summary>
     public string? Source { get; set; }
 
-    public bool SpotifyOnly => Source == "spotify";
+    public AudioSpectrum.Source Hear => Source switch { "output" => AudioSpectrum.Source.Output, "spotify" => AudioSpectrum.Source.Spotify, _ => AudioSpectrum.Source.Auto };
 
     public static AudioConfig? Clean(AudioConfig? a)
     {
         if (a == null) return null;
         var v = a.Volume is int x ? Math.Clamp(x, 0, 100) : 100;
-        var r = new AudioConfig { Muted = a.Muted, Volume = v == 100 ? null : v, Device = string.IsNullOrWhiteSpace(a.Device) ? null : a.Device, Source = a.Source == "spotify" ? "spotify" : null };
+        var r = new AudioConfig { Muted = a.Muted, Volume = v == 100 ? null : v, Device = string.IsNullOrWhiteSpace(a.Device) ? null : a.Device, Source = a.Source is "spotify" or "output" ? a.Source : null };
         return !r.Muted && r.Volume == null && r.Device == null && r.Source == null ? null : r;
     }
 }

@@ -13,10 +13,12 @@ namespace LAIOWallpaper.Host;
 /// up to about 14 kHz; 60 dB from 0 to 1, the high bands boosted. No smoothing between updates (WE's bars jump
 /// as much up as down from frame to frame). Silence (WASAPI sends nothing) decays to zero.
 /// Runs only while some wallpaper needs it.
-/// With "Spotify only" (<see cref="SetDevice"/>), what Spotify plays instead, and nothing else (a video, a game, a
-/// call): a process-loopback capture of Spotify's processes (<see cref="ProcessLoopback"/>), on any output. Found again
-/// when Spotify restarts; nothing (still bands) while it isn't running. On Windows before build 20348, which can't, the
-/// output as before. Measured on the same music, Spotify alone: the same level as the output's capture.
+/// What it hears (<see cref="Source"/>, <see cref="SetDevice"/>): by default (Auto) only what Spotify plays while it
+/// plays, and nothing else (a video, a game, a call), and the output again once Spotify has been quiet 4 s; or always
+/// the output; or always only Spotify. Spotify's sound is a process-loopback capture of its processes
+/// (<see cref="ProcessLoopback"/>), on any output, running beside the output's (Auto), so the switch is instant. Found
+/// again when Spotify restarts. On Windows before build 20348, which can't, the output. Measured on the same music,
+/// Spotify alone: the same level as the output's capture.
 /// </summary>
 internal sealed class AudioSpectrum : IDisposable
 {
@@ -53,32 +55,47 @@ internal sealed class AudioSpectrum : IDisposable
         deviceCheck = new System.Threading.Timer(_ => CheckDevice(), null, Timeout.Infinite, Timeout.Infinite);
     }
 
+    /// <summary>What the visualisers hear: everything on the output; only Spotify; or (Auto, the default) only Spotify
+    /// while it makes sound, and the output again once it has been quiet for <see cref="SpotifyHold"/> ms.</summary>
+    public enum Source { Auto, Output, Spotify }
+    const int SpotifyHold = 4000;
+    const float SpotifyHeard = 0.002f; // a sample's peak: -54 dB
+
     string? preferred;
-    bool spotifyOnly;
+    Source source = Source.Auto;
     ProcessLoopback? proc;
     int procPid;          // the Spotify process captured (0: none found)
     bool procDead;        // the process capture ended by itself: the next check starts it again
-    bool warnedOld;
+    bool warnedOld, waitingLogged;
+    long lastSpotify = long.MinValue / 2; // when Spotify was last heard (TickCount64)
 
-    /// <summary>The output device to follow (an endpoint id), or null for the default output; or only Spotify's sound.</summary>
-    public void SetDevice(string? id, bool spotifyOnly = false)
+    /// <summary>The output device to follow (an endpoint id), or null for the default output; and what to hear on it.</summary>
+    public void SetDevice(string? id, Source source = Source.Auto)
     {
-        if (id == preferred && spotifyOnly == this.spotifyOnly) return;
+        if (id == preferred && source == this.source) return;
         preferred = id;
-        this.spotifyOnly = spotifyOnly;
+        this.source = source;
         if (active) { Log.Write("audio: source setting changed; restarting capture"); Stop(); Start(); }
     }
 
-    bool SpotifyMode
+    bool CanSpotify
     {
         get
         {
-            if (!spotifyOnly) return false;
+            if (source == Source.Output) return false;
             if (ProcessLoopback.Supported) return true;
-            if (!warnedOld) { warnedOld = true; Log.Write($"audio: \"Spotify only\" needs Windows build {ProcessLoopback.MinBuild} or later; capturing the output"); }
+            if (!warnedOld) { warnedOld = true; Log.Write($"audio: hearing only Spotify needs Windows build {ProcessLoopback.MinBuild} or later; capturing the output"); }
             return false;
         }
     }
+    bool WantsSpotify => source != Source.Output && CanSpotify;
+    bool WantsOutput => source != Source.Spotify || !CanSpotify;
+    bool SpotifyHeardNow => Environment.TickCount64 - lastSpotify < SpotifyHold;
+
+    /// <summary>Where the bands come from now, for the pages: "spotify" (only Spotify's sound), "mixed" (the output, though
+    /// only Spotify was asked for: Auto while Spotify is quiet, or Windows too old), or null (the output, as chosen).</summary>
+    public string? Heard => source == Source.Output ? null
+        : WantsSpotify && (source == Source.Spotify || SpotifyHeardNow) ? "spotify" : "mixed";
 
     /// <summary>Spotify's first process (the one the others were started by), or 0.</summary>
     static int SpotifyRoot()
@@ -129,14 +146,19 @@ internal sealed class AudioSpectrum : IDisposable
 
     void Start()
     {
-        if (SpotifyMode) { StartSpotify(); return; }
+        waitingLogged = false;
+        if (WantsOutput) StartOutput();
+        if (WantsSpotify) StartSpotify();
+    }
+
+    void StartOutput()
+    {
         try
         {
             using var en = new MMDeviceEnumerator();
             var dev = Target(en); // kept: the capture uses it
             deviceId = dev.ID;
             var c = new WasapiLoopbackCapture(dev);
-            sampleRate = c.WaveFormat.SampleRate;
             if (c.WaveFormat.Encoding != WaveFormatEncoding.IeeeFloat || c.WaveFormat.BitsPerSample != 32)
                 Log.Write($"audio: unexpected mix format {c.WaveFormat}; spectrum may be wrong");
             c.DataAvailable += OnData;
@@ -153,39 +175,46 @@ internal sealed class AudioSpectrum : IDisposable
     {
         procDead = false;
         procPid = SpotifyRoot();
-        if (procPid == 0) { Log.Write("audio: Spotify only: Spotify isn't running; waiting for it"); return; }
+        if (procPid == 0)
+        {
+            if (!waitingLogged) { waitingLogged = true; Log.Write("audio: Spotify isn't running; waiting for it"); }
+            return;
+        }
         try
         {
             proc = ProcessLoopback.Start(procPid, (buf, frames) => Feed(buf, frames, ProcessLoopback.Channels),
                 ex => { Log.Write($"audio: Spotify capture stopped: {ex.Message}; retrying"); procDead = true; });
-            sampleRate = ProcessLoopback.Rate;
-            Log.Write($"audio: capturing Spotify only (pid {procPid}) {ProcessLoopback.Rate} Hz {ProcessLoopback.Channels} ch");
+            Log.Write($"audio: capturing Spotify (pid {procPid}{(source == Source.Auto ? ", while it plays" : ", only")}) {ProcessLoopback.Rate} Hz {ProcessLoopback.Channels} ch");
         }
         catch (Exception ex) { Log.Write($"audio: cannot capture Spotify: {ex.Message}"); proc = null; procDead = true; }
     }
 
-    void Stop()
+    void StopSpotify() { var p = proc; proc = null; p?.Dispose(); }
+
+    void StopOutput()
     {
-        var p = proc; proc = null;
-        p?.Dispose();
         var c = capture; capture = null;
         if (c != null) try { c.DataAvailable -= OnData; c.StopRecording(); c.Dispose(); } catch { }
+    }
+
+    void Stop()
+    {
+        StopSpotify();
+        StopOutput();
         lock (gate) { foreach (var b in bands) Array.Clear(b); }
     }
 
     void CheckDevice()
     {
-        if (SpotifyMode)
-        {
-            // Spotify started, quit or restarted (a new process), or its capture ended: start again.
-            if (active && (procDead || SpotifyRoot() != procPid)) { Stop(); Start(); }
-            return;
-        }
+        if (!active) return;
+        // Spotify started, quit or restarted (a new process), or its capture ended: start it again.
+        if (WantsSpotify && (procDead || SpotifyRoot() != procPid)) { StopSpotify(); StartSpotify(); }
+        if (!WantsOutput) return;
         try
         {
             using var en = new MMDeviceEnumerator();
             using var dev = Target(en);
-            if (dev.ID != deviceId && active) { Log.Write("audio: output device changed; restarting capture"); Stop(); Start(); }
+            if (dev.ID != deviceId) { Log.Write("audio: output device changed; restarting capture"); StopOutput(); StartOutput(); }
         }
         catch { }
     }
@@ -194,9 +223,11 @@ internal sealed class AudioSpectrum : IDisposable
     {
         var c = capture;
         if (c == null || e.BytesRecorded == 0) return;
+        if (source != Source.Output && WantsSpotify && (source == Source.Spotify || SpotifyHeardNow)) return; // Spotify's turn
         int ch = c.WaveFormat.Channels, frames = e.BytesRecorded / 4 / ch;
         lock (gate)
         {
+            sampleRate = c.WaveFormat.SampleRate;
             for (int f = 0; f < frames; f++)
             {
                 int o = f * ch * 4;
@@ -209,11 +240,16 @@ internal sealed class AudioSpectrum : IDisposable
         }
     }
 
-    /// <summary>Interleaved float samples from the Spotify capture.</summary>
+    /// <summary>Interleaved float samples from the Spotify capture (silence included, while Spotify is running).</summary>
     void Feed(float[] buf, int frames, int ch)
     {
+        float peak = 0;
+        for (int i = 0; i < frames * ch; i++) peak = Math.Max(peak, Math.Abs(buf[i]));
+        if (peak >= SpotifyHeard) lastSpotify = Environment.TickCount64;
+        if (source == Source.Auto && !SpotifyHeardNow) return; // the output's turn
         lock (gate)
         {
+            sampleRate = ProcessLoopback.Rate;
             for (int f = 0; f < frames; f++)
             {
                 float l = buf[f * ch], r = ch > 1 ? buf[f * ch + 1] : l;

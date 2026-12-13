@@ -107,11 +107,11 @@ const Program = (() => {
     if (audio.device && !audio.devices.some(o => o.id === audio.device)) devices.push([audio.device, "A device that isn't connected"]);
     body.append(selectRow("Visualisers listen to", devices, audio.device || "", v => send({ audio: { device: v } }),
       "The output whose sound audio-reactive scenes follow."));
-    body.append(selectRow("Visualisers hear", [["", "Everything on that output"], ["spotify", "Only Spotify"]], audio.source || "",
+    body.append(selectRow("Visualisers hear", [["", "Spotify while it plays, else everything"], ["output", "Everything on that output"], ["spotify", "Only Spotify"]], audio.source || "",
       v => send({ audio: { source: v || null } }),
       audio.spotifyOnlyWorks
-        ? "Only Spotify: scenes and the lyrics follow Spotify's own sound, wherever it plays, and ignore videos, games and calls. They go still while Spotify plays nothing on this PC."
-        : "Only Spotify needs a newer Windows (10 build 20348 or 11); until then they hear everything."));
+        ? "While Spotify plays, scenes and the lyrics follow only its sound and ignore videos, games and calls; 4 seconds after it stops, everything again. Only Spotify: still while Spotify plays nothing on this PC."
+        : "Hearing Spotify on its own needs a newer Windows (10 build 20348 or 11); until then they hear everything."));
     body.append(switchRow("Mute while other apps play sound", d.muteWhenOtherSound, v => send({ muteWhenOtherSound: v }),
       "Spotify, a video, a game: wallpapers go quiet while anything else is heard, and come back 3 seconds after it stops. Visualisers still follow the music."));
     body.append(el("div", "dr-note", ""));
