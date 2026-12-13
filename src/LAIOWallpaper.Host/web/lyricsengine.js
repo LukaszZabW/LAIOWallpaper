@@ -158,6 +158,34 @@
     return out;
   }
 
+  // Words of a line that may go to another lyrics area (scenezones.js): words in brackets (backing vocals, ad-libs),
+  // and words in quotes that end a line after other words (and she said "I love you"); a quote with words after it
+  // stays, as the line reads on through it. [true/false per word]
+  function sideOf(line) {
+    const s = line.map(t => !!t.aside);
+    let j = line.length;
+    while (j > 0 && line[j - 1].quote && !line[j - 1].aside) j--;
+    if (j < line.length && line.slice(0, j).some(t => !t.aside)) for (let k = j; k < line.length; k++) s[k] = true;
+    return s;
+  }
+  const hasSide = lines => { const f = lines.flatMap(sideOf); return f.some(Boolean) && f.some(x => !x); };
+  // The block's first run of the hook's words, for an echo of it in another area (scenezones.js), where the block
+  // has other words too; else null. [true/false per word, per line]
+  function hookRun(lines) {
+    const f = lines.flat();
+    if (!f.some(t => t.hook) || !f.some(t => !t.hook)) return null;
+    let found = false;
+    return lines.map(l => {
+      const m = l.map(() => false);
+      if (found) return m;
+      const j = l.findIndex(t => t.hook);
+      if (j < 0) return m;
+      for (let k = j; k < l.length && l[k].hook; k++) m[k] = true;
+      found = true;
+      return m;
+    });
+  }
+
   // Repeats. A line sung again right away (the same as one of the last two lines, or at least half of it sung there):
   // its words get `again` (2, 3, 4 as it keeps coming). Otherwise `rep` counts how often a word was said earlier in
   // its own line or within the last two lines, up to 4: a word of 4+ letters, a word right after itself (na na na), or
@@ -1622,23 +1650,27 @@
     // styles where the area leaves its words small: under 36 px (curved words need more than straight ones), or under
     // 35% of the size the other gets there (classic where the area has it, otherwise one by the block's seed). In a
     // full-screen area at the usual size orbit's words are 50-60 px and stay; in an 800 x 300 one 17-24 px and go.
-    function layout(song, ci, W, H) {
-      const spot = lastSpot, st = layoutAs(song, ci, W, H);
+    // part (scenezones.js, with several lyrics areas): for a block with both, "main", the block without its side words
+    // (sideOf), "side", only those; "hook", only the first run of the hook's words in it (hookRun).
+    function layout(song, ci, W, H, part) {
+      const spot = lastSpot, st = layoutAs(song, ci, W, H, null, part);
       if (!st || !st.S.roomy) return st;
       const cu = planOf(song).chunks[ci], alt = use.filter(n => !styles[n].roomy && suits(n, cu));
       if (!alt.length) return st;
       const other = alt.includes("classic") ? "classic" : alt[hash(`${song.title}\0${cu.seed}`) % alt.length];
       const mine = textPx(st), after = lastSpot;
       lastSpot = spot;
-      const st2 = layoutAs(song, ci, W, H, other);
+      const st2 = layoutAs(song, ci, W, H, other, part);
       if (st2 && (mine < 36 || mine < 0.35 * textPx(st2))) return st2;
       lastSpot = after;
       return st;
     }
     const textPx = st => { const v = st.items.map(it => it.px || 0).sort((a, b) => a - b); return (v[v.length >> 1] || 0) * st.fit; };
-    function layoutAs(song, ci, W, H, force) {
+    function layoutAs(song, ci, W, H, force, part) {
       const lines = song.lines, P = planOf(song), ch = P.chunks, cu = ch[ci], at = cu.seed;
-      let toks = P.toks.slice(cu.from, cu.to).flat();
+      const mine = P.toks.slice(cu.from, cu.to);
+      const mark = part === "hook" ? hookRun(mine) : part && hasSide(mine) ? mine.map(sideOf) : null, split = !!mark;
+      let toks = split ? mine.flatMap((l, i) => l.map((t, j) => (mark[i][j] ? { ...t, side: true } : t))) : mine.flat();
       if (!toks.length) return null;
       const t0 = cu.t, t1 = ci + 1 < ch.length ? ch[ci + 1].t : lines[cu.to - 1].t + 5000;
       const name = force || cu.style, S = styles[name];
@@ -1704,6 +1736,18 @@
           const t = times[last], to = Math.min(stop, t + 3000);
           if (to - t >= 700) holds[last] = { t, end: to, est: true };
         }
+      }
+      // Only the block's main words, or only its side words (part), each when it is sung; a line's last one kept ends
+      // its row.
+      if (split) {
+        const keep = t => !!t.side === (part !== "main"), nt = [], ntimes = [], nholds = [], nsegs = [];
+        for (const [a, b, last] of segs) {
+          const n0 = nt.length;
+          for (let i = a; i < b; i++) if (keep(toks[i])) { nt.push(toks[i]); ntimes.push(times[i]); nholds.push(holds[i] || null); }
+          if (nt.length > n0) { nt[nt.length - 1] = { ...nt[nt.length - 1], brk: true }; nsegs.push([n0, nt.length, last]); }
+        }
+        if (!nt.length) return null;
+        toks = nt; times.splice(0, times.length, ...ntimes); holds.splice(0, holds.length, ...nholds); segs.splice(0, segs.length, ...nsegs);
       }
       // Words in brackets (backing vocals, ad-libs) go after their line's main words, on a row of their own, and come
       // in after them: "(oh) I love you (love you)" shows I LOVE YOU, then OH LOVE YOU below. A line all in brackets
@@ -1958,7 +2002,7 @@
       return role || st.colors.main;
     }
 
-    function current(W, H) {
+    function current(W, H, part) {
       const song = getSong();
       if (!song || !song.playing || song.sync !== "LINE_SYNCED" || !Array.isArray(song.lines) || !song.lines.length) return null;
       const ch = planOf(song).chunks, ci = lineAt(ch, nowMs());
@@ -1967,8 +2011,8 @@
       let cj = ci;
       if (BRK) while (cj > 0 && !ch[cj].n) cj--;
       curGap = cj !== ci;
-      const k = `${song.title}\0${song.artist}\0${cj}\0${ch[cj].t}\0${W | 0}x${H | 0}\0${kwVersion}\0${song.words || ""}`;
-      if (k !== key) { key = k; cur = layout(song, cj, W, H); if (cur) Object.assign(cur, { ci: cj, W, H }); }
+      const k = `${song.title}\0${song.artist}\0${cj}\0${ch[cj].t}\0${W | 0}x${H | 0}\0${kwVersion}\0${song.words || ""}\0${part || ""}`;
+      if (k !== key) { key = k; cur = layout(song, cj, W, H, part); if (cur) Object.assign(cur, { ci: cj, W, H, part }); }
       return cur;
     }
     // The block whose words show at the song's time now (in an empty line with music breaks on: the block before it),
@@ -1988,15 +2032,15 @@
     // all by 2.6 s; "teleport": all
     // at once, glitching out, within 0.3 s. Words a music break had taken stay gone. Returns whether any is left.
     let past = null;
-    function drawPast(ctx, W, H, ci, at, how) {
+    function drawPast(ctx, W, H, ci, at, how, part) {
       const song = getSong();
       if (!song || !song.playing || !Array.isArray(song.lines) || !song.lines.length) return false;
       const ch = planOf(song).chunks;
       if (!ch[ci] || !ch[ci].n) return false;
-      const k = `${song.title}\0${song.artist}\0${ci}\0${W | 0}x${H | 0}\0${at}\0${how}`;
+      const k = `${song.title}\0${song.artist}\0${ci}\0${W | 0}x${H | 0}\0${at}\0${how}\0${part || ""}`;
       if (!past || past.k !== k) {
         // the block as this area drew it last (its music break with it), else laid out again
-        const st = cur && cur.ci === ci && cur.W === W && cur.H === H ? cur : layout(song, ci, W, H);
+        const st = cur && cur.ci === ci && cur.W === W && cur.H === H && cur.part === part ? cur : layout(song, ci, W, H, part);
         if (!st) return false;
         const B = st === cur && st.brk && st.brk.state;
         if (B && B.done) { past = { k, gone: true }; return false; }
@@ -2045,11 +2089,11 @@
     }
 
     // Draws the line playing into ctx (W x H). Returns whether anything was drawn.
-    function draw(ctx, W, H, msOverride) {
+    function draw(ctx, W, H, msOverride, part) {
       // The sound: in loud parts words lean to the tint; the beat. Heard on every frame, words or not,
       // so the beat is already found when the words come in.
       const snd = ear ? ear.at(performance.now()) : { loud: 0 };
-      const st = current(W, H);
+      const st = current(W, H, part);
       if (!st) return false;
       const ms = msOverride ?? nowMs();
       // A music break: the words leave on strong beats, and come back in their places as others leave (B.ev). In an
@@ -2287,7 +2331,7 @@
         const song = getSong();
         if (!song || !Array.isArray(song.lines) || !song.lines.length) return null;
         const P = planOf(song);
-        return { hook: P.hook, chunks: P.chunks.map(({ from, to, n, style, ref, t, dur, hook }) => ({ from, to, n, style, ref, t, dur, hook })), words: P.toks.map(ts => ts.map(t => t.w)), marks: P.toks };
+        return { hook: P.hook, chunks: P.chunks.map(({ from, to, n, style, ref, t, dur, hook }) => ({ from, to, n, style, ref, t, dur, hook, side: hasSide(P.toks.slice(from, to)), hookRun: !!hookRun(P.toks.slice(from, to)) })), words: P.toks.map(ts => ts.map(t => t.w)), marks: P.toks };
       },
     };
   }

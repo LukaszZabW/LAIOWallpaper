@@ -21,7 +21,7 @@
     ...(trim(Spicetify.LocalStorage.get("laiowallpaper:alsoSendTo")) ? [{ name: "also", url: trim(Spicetify.LocalStorage.get("laiowallpaper:alsoSendTo")), timeout: 10000 }] : []),
   ].map(t => ({ ...t, endpoint: `${t.url}/api/spotify/playback`, pending: null, busy: false, down: false }));
 
-  let cachedLyrics = null, currentUri = null, lyricsGeneration = 0, lyricsLoading = false, lyricsRetryAt = 0;
+  let cachedLyrics = null, currentUri = null, lyricsGeneration = 0, lyricsLoading = false, lyricsRetryAt = 0, lyricsTries = 0;
   let lastPlaying = false, lastSentAt = 0, lastSentProgress = 0;
 
   const token = () => Spicetify.Platform?.AuthorizationAPI?.getState?.()?.token?.accessToken || Spicetify.Platform?.Session?.accessToken || null;
@@ -39,7 +39,8 @@
   // The song's lyrics from Spotify (the same ones its lyrics view shows), timed by line where Spotify has times.
   async function fetchLyrics(trackUri, imageUri) {
     const trackId = trackUri.split(":")[2], access = token();
-    if (!trackId || !imageUri) return null;
+    if (!trackId) return null;
+    if (!imageUri) throw new Error("no cover yet"); // (the lookup needs it: tried again)
     if (!access) throw new Error("no Spotify access token yet");
     const url = `https://spclient.wg.spotify.com/color-lyrics/v2/track/${encodeURIComponent(trackId)}/image/${encodeURIComponent(imageUri)}?format=json&vocalRemoval=false`;
     const res = await fetch(url, {
@@ -75,7 +76,7 @@
     const { track, isPlaying, progressMs } = playback;
     const albumArt = track.metadata?.image_xlarge_url || track.metadata?.image_url;
     if (track.uri !== currentUri) {
-      currentUri = track.uri; lyricsGeneration++; cachedLyrics = null; lyricsLoading = false; lyricsRetryAt = 0;
+      currentUri = track.uri; lyricsGeneration++; cachedLyrics = null; lyricsLoading = false; lyricsRetryAt = 0; lyricsTries = 0;
       event = "song_change";
     }
     const payload = {
@@ -86,7 +87,9 @@
     lastSentAt = Date.now(); lastSentProgress = progressMs; lastPlaying = isPlaying;
     for (const t of targets) { t.pending = payload; void flush(t); }
 
-    // The song arrives at once; its lyrics follow when Spotify has them (tried again 30 s later if the lookup fails).
+    // The song arrives at once; its lyrics follow when Spotify has them. A lookup that fails (no token yet, a busy or
+    // slow Spotify) is tried again 3 s later, then 8, 15, and every 30 s, each on a timer of its own (waiting for the
+    // next 30 s report made one failed lookup cost the song's first 30-60 s).
     if (!lyricsLoading && Date.now() >= lyricsRetryAt) {
       lyricsLoading = true;
       const generation = lyricsGeneration;
@@ -96,7 +99,9 @@
         send("lyrics_update");
       }).catch(e => {
         if (generation !== lyricsGeneration) return;
-        lyricsLoading = false; lyricsRetryAt = Date.now() + 30_000;
+        const wait = [3000, 8000, 15000][lyricsTries++] ?? 30_000;
+        lyricsLoading = false; lyricsRetryAt = Date.now() + wait;
+        setTimeout(() => { if (generation === lyricsGeneration && !cachedLyrics) send("heartbeat"); }, wait + 50);
         console.log("LAIOWallpaper for Spotify: no lyrics yet:", e.message);
       });
     }

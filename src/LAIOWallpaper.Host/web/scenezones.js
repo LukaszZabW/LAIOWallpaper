@@ -180,58 +180,71 @@
         return st;
       });
       dirty = true;
-      pick = hand = zap = null;
+      zap = null;
     }
-    let pick = null, hand = null, zap = null; // lyricZone()'s
+    let zap = null; // lyricZones()'s
     build();
 
     // Each block's zone, for the whole song (the same each time it plays, seeking too): a block stays in its zone and
     // the lyrics may go on to another (by a seed, never the same one) where it fits, but not at every such place, and
     // never after a single block there: after a pause (an empty or ♪ line) or as a part sung before starts or ends (a
-    // chorus coming back, lyricsengine.js ref), 65 in 100 times; as the song's hook comes in or after 4 blocks in one
-    // zone, 35 in 100; after 8 blocks, surely. An empty block keeps the zone before it. (On a 3.5-minute song: 12
+    // chorus coming back, lyricsengine.js ref), 65 in 100 times; as the song's hook comes in, or on each block from the
+    // 4th in one zone, 35 in 100 (most runs end by the 7th); after 8 blocks, surely. An empty block keeps the zone before it. (On a 3.5-minute song: 12
     // moves, against 21 when every such place moved it.)
+    // Side words (lyricsengine.js sideOf: in brackets, or a quote ending a line) of a block that has other words too go
+    // to another zone (side; for a run of blocks in one zone always the same one), where the lyrics aren't: not in a
+    // block the lyrics have just moved in (the zone they left is still handing over). As the hook comes in (the first
+    // block with it after one without), in a block with other words too and no side words, half the time (by a seed)
+    // the lyrics don't move on there: the other zone echoes the hook's words instead, as they are sung (echo), and
+    // lets them go as the block ends.
     let areaKey = "", areaOut = [];
     function areaPlan(s, lz) {
       const k = `${s.title}\0${s.artist}\0${s.lines.length}\0${s.lines[0].t}\0${lz.length}`;
       if (k === areaKey) return areaOut;
       const ch = lz[0].r.plan()?.chunks || [], n = lz.length, rep = c => c.ref != null;
-      let z = hash(`${s.title}\0${s.artist}`) % n, run = 0, pv = null, gap = false;
+      let z = hash(`${s.title}\0${s.artist}`) % n, run = 0, from = 0, pv = null, gap = false;
       areaOut = ch.map((cu, i) => {
-        if (!cu.n) { gap = true; return z; }
-        if (pv && run >= 2) {
+        if (!cu.n) { gap = true; return { z, side: -1, echo: -1 }; }
+        const echo = cu.hook && !pv?.hook && cu.hookRun && !cu.side && hash(`${s.title}\0e${i}`) % 100 < 50;
+        if (pv && run >= 2 && !echo) {
           const roll = hash(`${s.title}\0c${i}`) % 100;
           const strong = gap || rep(cu) !== rep(pv), weak = (cu.hook && !pv.hook) || run >= 4;
-          if (strong && roll < 65 || weak && roll < 35 || run >= 8) { z = (z + 1 + hash(`${s.title}\0${i}`) % (n - 1)) % n; run = 0; }
+          if (strong && roll < 65 || weak && roll < 35 || run >= 8) { z = (z + 1 + hash(`${s.title}\0${i}`) % (n - 1)) % n; run = 0; from = i; }
         }
         run++; pv = cu; gap = false;
-        return z;
+        const free = run > 1 || i === 0, other = (z + 1 + hash(`${s.title}\0a${from}`) % (n - 1)) % n;
+        return { z, side: free && cu.side ? other : -1, echo: echo && free ? other : -1 };
       });
       areaKey = k;
       return areaOut;
     }
 
-    // Which lyrics zone shows the block playing (the lines on screen together): a block stays in its zone, and the
-    // lyrics go on to another zone only where it fits (areaPlan). The block before, when it went on
-    // to another zone, leaves where it is (hand: its zone's "handover", lyricsengine.js drawPast) as the new one comes
-    // in; with "teleport" a streak of light runs from the one zone to the other (zap). (pick, hand, zap: above.)
-    function lyricZone() {
+    // What each lyrics zone shows (st.now: { ci, block; part, undefined for all of it, "main", "side" or "hook" }):
+    // the block playing in its zone (areaPlan), its side words or the hook's echo in theirs. What a zone stops showing leaves where it is as
+    // the new comes in (st.past; its zone's "handover", lyricsengine.js drawPast): a block whose lyrics went on to
+    // another zone, side words that came to an end; the block after in the same zone, for the same part, takes over
+    // as with one zone. With "teleport" a streak of light runs from the zone the lyrics left to the new one (zap).
+    function lyricZones() {
       const s = cur();
       const lz = state.filter(st => st.r);
-      if (!s || !s.playing || s.sync !== "LINE_SYNCED" || !s.lines?.length || !lz.length) { pick = hand = null; return null; }
-      if (lz.length === 1) return lz[0];
+      if (!s || !s.playing || s.sync !== "LINE_SYNCED" || !s.lines?.length || !lz.length) { for (const st of lz) st.now = st.past = null; return; }
       const ci = lz[0].r.shownBlock();
-      const plan = areaPlan(s, lz), st = lz[ci >= 0 && ci < plan.length ? plan[ci] : 0];
-      if (pick && pick.ci !== ci) {
-        const how = pick.st.z.handover || "hand";
-        if (ci > pick.ci && pick.st !== st && how !== "cut") {
-          hand = { st: pick.st, ci: pick.ci, at: pos(pick.st.z), how };
-          if (how === "teleport") zap = { from: pick.st, to: st, t: performance.now() };
-        } else if (ci < pick.ci) hand = null; // back in the song: nothing to hand over
+      const plan = lz.length > 1 ? areaPlan(s, lz) : [], a = ci >= 0 && ci < plan.length ? plan[ci] : { z: 0, side: -1, echo: -1 };
+      const want = new Map([[lz[a.z], { ci, part: a.side >= 0 ? "main" : undefined }]]);
+      if (a.side >= 0) want.set(lz[a.side], { ci, part: "side" });
+      else if (a.echo >= 0) want.set(lz[a.echo], { ci, part: "hook" });
+      const kind = x => (x.part === "main" ? undefined : x.part); // the lyrics (all or main), or side words, or an echo
+      for (const st of lz) {
+        const was = st.now, now = want.get(st) || null;
+        st.now = now;
+        if (!was || now && was.ci === now.ci && kind(was) === kind(now)) continue;
+        if (now && now.ci < was.ci) { st.past = null; continue; } // back in the song: nothing to hand over
+        if (now && kind(was) === kind(now)) continue; // the next block, as with one zone
+        const how = st.z.handover || "hand";
+        if (was.ci < 0 || how === "cut") continue;
+        st.past = { ci: was.ci, part: was.part, at: pos(st.z), how };
+        if (how === "teleport" && !kind(was)) zap = { from: st, to: lz[a.z], t: performance.now() };
       }
-      if (hand && hand.st === st) hand = null;
-      pick = { st, ci };
-      return st;
     }
     const textOf = z => {
       const s = cur();
@@ -331,7 +344,8 @@
 
     function drawGroup(g, ctx, W, H) {
       if (hidden) return;
-      const now = performance.now(), chosen = lyricZone(), v = info().view;
+      lyricZones();
+      const now = performance.now(), v = info().view;
       for (const st of state) {
         if (st.g !== g) continue;
         const z = st.z;
@@ -345,13 +359,15 @@
           ctx.restore();
         }
         const [cx, cy, zw, zh] = shownPart(z, W, H, v);
-        const handing = hand && hand.st === st && st !== chosen;
-        if (st.r ? st !== chosen && !handing : !st.shown && !st.from) continue; // nothing to draw
+        if (st.r ? !st.now && !st.past : !st.shown && !st.from) continue; // nothing to draw
         // Draws the zone's text with the zone's top left at 0, 0.
         const paint = c => {
           if (!st.r) { c.translate(zw / 2, zh / 2); drawText(c, st, zw, zh, now); }
-          else if (st === chosen) st.r.draw(c, zw, zh);
-          else if (!st.r.drawPast(c, zw, zh, hand.ci, hand.at, hand.how)) hand = null; // all gone
+          else {
+            const p = st.past;
+            if (p && !st.r.drawPast(c, zw, zh, p.ci, p.at, p.how, p.part)) st.past = null; // all gone
+            if (st.now) st.r.draw(c, zw, zh, undefined, st.now.part);
+          }
         };
         ctx.save();
         ctx.translate(cx, cy); ctx.rotate(-z.angle * DEG); ctx.translate(-zw / 2, -zh / 2);

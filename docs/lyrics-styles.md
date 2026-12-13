@@ -325,7 +325,8 @@ wallpaper, as its monitor shows it:
 With several lyrics areas, a block (the lines on screen together) stays in one area, and the lyrics move on to
 another (by a seed, never the same one) where it fits, but not at every such place, and never after a single block
 there: after a pause (an empty or ♪ line) or as a part sung before starts or ends (a chorus coming back), 65 in 100
-times; as the song's hook comes in or after 4 blocks in one area, 35 in 100; after 8 blocks, surely. So it may go back
+times; as the song's hook comes in, or on each block from the 4th in one area, 35 in 100 (so most runs end between
+the 4th and 7th block); after 8 blocks, surely. So it may go back
 and forth where the song does, just not every time. The plan is made once a song, so it is the same every time
 (scenezones.js `areaPlan`). A 3.5-minute song moved 12 times (21 when every such place moved it).
 When the next block goes to another area, the old one's **Next area** setting (`"handover"`) says how it leaves:
@@ -339,6 +340,22 @@ When the next block goes to another area, the old one's **Next area** setting (`
 - **Cut** (`"cut"`): gone at once, as before.
 
 The editor shows the setting once there are two or more lyrics areas (`lyricsengine.js` `shownBlock`, `drawPast`).
+
+The area the lyrics aren't in is used too, where the block has room for it (not in a block the lyrics have just moved
+in, while the old area hands over):
+
+- **Side words**: in a block with other words, its words in brackets (backing vocals, ad-libs) and a quote that ends
+  a line after other words (and she said "I love you") go to the other area, each as it is sung, in their own
+  colour; the block's main words fill their area without them. A quote with words after it stays in its line, as the
+  line reads on through it; a block all in brackets stays as it is (`sideOf`).
+- **The hook's echo**: as the song's hook comes in (the first block with it after one without), in a block with other
+  words too and no side words, half the time (by a seed) the lyrics stay where they are and the other area shows the
+  hook's words once more, on their own, as they are sung, while the line plays on in full (`hookRun`).
+- Both stay until the block ends and then leave the way the area's **Next area** setting says, as does anything an
+  area stops showing (`scenezones.js` `lyricZones`).
+
+On songs played with two areas: 4 blocks of 42 and 2 of 44 sent side words over (the rest were blocks the lyrics had
+just moved in); the second song echoed its hook once and moved 10 times.
 
 Areas are stored as `"widget": "zone"` entries in the wallpaper's `sceneWidgets` list (fields in
 `web/scenezones.js`). The first save replaces older widget entries (`title`, `artist`, `lyricsPop`, ...), which the
