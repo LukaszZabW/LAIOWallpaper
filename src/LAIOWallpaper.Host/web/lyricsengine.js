@@ -1283,7 +1283,8 @@
   // 3.5 s finds its nearest hit, pulling the phase and the tempo (a phase-locked loop); failing, trust drops and under
   // 0.3 it lets go. Locked with trust 0.5 or more and sound playing, it pulses on every beat, fully from 0.7, 70 ms
   // early as the sound reaches the page late. playing: sound is heard; per, ph: the beat's period and a beat (the
-  // performance.now() time it was heard) while it pulses, 0 otherwise, for music breaks. { bpm, conf } for tests.
+  // performance.now() time it was heard) while it pulses, 0 otherwise, for music breaks; n: which beat it is (a
+  // count). { bpm, conf } for tests.
   const listeners = new WeakMap();
   function listenerOf(get) {
     if (typeof get !== "function") return null;
@@ -1416,7 +1417,8 @@
         beat = Math.exp(-y / 110) * clamp01((lock.c - 0.45) / 0.25);
       }
       return (out = { loud: x * x * clamp01(heard / 8000), beat, bpm: on ? Math.round(60000 / lock.per) : 0, conf: lock ? lock.c : 0,
-        playing: slow >= 0.004, per: on ? lock.per : 0, ph: on ? lock.ph - 70 : 0 });
+        playing: slow >= 0.004, per: on ? lock.per : 0, ph: on ? lock.ph - 70 : 0,
+        n: on ? Math.floor((now + 70 - lock.ph) / lock.per) : 0 });
     };
     const L = { at, debug: () => ({ slow, top, lock: lock && { ...lock }, est: last1 && { ...last1 } }) };
     listeners.set(get, L);
@@ -1944,18 +1946,21 @@
       ctx.translate(W / 2 + st.jx + b.dx, H / 2 + st.jy + b.dy); ctx.rotate(st.tilt + b.rot);
       ctx.scale(b.zoom * st.fit, b.zoom * st.fit);
       ctx.translate(-st.cx, -st.cy);
-      const bk = beatOf(st.S);
+      // The beat goes to the newest word on screen only (the last to land, not leaving), and with a Subtle beat to
+      // every other beat.
+      let bk = BEAT === 1 && snd.n % 2 ? 0 : beatOf(st.S), newest = null, nt = -Infinity;
+      for (const it of st.items) if (it.t <= ms - 120 && it.t >= nt && !(B && B.left.has(it))) { nt = it.t; newest = it.word; }
       for (const it of st.items) {
         let a = look(sx, it, ms);
         if (a && B && B.left.has(it)) a = leaveLook(a, it, ms, B.left.get(it), st.brk.kind);
         if (!a) continue;
-        paintItem(ctx, sx, it, onBeat(a, it, ms, snd, bk), ms, snd);
+        paintItem(ctx, sx, it, it.word === newest ? onBeat(a, it, ms, snd, bk) : a, ms, snd);
       }
       ctx.restore();
-      if (B) drawPops(ctx, W, H, st, B, ms, snd, bk);
+      if (B) drawPops(ctx, W, H, st, B, ms, snd, 0); // words popping up come on the beat already
       return true;
     }
-    // On the beat: words that have landed kick a little and turn to outlines for a moment (their fill fades out and
+    // On the beat: a word that has landed kicks a little and turns to an outline for a moment (its fill fades out and
     // back, ~200 ms); a held word most.
     function onBeat(a, it, ms, snd, bk) {
       if (bk && snd.beat > 0.02 && ms >= it.t + 120) {

@@ -124,8 +124,9 @@ It follows the loudness over seconds, so it never pulses. The beat is separate:
   (`tools/lyrics-preview.html?audio=fake`, and Node runs over random patterns): 75-170 BPM, with jitter, missing hits
   or random bass notes, lock within 5-10 s and pulse within ~15-45 ms of the drum; plain noise gives nothing, random
   bumps alone now and then a few pulses; after the drums stop it keeps going for about 3 s.
-- **Showing it**: words that have landed kick a little (up to 8%) and turn to outlines for a moment: their fill (all
-  the style draws) fades out and comes back over ~200 ms while an outline in their colour shows; loud styles most,
+- **Showing it**: the newest word on screen (the last to land) kicks a little (up to 8%) and turns to an outline for a
+  moment: its fill (all the style draws) fades out and comes back over ~200 ms while an outline in its colour shows;
+  on every other beat with a Subtle beat, every beat with Strong; loud styles most,
   calm ones barely, a held word hardest, the outline style and those with text on a band or tape (ribbon, typewriter) only kick (`beatHollow: false`). (A glow of the tint on
   the beat was tried first and taken out.) A text area's **Beat** setting: Off, Subtle (default) or Strong
   (`"beat": "off"|"strong"`); the fit leaves room for the biggest kick.
