@@ -831,7 +831,7 @@
         ctx.restore();
       }
       if (look.hide) return;
-      // A glow (a keyword's, "!", a held word): on a pale band a glow round the letters hardly shows, so the word's
+      // A word's own glow (a keyword's, "!", a held word): on a pale band a glow round the letters hardly shows, so the word's
       // stretch of band lights up in the glow's colour, like a highlighter, glowing a little past the band's edges.
       const gs = look.glowShadow;
       if (gs) {
@@ -2033,7 +2033,7 @@
       if (!w) return a;
       const e = Math.pow(1 - (ms - w.t) / WASH, 2), c = w.color || st.colors.accent;
       a = { ...a, wash: { color: c, k: 0.8 * e } };
-      if (!a.glow && isHex(c)) { a.glow = c; a.halo = Math.max(a.halo || 0, it.px * 0.25 * e); }
+      if (!a.glow && isHex(c)) { a.glow = c; a.washGlow = true; a.halo = Math.max(a.halo || 0, it.px * 0.25 * e); }
       if (w.effect === "shake" || w.effect === "glitch") {
         a.dx = (a.dx || 0) + it.px * 0.04 * e * noise(ms, 40, (it.word || 0) + 3); a.dy = (a.dy || 0) + it.px * 0.04 * e * noise(ms, 40, (it.word || 0) + 11);
       } else if (w.effect === "pulse" || w.effect === "big") a.sc = (a.sc ?? 1) * (1 + 0.1 * e);
@@ -2266,7 +2266,9 @@
         const k = a.hGlow || 1, al = Math.min(0.85, 0.5 * Math.sqrt(k));
         ctx.shadowColor = m ? `rgba(${parseInt(m[1].slice(0, 2), 16)},${parseInt(m[1].slice(2, 4), 16)},${parseInt(m[1].slice(4), 16)},${al.toFixed(2)})` : g;
         ctx.shadowBlur = it.px * 0.2 * k; ctx.shadowOffsetY = 0;
-        a.glowShadow = { full: m ? `#${m[1]}` : g, blur: ctx.shadowBlur }; // for a style that draws the glow itself
+        // for a style that draws the glow itself (ribbon: not the line's brief glow as a keyword switches, which would
+        // colour the whole band)
+        if (!a.washGlow) a.glowShadow = { full: m ? `#${m[1]}` : g, blur: ctx.shadowBlur };
       }
       // A glow in a style that sets its own shadow (typewriter, ribbon, sticker, western, tracking, wide): drawn
       // first, the letters in the glow's shadow, and the style paints over them.
