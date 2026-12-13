@@ -251,6 +251,102 @@
     keys.forEach((ks, i) => { for (const p of find(ks, hook)) for (let x = 0; x < hook.length; x++) toks[i][p + x].hook = true; });
     return hook.join(" ");
   }
+  // ---------------------------------------------------------------------------------------------------------------
+  // The song's shape: read once from the whole lyric, so the song (not the dice) decides how it looks ("shape" mix).
+  // ---------------------------------------------------------------------------------------------------------------
+
+  // Themes: a song whose words keep coming back to one of these takes its tint (the nearest of the area's colours to
+  // its hue) and leans to its styles. English, with a few Polish words; a song in another language has no theme.
+  const THEMES = [
+    ["night", 235, "neon cinema orbit wide", "NIGHT* MIDNIGHT MOON* STAR STARS STARLIGHT DARK DARKNESS DREAM* SLEEP* SHADOW* NOC NOCY NOCĄ GWIAZD* KSIĘŻYC*"],
+    ["fire", 25, "shatter drip giant glitch", "FIRE* BURN* FLAME* BLAZ* HEAT SMOKE* ASH ASHES SPARK* EMBER* OGIEŃ OGNIA PŁON*"],
+    ["water", 195, "drip outline wide karaoke", "RAIN* OCEAN* SEA SEAS WAVE WAVES RIVER* TEAR TEARS CRY CRYING CRIED DROWN* STORM* FLOOD* WATER* DESZCZ* MORZE* ŁZY"],
+    ["love", 335, "marker sticker karaoke classic", "LOVE LOVED LOVER* LOVING HEART* KISS* BABY DARLING HONEY TOUCH* MIŁOŚĆ MIŁOŚCI KOCHAM* SERCE*"],
+    ["road", 38, "western wide tracking headline", "ROAD* HIGHWAY* DRIVE DRIVING DROVE MILES RIDE RIDING WHEEL* TRAIN* DUST* DESERT* DROGA DROGI"],
+    ["sky", 170, "orbit spread wide outline", "SKY SKIES FLY FLYING WING* HEAVEN* SUN SUNSHINE SUNLIGHT CLOUD* ANGEL* HIGHER NIEBO NIEBA"],
+    ["party", 285, "neon sticker headline spread", "DANCE* DANCING PARTY* CLUB* MONEY GOLD* DIAMOND* CITY CITIES LIGHTS BOUNCE DRINK*"],
+    ["hurt", 260, "shatter glitch typewriter tracking", "BROKEN ALONE LONELY LOST LIE LIES LIAR COLD GHOST* BLOOD* DIE DEAD HURT* PAIN*"],
+  ].map(([name, hue, st, words]) => {
+    const exact = new Set(), pre = [];
+    for (const w of words.split(" ")) w.endsWith("*") ? pre.push(w.slice(0, -1)) : exact.add(w);
+    return { name, hue, styles: st.split(" "), has: k => exact.has(k) || pre.some(p => k.startsWith(p)) };
+  });
+  const ENERGIES = ["calm", "mid", "loud"];
+
+  // { roles: per line "verse" | "chorus" | "bridge" | "peak" | "outro" (null for a line without words before any),
+  //   shaped (a chorus was found), texture: { per (ms a word), bang (share of lines with "!"), rep (share in a chorus),
+  //   energy: "calm" | "mid" | "loud" }, theme: a THEMES name or null }.
+  // The chorus: lines (2+ words) sung again away from where they were (more than 3 lines on), in runs of 2+ lines (a
+  // line between two of them, sung once, belongs too: a chorus changed a little). With 2+ choruses the last is the
+  // peak, the words after it the outro, and words between the second chorus and the last the bridge. Lines of a word
+  // or none take the part of the line before. No chorus (most lines sung once, or a chant of nearly every line): verse,
+  // and bridge from one pause in the singing (4 s or more after a line's words) to the next, or after 16 lines without
+  // one, so it still changes now and then.
+  function shapeOf(lines, toks) {
+    const idx = [];
+    toks.forEach((ts, i) => { if (ts.length) idx.push(i); });
+    // How fast it is sung: the median ms a word over lines (to the next line, 8 s at most).
+    const pers = [];
+    idx.forEach((i, p) => { if (p + 1 < idx.length) pers.push(Math.min(8000, lines[idx[p + 1]].t - lines[i].t) / toks[i].length); });
+    pers.sort((a, b) => a - b);
+    const per = pers.length ? pers[pers.length >> 1] : 400;
+    const keys = idx.map(i => toks[i].map(t => norm(t.w)).join(" "));
+    const at = new Map();
+    keys.forEach((k, p) => { if (!at.has(k)) at.set(k, []); at.get(k).push(p); });
+    const rec = keys.map((k, p) => {
+      if (toks[idx[p]].length < 2) return false;
+      let clusters = 0, last = -1e9;
+      for (const q of at.get(k)) { if (q - last > 3) clusters++; last = q; }
+      return clusters >= 2;
+    });
+    for (let p = 1; p + 1 < rec.length; p++) if (!rec[p] && rec[p - 1] && rec[p + 1]) rec[p] = "fill";
+    // Runs of chorus lines (lines of one word sit inside a run without breaking it).
+    const part = idx.map(() => "verse"), runs = [];
+    for (let p = 0; p < idx.length;) {
+      if (!rec[p]) { p++; continue; }
+      let q = p + 1;
+      while (q < idx.length && (rec[q] || (toks[idx[q]].length < 2 && q + 1 < idx.length && rec[q + 1]))) q++;
+      if (q - p >= 2) runs.push([p, q]);
+      p = q;
+    }
+    const inRuns = runs.reduce((a, [p, q]) => a + q - p, 0);
+    const shaped = runs.length > 0 && inRuns >= 0.15 * idx.length && inRuns <= 0.85 * idx.length;
+    if (shaped) {
+      for (const [p, q] of runs) for (let x = p; x < q; x++) part[x] = "chorus";
+      if (runs.length >= 2) {
+        const [lp, lq] = runs[runs.length - 1], second = runs[1][0];
+        for (let x = lp; x < lq; x++) part[x] = "peak";
+        for (let x = lq; x < idx.length; x++) part[x] = "outro";
+        for (let x = second; x < lp; x++) if (part[x] === "verse") part[x] = "bridge";
+      }
+    } else {
+      let other = false, since = 0;
+      for (let p = 1; p < idx.length; p++, since++) {
+        if (lines[idx[p]].t - lines[idx[p - 1]].t - per * toks[idx[p - 1]].length >= 4000 || since >= 16) { other = !other; since = 0; }
+        if (other) part[p] = "bridge";
+      }
+    }
+    const roles = toks.map(() => null);
+    let prev = null;
+    toks.forEach((ts, i) => { const p = idx.indexOf(i); if (p >= 0 && (ts.length >= 2 || prev == null)) prev = part[p]; roles[i] = prev; });
+    // Texture: how fast it is sung, how much it shouts.
+    const bang = idx.length ? idx.filter(i => toks[i].some(t => t.bang)).length / idx.length : 0;
+    const rep = shaped && idx.length ? inRuns / idx.length : 0;
+    const energy = per >= 650 && bang < 0.1 ? "calm" : bang >= 0.12 || (per < 330 && rep >= 0.25) ? "loud" : "mid";
+    // Theme: the one most lines come back to (3+ lines, 8%+ of them, 1.4 times the next one).
+    const score = THEMES.map(th => idx.filter(i => toks[i].some(t => th.has(norm(t.w)))).length);
+    const order = score.map((s, k) => k).sort((a, b) => score[b] - score[a]);
+    const best = score[order[0]], next = score[order[1]];
+    const theme = best >= 3 && best >= 0.08 * idx.length && best >= 1.4 * next ? THEMES[order[0]].name : null;
+    return { roles, shaped, texture: { per: Math.round(per), bang: +bang.toFixed(2), rep: +rep.toFixed(2), energy }, theme };
+  }
+  const hueOf = hex => {
+    const [r, g, b] = rgbOf(hex).map(v => v / 255), mx = Math.max(r, g, b), d = mx - Math.min(r, g, b);
+    if (!d) return null;
+    const h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+    return ((h * 60) % 360 + 360) % 360;
+  };
+
   // The hook's words (keeping their colour), unless a keyword of the user's says otherwise: they pop in like a keyword
   // and stand apart by their row (placeRows); no glow (a haze of the tint around them looked smudged).
   const HOOK = { color: null, effect: "none", own: true };
@@ -1528,10 +1624,13 @@
     const BRK = !ear || o.breaks === "off" ? 0 : o.breaks === "leave" ? 1 : 2;
     // On a beat a word kicks by this much at most (a held word most), by the style's energy: loud ones harder, calm
     // ones barely (they mostly glow).
-    const beatOf = S => BEAT * (S.energy === "loud" ? 1.3 : S.energy === "calm" ? 0.45 : 1);
-    const beatMost = S => (BEAT ? Math.min(0.08, 0.03 * beatOf(S) * 2.5) : 0);
+    // k: the song's part (PARTS: the verse holds back, the peak hits hardest).
+    const beatOf = (S, k = 1) => BEAT * k * (S.energy === "loud" ? 1.3 : S.energy === "calm" ? 0.45 : 1);
+    const beatMost = (S, k) => (BEAT ? Math.min(0.08, 0.03 * beatOf(S, k) * 2.5) : 0);
     const names = (o.styles || []).filter(n => styles[n]);
     const use = names.length ? names : Object.keys(styles);
+    // "shape" (the default): the song decides (shapeOf, castOf); "line": a new style each line; "song": one per song.
+    const SHAPE = use.length > 1 && o.mix !== "line" && o.mix !== "song";
     const meas = document.createElement("canvas").getContext("2d");
     meas.textAlign = "center"; meas.textBaseline = "middle";
     let cur = null, curGap = false, key = "", paceKey = "", pace = 0, lastSpot = -1, wordKey = "", wordMed = 0;
@@ -1582,6 +1681,80 @@
     const MIN_SHOW = 1500, MOST_WORDS = 12, CHAIN_GAP = 2300, CHAIN_LINES = 4, CHAIN_WORDS = 16, CHAIN_LETTERS = 64, CHAIN_SPAN = 7000;
     let planKey = "", plan = null, planLines = null, planWords = 0;
     const suits = (name, cu) => { const S = styles[name]; return (!S.most || cu.n <= S.most) && (!S.slow || cu.dur / Math.max(1, cu.n) >= S.slow); };
+    // How each part of a song plays: [beat (times the area's Beat), held words (times Held words)]. The verse holds
+    // back, the chorus lifts, the bridge stands apart, the last chorus is the peak and the outro winds down. (Not the
+    // size: most blocks fill the area, and the fit takes a bigger one back down to it.)
+    const PARTS = { verse: [0.8, 1], chorus: [1.15, 1.1], bridge: [0.9, 1.1], peak: [1.45, 1.3], outro: [0.55, 0.85] };
+    const hueGap = (c, hue) => { const h = hueOf(c); return h == null ? 999 : Math.min(Math.abs(h - hue), 360 - Math.abs(h - hue)); };
+    // The song's cast: a pool of styles for its verses (4), its chorus (3; the peak too) and its bridge (2), from the
+    // area's styles, none in two pools, each with a style for the whole line where there is one (for long blocks). A
+    // part deals its pool like cards (an order shuffled per song, each to a block it suits, never the same twice in a
+    // row), so a song shows up to 9 styles of its own and each part keeps its look; a chorus line coming back keeps the
+    // style it had. Picked by the song's energy (the verse a step under it when loud, the chorus a step over, the bridge
+    // apart), its theme's styles (mostly those of the part's energy: a slow song about fire stays calm), the part's
+    // blocks (word styles for short, roomy ones; never for 8+ words) and a seeded draw, so songs alike still differ.
+    // Without a chorus, the blocks with the hook take the chorus's (when they are under half the blocks).
+    // { verse: [styles], chorus, bridge }.
+    const POOL = { verse: 4, chorus: 3, bridge: 2 };
+    function castOf(chunks, P, th, tag) {
+      const E = ENERGIES.indexOf(P.texture.energy);
+      const aim = { verse: E === 2 ? 1 : E, chorus: Math.min(2, E + 1), bridge: E === 1 ? 0 : 1 };
+      const castRole = r => (r === "peak" ? "chorus" : r === "outro" ? "verse" : r);
+      const hooks = !P.shaped && chunks.filter(cu => cu.hook).length < 0.5 * chunks.filter(cu => cu.n).length;
+      chunks.forEach(cu => {
+        cu.role = hooks && cu.hook ? "chorus" : P.roles[cu.from] || "verse";
+        [cu.beatK, cu.heldK] = PARTS[cu.role];
+      });
+      const score = (name, role, group, rnd) => {
+        const S = styles[name], m = Math.max(1, group.length);
+        const ok = group.filter(cu => suits(name, cu)).length / m, n = group.reduce((a, cu) => a + cu.n, 0) / m;
+        const per = group.reduce((a, cu) => a + cu.dur / Math.max(1, cu.n), 0) / m;
+        const off = Math.abs(ENERGIES.indexOf(S.energy) - aim[role]);
+        let s = 2 - 1.5 * off;
+        if (th && th.styles.includes(name)) s += off ? 0.4 : 1.2; // the theme leans within the energy, barely across it
+        if (S.kind === "word") s += n <= 5 && per >= 300 ? 0.8 : n >= 8 ? -3 : -0.5;
+        else if (n >= 7) s += 0.5;
+        return s + 3 * (ok - 1) + 1.5 * rnd();
+      };
+      const cast = {}, taken = new Set();
+      for (const role of ["chorus", "verse", "bridge"]) {
+        const group = chunks.filter(cu => cu.n && castRole(cu.role) === role);
+        if (!group.length) continue;
+        const rnd = random(hash(`${tag}\0${role}\0cast`));
+        const ranked = use.map(n => [n, score(n, role, group, rnd)]).sort((a, b) => b[1] - a[1]).map(x => x[0]);
+        const free = ranked.filter(n => !taken.has(n));
+        const pool = (free.length ? free : ranked).slice(0, POOL[role]);
+        if (!pool.some(n => styles[n].kind !== "word")) { // a style for the whole line, for long blocks
+          const line = free.find(n => styles[n].kind !== "word") || ranked.find(n => styles[n].kind !== "word");
+          if (line) pool[pool.length - 1] = line;
+        }
+        for (const n of pool) taken.add(n);
+        cast[role] = pool;
+      }
+      const hands = {}, deals = {};
+      let prev = null;
+      chunks.forEach(cu => {
+        if (!cu.n) { cu.style = use[0]; return; } // nothing to show (a line of only punctuation)
+        const role = cast[castRole(cu.role)] ? castRole(cu.role) : cast.verse ? "verse" : Object.keys(cast)[0], pool = cast[role];
+        const ref = cu.ref != null ? chunks[cu.ref] : null;
+        if (ref && castRole(ref.role) === castRole(cu.role) && suits(ref.style, cu)) { cu.style = prev = ref.style; return; }
+        if (!hands[role] || !hands[role].length) {
+          const rnd = random(hash(`${tag}\0${role}\0${deals[role] = (deals[role] || 0) + 1}\0hand`));
+          const h = [...pool];
+          for (let i = h.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [h[i], h[j]] = [h[j], h[i]]; }
+          if (h.length > 1 && h[0] === prev) [h[0], h[1]] = [h[1], h[0]];
+          hands[role] = h;
+        }
+        const hand = hands[role];
+        let i = -1, most = -Infinity;
+        hand.forEach((n, k) => { const l = n !== prev && suits(n, cu) ? leanOf(styles[n], cu) : -Infinity; if (l > -2 && l > most) { most = l; i = k; } });
+        if (i >= 0) { cu.style = hand.splice(i, 1)[0]; prev = cu.style; return; }
+        cu.style = pool.find(n => n !== prev && suits(n, cu) && leanOf(styles[n], cu) > -2) || pool.find(n => suits(n, cu))
+          || use.filter(n => suits(n, cu)).sort((a, b) => leanOf(styles[b], cu) - leanOf(styles[a], cu))[0] || pool[0];
+        prev = cu.style;
+      });
+      return cast;
+    }
     function planOf(song) {
       const lines = song.lines;
       // (the words too: corrected lyrics with the same times are planned again; hashed only when the lines change)
@@ -1631,7 +1804,15 @@
         }
       });
       const tag = `${song.title}\0${song.artist}`;
-      if (use.length === 1 || o.mix === "song") {
+      let profile = null, tint = tints[hash(`${tag}\0tint`) % tints.length];
+      if (SHAPE) {
+        profile = shapeOf(lines, toks);
+        const th = THEMES.find(x => x.name === profile.theme);
+        // a theme: one of the two colours nearest its hue, by the song's seed (so songs of a theme still differ)
+        if (th) { const near = [...tints].sort((a, b) => hueGap(a, th.hue) - hueGap(b, th.hue)); tint = near[hash(`${tag}\0tint`) % Math.min(2, near.length)]; }
+        profile.cast = castOf(chunks, profile, th, tag);
+        profile.tint = tint;
+      } else if (use.length === 1 || o.mix === "song") {
         const one = use[use.length === 1 ? 0 : hash(`${tag}\0style`) % use.length];
         for (const cu of chunks) cu.style = one;
       } else {
@@ -1659,7 +1840,7 @@
           cu.style = name; used[name] = (used[name] || 0) + 1; prev = name;
         });
       }
-      plan = { toks, chunks, hook };
+      plan = { toks, chunks, hook, profile, tint };
       return plan;
     }
 
@@ -1832,7 +2013,7 @@
       rnd(); // (was the line's colour pick: kept so each line's layout stays as it was)
       // White text; the song's tint, its hue drifting up to 25° either way through the song; flash: the tint, lighter.
       const tag = `${song.title}\0${song.artist}`, songEnd = Math.max(60000, lines[lines.length - 1].t);
-      const accent = hueTurn(tints[hash(`${tag}\0tint`) % tints.length], 25 * Math.sin(2 * Math.PI * t0 / songEnd + hash(tag) % 7));
+      const accent = hueTurn(P.tint, 25 * Math.sin(2 * Math.PI * t0 / songEnd + hash(tag) % 7));
       const main = WHITE, flash = mixHex(accent, WHITE, 0.45);
       // Words in brackets: the tint's hue turned a third of the way round or more, the deepest of those (a pale one
       // would read as white): blue gives coral, pink periwinkle, violet peach, mint purple, amber indigo.
@@ -1922,7 +2103,7 @@
       };
       const out = S.layout(L);
       const st = {
-        name, S, family: fam, weight, items: out.items, t0, t1, base: L.base, width,
+        name, S, family: fam, weight, items: out.items, t0, t1, base: L.base, width, beatK: cu.beatK ?? 1, heldK: cu.heldK ?? 1,
         colors: { main, accent, flash, aside }, extra: out,
         entrance: out.entrance,
       };
@@ -1965,7 +2146,7 @@
       }
       // The ink of every word through its animation (sampled), shadow included, and through its leaving in a break;
       // then of the block as it moves.
-      const beatRoom = 1 + beatMost(S);
+      const beatRoom = 1 + beatMost(S, st.beatK);
       const box = [Infinity, Infinity, -Infinity, -Infinity];
       for (const it of st.items) {
         const hold = it.hold ? [it.holdEnd - 1, it.holdEnd + 40, it.holdEnd + 150] : [];
@@ -2045,7 +2226,7 @@
       if (st.washes && st.washes.length && !it.kw) a = washLook(st, it, ms, a);
       if (it.kw) a = keywordLook({ ...a }, it, ms);
       if (it.mk) a = markLook(it.kw ? a : { ...a }, it, ms);
-      if (it.hold && ms >= it.t) a = holdLook(it.kw || it.mk ? a : { ...a }, it, ms, HELD, st.S);
+      if (it.hold && ms >= it.t) a = holdLook(it.kw || it.mk ? a : { ...a }, it, ms, HELD * (st.heldK ?? 1), st.S);
       return a;
     }
     function colorOf(st, role) {
@@ -2175,7 +2356,7 @@
       ctx.translate(-st.cx, -st.cy);
       // The beat goes to the newest word on screen only (the last to land), once a bar (every 4th beat; Strong: every
       // 2nd), easing in over 90 ms and back over 650 ms; not in a break (its words move on the beat already).
-      const bk = beatOf(st.S), env = B ? 0 : beatEnv(snd);
+      const bk = beatOf(st.S, st.beatK), env = B ? 0 : beatEnv(snd);
       let newest = null, nt = -Infinity;
       if (env) for (const it of st.items) if (it.t <= ms - 120 && it.t >= nt) { nt = it.t; newest = it.word; }
       for (let it of st.items) {
@@ -2431,10 +2612,10 @@
         const song = getSong();
         if (!song || !Array.isArray(song.lines) || !song.lines.length) return null;
         const P = planOf(song);
-        return { hook: P.hook, chunks: P.chunks.map(({ from, to, n, style, ref, t, dur, hook }) => ({ from, to, n, style, ref, t, dur, hook, side: hasSide(P.toks.slice(from, to)), hookRun: !!hookRun(P.toks.slice(from, to)) })), words: P.toks.map(ts => ts.map(t => t.w)), marks: P.toks };
+        return { hook: P.hook, profile: P.profile, chunks: P.chunks.map(({ from, to, n, style, ref, t, dur, hook, role }) => ({ from, to, n, style, ref, t, dur, hook, role, side: hasSide(P.toks.slice(from, to)), hookRun: !!hookRun(P.toks.slice(from, to)) })), words: P.toks.map(ts => ts.map(t => t.w)), marks: P.toks };
       },
     };
   }
 
-  window.LaioLyrics = { renderer, styles, lineAt, SAFE, setKeywords, keywordOf, EFFECTS, toksOf, listenerOf };
+  window.LaioLyrics = { renderer, styles, lineAt, SAFE, setKeywords, keywordOf, EFFECTS, toksOf, listenerOf, shapeOf, THEMES };
 })();

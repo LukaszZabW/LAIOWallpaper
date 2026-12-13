@@ -11,7 +11,7 @@ In `sceneWidgets` (see `config.example.json`), a `lyricsPop` widget takes:
 | field | meaning |
 |---|---|
 | `styles` | names to mix, e.g. `["classic", "glitch"]`; all of them when left out |
-| `mix` | `"line"` (default): a style per line, never the same twice in a row, each to lines it suits (see Picking a style); `"song"`: one style per song |
+| `mix` | `"shape"` (default, "Follow the song" in the menu): the song's shape decides (see The song's shape); `"line"`: a style per line, never the same twice in a row, each to lines it suits (see Picking a style); `"song"`: one style per song |
 | `size` | base point size (a point is about 3.4 scene px); styles make words bigger or smaller from it |
 | `font` | an installed font (`"Impact"`) or a scene font file (`"fonts/Lazer84.ttf"`); each style's own when left out |
 | `colors` | tints (hex): the text is white and each song takes one of these (white ones are left out); default soft blue, pink, lavender, mint and amber |
@@ -21,9 +21,44 @@ Each line's choices (style, layout, tilt, colours) come from a seed of the song 
 same song always looks the same. A chorus that comes back takes the style it had (and the same layout when the whole
 block is the same), so it is recognisable.
 
+## The song's shape
+
+With `mix: "shape"` (the default) the song decides how it looks, not the dice. When a song starts, the engine reads
+the whole lyric once (`shapeOf`) and gives the song a cast of its own (`castOf`), so each song has a look of its own and
+a build, rather than every song being the same medley of all the styles.
+
+- **Parts.** The chorus is the lines (2+ words) sung again away from where they were (more than 3 lines on), in runs
+  of 2+ lines (a line sung once between two of them belongs too: a chorus changed a little). With two choruses or
+  more, the last is the **peak**, the words after it the **outro**, and anything between the second chorus and the last
+  the **bridge**; the rest are **verses**. A song without a chorus (most lines sung once, or nearly every line sung
+  again, a chant) is verses, turning to bridge and back at each pause in the singing (4 s or more after a line's words)
+  or after 16 lines without one, and its blocks with the hook stand in for a chorus (when they are under half of them).
+- **Texture.** How fast it is sung (the median ms a word), how much it shouts (lines with `!`) and how much of it is
+  chorus give its energy: calm (650+ ms a word, few `!`), loud (12%+ of lines with `!`, or fast with a big chorus), or
+  mid.
+- **Theme.** When 3+ lines (8%+ of them, 1.4 times the next theme) come back to one of night, fire, water, love,
+  road, sky, party or hurt (`THEMES`: English words, a few Polish ones), the song takes one of the two tints nearest its
+  hue (from the area's colours, by the song's seed) and leans to its styles: night neon/cinema/orbit/wide, fire shatter/drip/giant/glitch, water
+  drip/outline/wide/karaoke, love marker/sticker/karaoke/classic, road western/wide/tracking/headline, sky
+  orbit/spread/wide/outline, party neon/sticker/headline/spread, hurt shatter/glitch/typewriter/tracking. No theme: the
+  tint by the song's seed, as before.
+- **Cast.** A pool of styles for the verses (4), the chorus (3; the peak too) and the bridge (2), none in two pools,
+  each with a style for the whole line where it can (for long blocks), from the area's styles: the verse a step under
+  the song's energy when loud, the chorus a step over, the bridge apart; the theme's styles lean within that energy (a
+  slow song about fire stays calm); a seeded draw keeps songs alike from looking the same. A part deals its pool like
+  cards (shuffled per song, each to a block it suits, never the same twice in a row), and a chorus line coming back
+  keeps the style it had. So a song shows up to 9 of the 23 styles, its own, and the chorus never looks like a verse.
+  (A cast of 3 styles was tried first: each song had a look, but it was boring.)
+- **Build.** Each part plays differently: the beat (times the area's Beat) at 0.8 in verses, 1.15 in a chorus, 0.9 in
+  the bridge, 1.45 at the peak and 0.55 in the outro; held words (times Held words) 1, 1.1, 1.1, 1.3 and 0.85. Not the
+  size: most blocks fill the area, and the fit takes a bigger one back down (a peak 10% bigger showed 0-6% bigger).
+
+`node tools/lyrics-shape-check.mjs` (`-v` for every block) checks it on made-up songs of real shapes: pop, rap,
+ballad, a chant, one without repeats, one in Polish.
+
 ## Picking a style
 
-Every style is dealt once (in an order shuffled per song) before any comes again. Of the styles still to deal, a block
+With `mix: "line"`, every style is dealt once (in an order shuffled per song) before any comes again. Of the styles still to deal, a block
 gets the one that suits it best (the first dealt among equals), by what kind of style it is:
 
 | kind | styles | suits |
@@ -275,6 +310,9 @@ and repeats). The engine applies them to items showing one word, so a style need
 - In the console, `check()` draws every line of every style every 33 ms and counts frames whose ink comes within 3% of
   the edge. It should report 0 hits for every style.
 - `sheet(line, ms)` draws every style side by side.
+- "all" in the Style menu follows the song's shape. `check()` runs one style at a time, so it never reaches the shape
+  mix: check that on a made-up song with a chorus and `?audio=fake&held=big&beat=strong` (the peak's beat and held
+  words are the strongest there are).
 
 `tools/songfeed/fakesong.py` and `push.py` stand in for the Trakt server's Spotify feed with made-up songs. Point a
 test config's `songServer` at `http://127.0.0.1:6072`. Never test with real lyrics or titles in logs or screenshots.

@@ -1,0 +1,103 @@
+// Checks the "shape" mix of lyricsengine.js (the song decides its look) on made-up songs of real shapes, in node:
+//   node tools/lyrics-shape-check.mjs          (add -v to print every block)
+// Made-up lyrics only, as everywhere in testing (docs/lyrics-styles.md).
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import assert from "node:assert/strict";
+
+const here = fileURLToPath(new URL(".", import.meta.url));
+globalThis.window = {};
+globalThis.document = { createElement: () => ({ getContext: () => ({ measureText: s => ({ width: String(s).length * 10 }) }) }) };
+globalThis.CanvasRenderingContext2D = function () {};
+new Function(readFileSync(here + "../src/LAIOWallpaper.Host/web/lyricsengine.js", "utf8"))();
+const { renderer } = window.LaioLyrics;
+const verbose = process.argv.includes("-v");
+
+// Lines one after another, `gap` ms apart (a section's own gap where given), a 6 s pause between sections.
+function song(title, sections, gap = 2600) {
+  const lines = [];
+  let t = 12000;
+  for (const s of sections) {
+    for (const w of s.lines) { lines.push({ t, w }); t += s.gap || gap; }
+    t += 6000;
+  }
+  return { playing: true, title, artist: "Test Artist", sync: true, lines };
+}
+const plan = (s, o = {}) => renderer({ size: 56, ...o }, () => s, () => 0).plan();
+
+const V = (...lines) => ({ lines });
+const chorus = V("we run into the night again", "under every falling star", "we run into the night again", "and the dark is where we are");
+const pop = song("Into The Night", [
+  V("cold coffee on the window sill", "the radio is playing low", "a car is waiting down the hill", "i never told you so"),
+  chorus,
+  V("your jacket on the passenger seat", "the city humming in the street", "we count the lights to twenty three", "and nothing else is free"),
+  chorus,
+  V("and if the morning never comes", "i will hold the sound of drums", "a different song, a different key"),
+  chorus,
+  V("into the night", "into the night"),
+]);
+const W = "paper concrete window signal pocket ticket shadow engine morning silver corner number station letter".split(" ");
+const bars = n => Array.from({ length: n }, (_, i) => `${W[i % 14]} on the ${W[(i * 5 + 3) % 14]} and the ${W[(i * 3 + 7) % 14]} in my ${W[(i * 11 + 1) % 14]} ${i}`);
+const rap = song("Paper Trail", [V(...bars(16)), V(...bars(32).slice(16))], 1700);
+const balladChorus = V("hold my heart a little longer", "love is all i ever knew");
+const ballad = song("A Little Longer", [
+  { lines: ["the evening settles on the lake", "and every word is slow"], gap: 5200 },
+  { ...balladChorus, gap: 5200 },
+  { lines: ["your letters folded in a drawer", "your name upon the door"], gap: 5200 },
+  { ...balladChorus, gap: 5200 },
+  { ...balladChorus, gap: 5200 },
+]);
+const shout = song("Hey Hey Go", [
+  V("jump up now!", "hands up high!", "turn it up!", "we go go go!"),
+  V("everybody move!", "jump up now!", "hands up high!", "turn it up!"),
+  V("we go go go!", "everybody move!", "jump up now!", "hands up high!"),
+], 1400);
+const plain = song("Grocery List", [V("milk and bread and seven eggs", "a bag of rice for later", "the bus is late on mondays", "my shoes are by the door", "a letter came for you today", "i put it on the table")]);
+const polish = song("Noc", [
+  V("idziemy przez miasto", "noc jest bardzo cicha"),
+  V("ta noc jest nasza", "pod niebem pełnym gwiazd"),
+  V("ktoś śpiewa na rogu", "a my idziemy dalej"),
+  V("ta noc jest nasza", "pod niebem pełnym gwiazd"),
+]);
+
+// A long rap verse with no pause in it: it still changes look now and then.
+const nonstop = song("No Breaks", [V(...bars(60).map(l => l.replace(/\d+$/, "")).map((l, i) => `${i % 3 ? "and" : "so"} ${l} ${["again", "today", "for real", "right now"][i % 4]} ${i}`))], 1500);
+const all = { pop, rap, ballad, shout, plain, polish, nonstop };
+const casts = {};
+for (const [name, s] of Object.entries(all)) {
+  const P = plan(s), pr = P.profile;
+  const styles = new Set(P.chunks.filter(c => c.n).map(c => c.style));
+  casts[name] = JSON.stringify(pr.cast);
+  console.log(`${name.padEnd(7)} ${pr.shaped ? "shaped" : "flat  "} ${pr.texture.energy.padEnd(4)} ${String(pr.texture.per).padStart(5)} ms/word  theme ${String(pr.theme).padEnd(5)} tint ${pr.tint}  ${styles.size} styles  cast ${casts[name]}`);
+  if (verbose) for (const c of P.chunks) console.log(`   ${String(c.from).padStart(3)}-${String(c.to).padEnd(3)} ${String(c.role).padEnd(6)} ${c.style.padEnd(10)} ${s.lines[c.from].w}`);
+  assert.ok(styles.size <= 9, `${name}: a cast of its own (got ${styles.size})`);
+  assert.deepEqual(plan(s).chunks.map(c => c.style), P.chunks.map(c => c.style), `${name}: the same song always looks the same`);
+}
+
+// Pop: verse, chorus, verse, chorus, bridge, peak, outro.
+const P = plan(pop), roleOf = i => P.chunks.find(c => c.from <= i && i < c.to).role;
+assert.equal(P.profile.shaped, true);
+assert.deepEqual([0, 4, 8, 12, 16, 19, 23].map(roleOf), ["verse", "chorus", "verse", "chorus", "bridge", "peak", "outro"]);
+assert.equal(P.profile.theme, "night");
+const chorusStyles = new Set(P.chunks.filter(c => c.role === "chorus" || c.role === "peak").map(c => c.style));
+const verseStyles = new Set(P.chunks.filter(c => c.role === "verse").map(c => c.style));
+assert.ok([...chorusStyles].every(s => !verseStyles.has(s)), "the chorus looks unlike the verses");
+assert.equal(plan(rap).profile.shaped, false, "no repeats: no chorus");
+assert.equal(plan(ballad).profile.texture.energy, "calm");
+assert.equal(plan(shout).profile.texture.energy, "loud");
+assert.equal(plan(polish).profile.theme, "night");
+assert.equal(plan(plain).profile.theme, null);
+assert.ok(new Set(plan(nonstop).chunks.filter(c => c.n).map(c => c.style)).size >= 2, "a long song without pauses still changes");
+assert.ok(new Set(Object.values(casts)).size >= 5, "songs get casts of their own");
+
+// The old mixes stay as they were: every line a new style (never twice in a row), or one per song.
+const line = plan(pop, { mix: "line" }).chunks.filter(c => c.n).map(c => c.style);
+assert.ok(line.every((s, i) => !i || s !== line[i - 1]) && !plan(pop, { mix: "line" }).profile);
+assert.equal(new Set(plan(pop, { mix: "song" }).chunks.filter(c => c.n).map(c => c.style)).size, 1);
+// An area's own styles: the cast keeps to them.
+const own = ["classic", "neon", "giant"];
+assert.ok(plan(pop, { styles: own }).chunks.filter(c => c.n).every(c => own.includes(c.style)));
+// An area's own colours: the tint is one of them (of the two nearest the theme's hue).
+assert.ok(["#FF8800", "#3355FF"].includes(plan(pop, { colors: ["#FF8800", "#3355FF", "#22CC88"] }).profile.tint));
+assert.equal(plan(pop, { colors: ["#3355FF"] }).profile.tint, "#3355FF");
+console.log("all checks passed");

@@ -25,7 +25,7 @@
 // moving lettering, drawn by lyricsengine.js in one of its styles (classic, oneword, karaoke, outline, glitch,
 // typewriter; docs/lyrics-styles.md). Fields: x, y (the block's centre), width (0-1), size (the base point size),
 // font (an installed font or a scene font file), colors (CSS colours to pair up), styles (names to mix; all by
-// default), mix ("line": a style per line, "song": one per song), lead, behind, effectsFrom, angle, alpha.
+// default), mix ("shape", the default: the song's shape decides, "line": a style per line, "song": one per song), lead, behind, effectsFrom, angle, alpha.
 (() => {
   let sceneWidth = 0; // the patched scene's width (scene px), for fitting text in attach()
   const KINDS = ["title", "artist", "song", "lyrics", "lyricsNext", "lyricsPop"];
@@ -89,10 +89,11 @@ export function update(value) {
       box: typeof w.box === "string" && /^\s*[\d.]+\s+[\d.]+\s+[\d.]+\s*$/.test(w.box) ? w.box.trim() : null,
       boxPadding: num(w.boxPadding, 0.5, 0, 3),
       colors: (Array.isArray(w.colors) ? w.colors : []).filter(c => typeof c === "string" && /^#[0-9a-f]{3,8}$/i.test(c)).slice(0, 8),
-      // lyricsPop: the styles to mix (lyricsengine.js; all when none), a new one each line or one per song.
+      // lyricsPop: the styles to mix (lyricsengine.js; all when none): picked by the song's shape, a new one each line,
+      // or one per song.
       styles: (Array.isArray(w.styles) ? w.styles : typeof w.styles === "string" ? [w.styles] : [])
         .filter(n => typeof n === "string" && window.LaioLyrics?.styles[n]).slice(0, 16),
-      mix: w.mix === "song" ? "song" : "line",
+      mix: w.mix === "song" || w.mix === "line" ? w.mix : "shape",
     }));
   }
 

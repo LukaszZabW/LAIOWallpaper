@@ -51,7 +51,7 @@
       color: str(z.color, COLOR_RE), align: ["left", "center", "right"].includes(z.align) ? z.align : "center",
       upper: z.upper === true, shadow: z.shadow !== false,
       styles: [...new Set((Array.isArray(z.styles) ? z.styles : []).filter(n => typeof n === "string" && window.LaioLyrics?.styles[n]))], // none: all
-      mix: z.mix === "song" ? "song" : "line",
+      mix: z.mix === "song" || z.mix === "line" ? z.mix : "shape",
       colors: (Array.isArray(z.colors) ? z.colors : []).filter(c => typeof c === "string" && COLOR_RE.test(c)).slice(0, 8),
       lead: num(z.lead, 250, -2000, 2000),
       sound: z.sound !== false,

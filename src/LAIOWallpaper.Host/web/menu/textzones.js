@@ -225,7 +225,7 @@ const TextZones = (() => {
         st.append(lab);
       }
       body.append(st);
-      body.append(selectRow("Change style", [["line", "Every line"], ["song", "Every song"]], z.mix || "line", v => set("mix", v === "line" ? null : v, false)));
+      body.append(selectRow("Change style", [["shape", "Follow the song"], ["line", "Every line"], ["song", "Every song"]], z.mix || "shape", v => set("mix", v === "shape" ? null : v, false)));
       const cols = el("div", "row");
       cols.append(el("span", "lbl", "Tints"));
       cols.title = "Lyrics are white; each song takes one of these as its tint (words come in in it, and the main word keeps it). White is left out.";
