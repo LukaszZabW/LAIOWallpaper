@@ -56,6 +56,40 @@ a build, rather than every song being the same medley of all the styles.
 `node tools/lyrics-shape-check.mjs` (`-v` for every block) checks it on made-up songs of real shapes: pop, rap,
 ballad, a chant, one without repeats, one in Polish.
 
+### Its sound, from the second play
+
+The words are known when a song starts; its sound isn't. So a song's first play only **measures** its sound, and from
+its second play what was heard helps pick its look (the user chose this over re-dealing halfway through a first play:
+the look changes once, between the first play and the second, and then stays).
+
+- **Measuring** (`listenerOf`, `song()`): while a song plays (the renderer says which, and where, every frame), every
+  500 ms of music after its first 8 s: its loudness (`slow`), how often it hits hard (hits a second, as `drive` counts
+  them), `drive`, and whether the beat is locked; and with every new set of bands its tilt, the top (bands 46-63, ~5-14
+  kHz) against the low end (0-5, up to ~140 Hz), only where both are off the floor (bands are dB: a volume change moves
+  both alike). Seeks (the position off by 3 s or more, not after a pause) are counted.
+- **Remembering** (`characterOf`, `soundSave`): when the song plays 3 s past its last line, or another song (or the
+  same one again) starts, a full play (45 s or more of music, 60% of the song, under 3 seeks) is kept as steps:
+  density (hits a second: under 0.5 sparse, over 1.1 busy), dynamics (the 10th percentile of the loudness over its
+  90th: 0.7 or more flat, 0.4 or less wide), pulse (the beat locked under 30% of the time: none; else drive under 0.35
+  slow, under 0.65 mid, else driving), steady (locked 60%+), and the tilt. Weight (dark, even, bright) is the tilt
+  against the median of the songs remembered, 0.04 (~2.4 dB) either way, set once there are 8 of them. In
+  `localStorage` (`laio.sound.<key>`, the key a hash of the title, artist and words; `laio.sound.index`), the 500 songs
+  last played. The first full play is kept: a later play that agrees freezes it; one that disagrees is noted, and
+  replaces it only when the next play agrees with that one, so a song near a step's edge doesn't flip its look each
+  play. Only while a renderer says the song plays (not in a pause, nor while a track without words plays, nor in the
+  5 s after a seek) is anything measured. One writer per play: each play's id is when the song started (10 s steps),
+  and a save of a play already saved is skipped, as every monitor's scene page measures the same play.
+- **Using it** (`castOf`, `soundLean`), in areas that hear the sound: a driving song with hits is a step louder than
+  its words say, a slow sparse one a step calmer; and its family's styles lean in (as much as the theme's): a dark mix
+  giant, echo, western, headline, stacked (a little for an even, driving one); a bright one wide, tracking, cinema,
+  neon; a sparse one (few hits, little beat) marker, typewriter, karaoke; a busy, flat one glitch, shatter, drip.
+
+Weight comes in later: only once 8 songs are remembered, so until then only clearly sparse, busy-and-flat, driving or
+slow songs look different on their second play. The thresholds come from the docs' notes on recorded songs, not from
+recordings of their own: they need checking on real songs at a low, a normal and a high volume. A volume change during a song isn't guarded yet (it can widen the
+dynamics). `node tools/lyrics-sound-check.mjs` plays made-up sound into the listener (a driving 120 BPM kick; a
+sparse one that swells) and checks what is remembered and how the second play's cast changes.
+
 ## Picking a style
 
 With `mix: "line"`, every style is dealt once (in an order shuffled per song) before any comes again. Of the styles still to deal, a block

@@ -1416,6 +1416,110 @@
   // Sound: what the speakers play, as Wallpaper Engine's 64 bands per channel (0..1), ~30 times a second.
   // ---------------------------------------------------------------------------------------------------------------
 
+  // ---------------------------------------------------------------------------------------------------------------
+  // Sound memory: what a song sounded like, kept from its first full play (localStorage, this app's own profile), so
+  // from its second play its sound helps pick its look (castOf). Coarse steps, and frozen once two plays agree, so the
+  // look changes once (between the first play and the second) and then stays.
+  // ---------------------------------------------------------------------------------------------------------------
+
+  const soundKeyOf = song => hash(`${song.title}\0${song.artist}\0${song.lines.map(l => l.w).join("\n")}`).toString(36);
+  const SOUND = "laio.sound.", SOUND_INDEX = "laio.sound.index", SOUND_MOST = 500;
+  const store = (() => { try { return window.localStorage || null; } catch { return null; } })();
+  const soundCache = new Map();
+  const readJson = k => { try { return JSON.parse(store.getItem(k)); } catch { return null; } };
+  const writeJson = (k, v) => { try { store.setItem(k, JSON.stringify(v)); return true; } catch { return false; } };
+  // The songs remembered, [[key, tilt, last used]...], newest last.
+  const soundIndex = () => (store && Array.isArray(readJson(SOUND_INDEX)) ? readJson(SOUND_INDEX) : []);
+  // How bright the user's music usually is: the median tilt of the songs remembered (8 or more), else null.
+  function libraryTilt() {
+    const ts = soundIndex().map(e => e[1]).filter(t => typeof t === "number").sort((a, b) => a - b);
+    return ts.length >= 8 ? ts[ts.length >> 1] : null;
+  }
+  // A song's remembered sound: { tilt, weight (-1 dark, 0 even, 1 bright; null until there is a library to compare
+  // with), density (0 sparse, 1 medium, 2 busy), dynamics (0 flat, 1 some, 2 wide), pulse (0 none, 1 slow, 2 mid,
+  // 3 driving), steady (0/1), plays, frozen, next (a later play that disagreed) }, or null. Its weight is set once, the
+  // first time a library median exists.
+  function soundOf(key) {
+    if (!store || !key) return null;
+    if (soundCache.has(key)) return soundCache.get(key);
+    let s = readJson(SOUND + key);
+    if (s && typeof s === "object") {
+      if (s.weight == null && typeof s.tilt === "number") {
+        const lib = libraryTilt();
+        if (lib != null) { s.weight = s.tilt < lib - 0.04 ? -1 : s.tilt > lib + 0.04 ? 1 : 0; writeJson(SOUND + key, s); }
+      }
+    } else s = null;
+    soundCache.set(key, s);
+    return s;
+  }
+  const STEPS = ["density", "dynamics", "pulse", "steady"];
+  // A remembered song started again: it moves to the end of the index (so the 500 kept are the ones last played).
+  function soundTouch(key) {
+    if (!store || !soundOf(key)) return;
+    const idx = soundIndex(), i = idx.findIndex(e => e[0] === key);
+    if (i < 0) return;
+    const [e] = idx.splice(i, 1);
+    e[2] = Date.now(); idx.push(e);
+    writeJson(SOUND_INDEX, idx);
+  }
+  // The first full play is kept: a later play that agrees freezes it; one that disagrees is noted (next), and replaces
+  // it only when the play after agrees with that one (so a song near a step's edge doesn't flip its look each play).
+  // One writer per play: playId is when the song started (10 s steps), and a save of the play already saved is skipped
+  // (each monitor's scene page measures the same play). Read fresh, as another page may have just written it.
+  function soundSave(key, c, playId) {
+    if (!store || !key) return;
+    soundCache.delete(key);
+    const prev = soundOf(key), same = (x, y) => !!x && !!y && STEPS.every(k => x[k] === y[k]);
+    if (prev && (prev.frozen || Math.abs((prev.lastPlay ?? -9) - playId) <= 1)) return;
+    let s;
+    if (!prev) s = { ...c, weight: null, plays: 1, frozen: false };
+    else if (same(prev, c)) s = { ...prev, plays: (prev.plays || 1) + 1, frozen: true, next: undefined };
+    else if (same(prev.next, c)) s = { ...c, weight: null, plays: (prev.plays || 1) + 1, frozen: true };
+    else s = { ...prev, plays: (prev.plays || 1) + 1, next: { ...c } };
+    s.lastPlay = playId;
+    if (!writeJson(SOUND + key, s)) return;
+    const idx = soundIndex().filter(e => e[0] !== key);
+    idx.push([key, typeof s.tilt === "number" ? +s.tilt.toFixed(3) : null, Date.now()]);
+    while (idx.length > SOUND_MOST) { const old = idx.shift()[0]; try { store.removeItem(SOUND + old); } catch { /* gone */ } soundCache.delete(old); }
+    writeJson(SOUND_INDEX, idx);
+    soundCache.delete(key);
+    soundOf(key);
+  }
+  // Style families a song's sound points to: a dark, heavy mix heavy, condensed type; a bright, airy one thin, spaced
+  // type; a sparse one (few hits, little or no beat) hand and paper styles; a busy, flat-loud one the rough styles.
+  // { style: 0-1 }, from a remembered sound (soundOf), or {} without one.
+  const FAMILIES = { heavy: "giant echo western headline stacked", thin: "wide tracking cinema neon", hand: "marker typewriter karaoke", rough: "glitch shatter drip" };
+  function soundLean(ch) {
+    if (!ch) return {};
+    const w = {
+      heavy: ch.weight < 0 ? 1 : ch.weight === 0 && ch.pulse === 3 ? 0.4 : 0,
+      thin: ch.weight > 0 ? 1 : 0,
+      hand: ch.density === 0 && ch.pulse <= 1 ? 1 : 0,
+      rough: ch.density === 2 && ch.dynamics === 0 ? 1 : 0,
+    };
+    const out = {};
+    for (const [f, names] of Object.entries(FAMILIES)) for (const n of names.split(" ")) out[n] = Math.max(out[n] || 0, w[f]);
+    return out;
+  }
+
+  // A finished play's measures -> steps, or null when too little was heard (under 45 s of music, under 60% of the
+  // song, or 3 or more seeks).
+  function characterOf(r, end) {
+    const secs = r.ticks / 2;
+    if (secs < 45 || r.music < 0.6 * end || r.seeks >= 3) return null;
+    const med = a => { const v = [...a].sort((x, y) => x - y); return v.length ? v[v.length >> 1] : 0; };
+    const pct = (a, p) => { const v = [...a].sort((x, y) => x - y); return v.length ? v[Math.min(v.length - 1, Math.floor(p * v.length))] : 0; };
+    const rate = med(r.rate), drive = med(r.drive), steadyShare = r.locked / Math.max(1, r.ticks);
+    const dyn = pct(r.loud, 0.1) / Math.max(1e-6, pct(r.loud, 0.9));
+    return {
+      tilt: r.tiltN >= 200 ? r.tiltS / r.tiltN : null,
+      density: rate < 0.5 ? 0 : rate > 1.1 ? 2 : 1,
+      dynamics: dyn >= 0.7 ? 0 : dyn <= 0.4 ? 2 : 1,
+      pulse: steadyShare < 0.3 ? 0 : drive < 0.35 ? 1 : drive < 0.65 ? 2 : 3,
+      steady: steadyShare >= 0.6 ? 1 : 0,
+    };
+  }
+
   // A listener on get() ({ left, right } Float32Array(64), or null): { loud } at a moment, read once per frame and
   // shared by every renderer on the same get (a scene's text areas). Levels depend on the volume (music at a normal
   // headphone volume peaks near 0.15), so it is relative to the song itself: the loudness of the last ~1.5 s (all bands)
@@ -1440,6 +1544,7 @@
     if (listeners.has(get)) return listeners.get(get);
     let last = -1, slow = 0, top = 0, heard = 0, out = { loud: 0, beat: 0 };
     let sig = -1, prevB = null, env = [], lastEst = -1e9, hist = [], lock = null, last1 = null, drive = 0.5, feel = null;
+    let rec = null, rate = 0, play = 0; // the song being measured for the sound memory (song()), hard hits a second
     const WIN = 8000, N = WIN / 10, TOL = 0.05, C0 = 3, S0 = 2.5, SH = 0.45;
     const fold = per => { while (per < 500) per *= 2; while (per >= 1000) per /= 2; return per; };
     // The last 8 s, ready to ask: how much does it repeat after lag (10 ms steps, fractional), and how much of it lands
@@ -1548,17 +1653,33 @@
       slow += (all - slow) * (1 - Math.exp(-dt / 1500));
       top = Math.max(slow, top * Math.exp(-dt / 45000));
       heard = slow < 0.004 ? 0 : heard + dt;
+      // (the sound memory measures only while a renderer says its song plays: not in a pause, nor a track without words)
+      const live = rec && !rec.saved && now - rec.at < 1000 && now >= rec.quiet; // (and not in the 5 s after a seek)
+      if (live && slow >= 0.004) rec.music += dt;
       const x = slow < 0.004 ? 0 : clamp01((slow - 0.75 * top) / (0.25 * top));
       if (all !== sig) { // new bands from the host (frames between repeat them)
         sig = all;
         const b = new Float32Array(64);
         let f = 0;
         for (let i = 0; i < 64; i++) { b[i] = (sp.left[i] + sp.right[i]) / 2; if (prevB) f += Math.max(0, b[i] - prevB[i]); }
+        // Its tilt, for the sound memory: the top (bands 46-63, ~5-14 kHz) against the low end (0-5, up to ~140 Hz),
+        // only when both are off the floor (bands are dB, so a volume change moves both alike).
+        if (live && slow >= 0.004) {
+          let lo = 0, hi = 0;
+          for (let i = 0; i < 6; i++) lo += b[i];
+          for (let i = 46; i < 64; i++) hi += b[i];
+          lo /= 6; hi /= 18;
+          if (lo > 0.05 && hi > 0.05) { rec.tiltS += hi - lo; rec.tiltN++; }
+        }
         if (prevB) env.push([now, f / 64]);
         prevB = b;
         while (env.length && now - env[0][0] >= WIN) env.shift();
       }
-      if (now - lastEst >= 500) { lastEst = now; track(now); drive += (driveNow(now) - drive) * 0.12; }
+      if (now - lastEst >= 500) {
+        lastEst = now; track(now); drive += (driveNow(now) - drive) * 0.12;
+        // the sound memory: every 500 ms of music, once the first 8 s are heard (levels and the beat need them)
+        if (live && slow >= 0.004 && heard >= 8000) { rec.ticks++; rec.loud.push(slow); rec.rate.push(rate); rec.drive.push(drive); if (lock && lock.c >= 0.5) rec.locked++; }
+      }
       let beat = 0;
       const on = lock && lock.c >= 0.5 && slow >= 0.004;
       if (on) {
@@ -1588,6 +1709,7 @@
       if (env.length < 40 || slow < 0.004) return drive;
       let hard = 0;
       for (let a = now - 6000; a < now; a += 125) if (hit(a, a + 125) >= 3) hard++;
+      rate = hard / 6;
       const busy = clamp01((hard / 6 - 0.3) / 1.2);
       if (!(lock && lock.c >= 0.5)) return 0.85 * busy;
       let on = 0, off = 0;
@@ -1597,7 +1719,28 @@
       const bpm = 60000 / lock.per * (feel >= 0.75 ? 2 : 1);
       return 0.5 * clamp01((bpm - 75) / 45) + 0.5 * busy;
     };
-    const L = { at, hit, debug: () => ({ slow, top, lock: lock && { ...lock }, est: last1 && { ...last1 } }) };
+    // The song playing, for the sound memory: key (its hash), pos (ms into it), end (its last line's time), now
+    // (performance.now()). Called every frame by the renderers sharing this listener. A new song, or the same one
+    // started again (back under 15 s from 20 s or more on), ends the play measured: saved when it was a full one (see
+    // characterOf), as it is once it plays 3 s past its last line. Seeks (the position off by 3 s or more) are
+    // counted, and the 5 s after one aren't measured. Returns which play this is (a count), for the renderers to plan a
+    // song again when it starts again.
+    const finish = () => { if (rec && !rec.saved) { rec.saved = true; const c = characterOf(rec, rec.end); if (c) soundSave(rec.key, c, rec.play); } };
+    // wall: Date.now() (for tests), for the play's id.
+    const song = (key, pos, end, now, wall = Date.now()) => {
+      if (!key) { finish(); rec = null; return play; }
+      if (!rec || rec.key !== key || (pos < 15000 && rec.pos >= 20000 && pos < rec.pos - 5000)) {
+        finish();
+        rec = { key, end, pos, at: now, music: 0, ticks: 0, loud: [], rate: [], drive: [], locked: 0, tiltS: 0, tiltN: 0, seeks: 0, saved: false, quiet: 0, play: Math.round((wall - pos) / 10000) };
+        play++;
+        return play;
+      }
+      if (now - rec.at < 1000 && Math.abs(pos - (rec.pos + (now - rec.at))) >= 3000) { rec.seeks++; rec.quiet = now + 5000; } // (not after a pause or a hidden page)
+      rec.pos = pos; rec.at = now;
+      if (pos >= end + 3000) finish();
+      return play;
+    };
+    const L = { at, hit, song, debug: () => ({ slow, top, lock: lock && { ...lock }, est: last1 && { ...last1 }, rec: rec && { ...rec, loud: rec.loud.length } }) };
     listeners.set(get, L);
     return L;
   }
@@ -1679,7 +1822,13 @@
     // words and CHAIN_LETTERS letters (so the text doesn't shrink too far) within CHAIN_SPAN ms. A chain ends at a slow
     // line, an empty one, or a line sung before (a chorus coming back starts a block of its own, and keeps its look).
     const MIN_SHOW = 1500, MOST_WORDS = 12, CHAIN_GAP = 2300, CHAIN_LINES = 4, CHAIN_WORDS = 16, CHAIN_LETTERS = 64, CHAIN_SPAN = 7000;
-    let planKey = "", plan = null, planLines = null, planWords = 0;
+    let planKey = "", plan = null, planLines = null, planWords = 0, playNo = 0, keyLines = null, songKey = "";
+    // A song's key for the sound memory: its title, artist and words (a live version or a remaster with other words
+    // keeps its own), hashed once per lines.
+    const songKeyOf = song => {
+      if (song.lines !== keyLines) { keyLines = song.lines; songKey = soundKeyOf(song); }
+      return songKey;
+    };
     const suits = (name, cu) => { const S = styles[name]; return (!S.most || cu.n <= S.most) && (!S.slow || cu.dur / Math.max(1, cu.n) >= S.slow); };
     // How each part of a song plays: [beat (times the area's Beat), held words (times Held words)]. The verse holds
     // back, the chorus lifts, the bridge stands apart, the last chorus is the peak and the outro winds down. (Not the
@@ -1696,8 +1845,13 @@
     // Without a chorus, the blocks with the hook take the chorus's (when they are under half the blocks).
     // { verse: [styles], chorus, bridge }.
     const POOL = { verse: 4, chorus: 3, bridge: 2 };
+    // From a song's second play its sound (P.sound) helps too: a driving, busy song is a step louder than its words say,
+    // a slow, sparse one a step calmer; and the styles of its sound's family lean in (soundLean).
     function castOf(chunks, P, th, tag) {
-      const E = ENERGIES.indexOf(P.texture.energy);
+      const ch = P.sound;
+      const E = Math.max(0, Math.min(2, ENERGIES.indexOf(P.texture.energy) + (ch ? (ch.pulse === 3 && ch.density >= 1 ? 1 : 0) - (ch.pulse <= 1 && ch.density === 0 ? 1 : 0) : 0)));
+      P.energy = ENERGIES[E];
+      const lean = soundLean(ch);
       const aim = { verse: E === 2 ? 1 : E, chorus: Math.min(2, E + 1), bridge: E === 1 ? 0 : 1 };
       const castRole = r => (r === "peak" ? "chorus" : r === "outro" ? "verse" : r);
       const hooks = !P.shaped && chunks.filter(cu => cu.hook).length < 0.5 * chunks.filter(cu => cu.n).length;
@@ -1712,6 +1866,7 @@
         const off = Math.abs(ENERGIES.indexOf(S.energy) - aim[role]);
         let s = 2 - 1.5 * off;
         if (th && th.styles.includes(name)) s += off ? 0.4 : 1.2; // the theme leans within the energy, barely across it
+        s += 1.2 * (lean[name] || 0); // the sound's family
         if (S.kind === "word") s += n <= 5 && per >= 300 ? 0.8 : n >= 8 ? -3 : -0.5;
         else if (n >= 7) s += 0.5;
         return s + 3 * (ok - 1) + 1.5 * rnd();
@@ -1759,7 +1914,8 @@
       const lines = song.lines;
       // (the words too: corrected lyrics with the same times are planned again; hashed only when the lines change)
       if (lines !== planLines) { planLines = lines; planWords = hash(lines.map(l => l.w).join("\n")); }
-      const k = `${song.title}\0${song.artist}\0${lines.length}\0${lines[0].t}\0${lines[lines.length - 1].t}\0${planWords}`;
+      // (and which play: a song started again is planned again, with what the sound memory has learned of it since)
+      const k = `${song.title}\0${song.artist}\0${lines.length}\0${lines[0].t}\0${lines[lines.length - 1].t}\0${planWords}\0${playNo}`;
       if (k === planKey) return plan;
       planKey = k;
       const toks = lines.map(l => toksOf(l.w));
@@ -1807,6 +1963,10 @@
       let profile = null, tint = tints[hash(`${tag}\0tint`) % tints.length];
       if (SHAPE) {
         profile = shapeOf(lines, toks);
+        // From a song's second play: what it sounded like (soundOf), when the area hears the sound.
+        const mem = ear ? soundOf(songKeyOf(song)) : null;
+        if (mem) soundTouch(songKeyOf(song));
+        profile.sound = mem && { weight: mem.weight ?? 0, density: mem.density, dynamics: mem.dynamics, pulse: mem.pulse, steady: mem.steady, frozen: !!mem.frozen };
         const th = THEMES.find(x => x.name === profile.theme);
         // a theme: one of the two colours nearest its hue, by the song's seed (so songs of a theme still differ)
         if (th) { const near = [...tints].sort((a, b) => hueGap(a, th.hue) - hueGap(b, th.hue)); tint = near[hash(`${tag}\0tint`) % Math.min(2, near.length)]; }
@@ -2338,6 +2498,11 @@
       // The sound: in loud parts words lean to the tint; the beat. Heard on every frame, words or not,
       // so the beat is already found when the words come in.
       const snd = ear ? ear.at(performance.now()) : { loud: 0 };
+      // The sound memory hears which song plays, and where (only from the live position, not a drawn moment).
+      if (ear && msOverride == null) {
+        const song = getSong();
+        if (song && song.playing && Array.isArray(song.lines) && song.lines.length) playNo = ear.song(songKeyOf(song), nowMs(), song.lines[song.lines.length - 1].t, performance.now());
+      }
       const st = current(W, H, part);
       if (!st) return false;
       const ms = msOverride ?? nowMs();
@@ -2617,5 +2782,5 @@
     };
   }
 
-  window.LaioLyrics = { renderer, styles, lineAt, SAFE, setKeywords, keywordOf, EFFECTS, toksOf, listenerOf, shapeOf, THEMES };
+  window.LaioLyrics = { renderer, styles, lineAt, SAFE, setKeywords, keywordOf, EFFECTS, toksOf, listenerOf, shapeOf, THEMES, soundOf, soundLean, soundKeyOf };
 })();
