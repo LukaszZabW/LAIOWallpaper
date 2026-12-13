@@ -251,6 +251,9 @@ const TextZones = (() => {
         const beat = selectRow("Beat", [["off", "Off"], ["", "Subtle"], ["strong", "Strong"]], z.beat || "", v => set("beat", v || null, false));
         beat.title = "Words kick a little and glow on the drum beat, once the song has a steady one.";
         body.append(beat);
+        const brk = selectRow("Music breaks", [["off", "Off"], ["leave", "Leave on the beat"], ["", "Words on the beat"]], z.breaks || "", v => set("breaks", v || null, false));
+        brk.title = "When the singing stops for a while and the music plays on: the line's words leave one by one on the beat, then single words pop up around the area on the beat until the singing is back.";
+        body.append(brk);
       }
     } else {
       body.append(el("div", "dr-sec", "Text"));

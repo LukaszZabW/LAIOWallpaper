@@ -5,7 +5,9 @@
      In the console: check() draws every line of every style frame by frame and counts frames whose ink comes within
      3% of the layer's edge (the engine keeps 6% clear); sheet(ms) draws every style at `ms` into a line.
      ?held=off|big and ?beat=off|strong set those two; ?audio=fake feeds a made-up 120 BPM kick drum as the sound
-     (no sound is played); ?long: lines with words spelled long ("sooo") and short lines held long. -->
+     (no sound is played); ?long: lines with words spelled long ("sooo") and short lines held long; ?breaks=off|leave
+     sets the music breaks (they need ?audio=fake); ?gaps: every 6th line is followed by a 12 s music break, half of them
+     marked with a "♪" line (the song already pauses 6 s after every 5th line). -->
 <html><head><meta charset="utf-8"><title>Lyrics preview</title>
 <style>
   body { margin: 0; background: #111; color: #ddd; font: 13px "Segoe UI", sans-serif; }
@@ -60,11 +62,16 @@ const FAKE = q => { const sp = { left: new Float32Array(64), right: new Float32A
   for (let i = 0; i < 64; i++) { const v = 0.35 + 0.1 * Math.random() + (i >= 1 && i <= 6 ? 0.5 * kick : 0); sp.left[i] = sp.right[i] = Math.min(1, v); }
   return sp; }; };
 const AUDIO = new URLSearchParams(location.search).get("audio") === "fake" ? FAKE() : null;
-const OPTS = { held: new URLSearchParams(location.search).get("held"), beat: new URLSearchParams(location.search).get("beat"), audio: AUDIO };
+const OPTS = { held: new URLSearchParams(location.search).get("held"), beat: new URLSearchParams(location.search).get("beat"), breaks: new URLSearchParams(location.search).get("breaks"), audio: AUDIO };
 // ?fast: a rap-speed song (a line every 0.5 to 1.1 s), to see short lines joined.
 const FAST = new URLSearchParams(location.search).has("fast");
 const lines = []; let t = 1000;
-for (let i = 0; i < 32; i++) { lines.push({ t, w: TEXT[i % TEXT.length] }); t += (FAST ? [600, 900, 500, 1100, 700] : [2000, 1200, 3500, 2600, 6000])[i % 5]; }
+const GAPS = new URLSearchParams(location.search).has("gaps");
+for (let i = 0; i < 32; i++) {
+  lines.push({ t, w: TEXT[i % TEXT.length] });
+  if (GAPS && i % 6 === 5) { if (i % 12 === 5) lines.push({ t: t + 2500, w: "♪" }); t += 12000; continue; }
+  t += (FAST ? [600, 900, 500, 1100, 700] : [2000, 1200, 3500, 2600, 6000])[i % 5];
+}
 // Keywords to try (the app's starter set is in src/LAIOWallpaper.Host/LyricKeywords.cs).
 // ?kw=line: the keywords without colours of their own (they take the line's).
 const KW_LINE = new URLSearchParams(location.search).get("kw") === "line";
@@ -106,7 +113,7 @@ function frame(now) {
   const i = r.info(W, H);
   const snd = r.sound();
   document.getElementById("now").textContent = (i ? `line ${LaioLyrics.lineAt(lines, pos) + 1}: ${i.style}, fit ${i.fit.toFixed(2)}${i.held.length ? `, held ${i.held.map(h => h[0] + " " + h[1] + " ms").join(", ")}` : ""}` : "")
-    + (snd ? `, beat ${snd.bpm || "-"} BPM` : "");
+    + (snd ? `, beat ${snd.bpm || "-"} BPM` : "") + (i && i.brk ? `, break ${i.brk.on ? `on: ${i.brk.left} left, ${i.brk.pops} words` : "ahead"}` : "");
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);

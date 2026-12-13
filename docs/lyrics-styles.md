@@ -131,6 +131,27 @@ The glow follows the loudness over seconds, so it never pulses. The beat is sepa
 An earlier beat kick (the whole line growing 3% on every bass hit) was taken out as too much; this one follows the
 tempo instead of every hit, is subtle by default, and can be turned off on its own.
 
+**Music breaks.** When the singing stops for 4 s or more before the next words (the last word sung, a held one let
+go, to the next block with words; empty and ♪ lines count as the break; the song's last line has 25 s) and music is
+playing as the break starts, the line doesn't just sit there or vanish:
+
+- **Leaving**: from a quarter second in, the words on screen leave one by one in a shuffled order on the beat (every
+  450 ms while no beat is found), all within 8 beats (more a beat for a long block), each style its own way: neon
+  flickers off, glitch splits and jitters away, typewriter backspaces, sticker peels off, wide and tracking pull their
+  letters apart, ribbon fades where it is a row at a time (band and words), loud styles drop, the rest slide out to their side
+  (`leaveLook`; a style's own `leave: "fade"` wins, `leaveRows` makes its rows leave whole, and `pop(item)`
+  adjusts a word before it pops up).
+- **Words on the beat**: after a beat's rest, a word of the line (3 letters or more where the line has two) pops up on
+  each beat (every other one over 100 BPM; every 1.5 s with no beat) in the left, middle or right third of the area
+  (never the same twice running), every fourth a third bigger, each in its style's own entrance (it is the line's own
+  word drawn again, so neon flickers on, typewriter types, sticker slaps on), and fades 1.6 beats later. None starts in
+  the last 2 beats before the singing is back, so the next line lands on a clean area.
+
+A text area's **Music breaks** setting: Off (the line stays as it is), Leave on the beat, or Words on the beat
+(default) (`"breaks": "off"|"leave"`); it needs the sound, like the beat. The ink of the leaving is part of the fit,
+and the words that pop up are sized and placed inside the safe area. `tools/lyrics-preview.html?gaps&audio=fake` has
+12 s breaks, half of them marked with a ♪ line.
+
 It's on by default; a text area's "Move with the music" switch (`"sound": false`) turns it off, the beat with it. The sound is everything
 the PC plays, not only Spotify, and the full mix: it can't tell when a word is sung.
 

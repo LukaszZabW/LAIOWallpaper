@@ -245,6 +245,40 @@
     return a;
   }
 
+  // A music break (the renderer's "breaks"): the line's words leave one by one on the beat, each style its own way:
+  // neon flickers off, glitch splits and jitters away, typewriter backspaces, sticker peels off, wide and tracking pull
+  // their letters apart, loud styles drop, the rest slide out to their side; a style's own `leave` ("fade": in place)
+  // wins. tl: when the word starts to leave.
+  const LEAVES = { neon: "flicker", glitch: "glitch", typewriter: "back", sticker: "peel", wide: "spread", tracking: "spread" };
+  const leaveKind = (name, S) => S.leave || LEAVES[name] || (S.energy === "loud" ? "drop" : "slide");
+  const leaveDur = (it, kind) => (kind === "back" ? Math.min(450, 40 * it.text.length + 80) : kind === "flicker" ? 340 : 380);
+  function leaveLook(a, it, ms, tl, kind) {
+    if (!a || ms < tl) return a;
+    const e = (ms - tl) / leaveDur(it, kind);
+    if (e >= 1) return null;
+    a = { ...a };
+    const al = a.alpha ?? 1, dir = it.cx < 0 ? -1 : 1, px = it.px, seed = (it.word || 0) + 5;
+    if (kind === "fade") a.alpha = al * (1 - e);
+    else if (kind === "flicker") a.alpha = al * (noise(ms, 40, seed) > -0.2 ? 1 : 0.12) * (1 - e * e);
+    else if (kind === "glitch") {
+      a.dx = (a.dx || 0) + px * 0.14 * e * noise(ms, 30, seed); a.ghost = Math.max(a.ghost || 0, px * 0.1 * e); a.alpha = al * (1 - e * e * e);
+    } else if (kind === "back") {
+      a.shown = Math.round(it.text.length * (1 - e)); a.more = 0; a.cursor = false;
+      if (!a.shown) return null;
+    } else if (kind === "peel") {
+      a.rot = (a.rot || 0) + dir * 0.35 * e; a.dy = (a.dy || 0) + px * 0.35 * e * e; a.sc = (a.sc ?? 1) * (1 - 0.15 * e); a.alpha = al * (1 - e * e);
+    } else if (kind === "spread") {
+      const k = 0.8 * e;
+      a.hTrack = (a.hTrack || 0) + k; a.spread = (a.spread ?? 1) + k; a.alpha = al * (1 - e);
+      a.padX = (a.padX || 0) + k * px * 0.3 * ([...(it.key ?? it.text)].length - 1) / 2;
+    } else if (kind === "drop") {
+      a.dy = (a.dy || 0) + px * 0.4 * e * e; a.rot = (a.rot || 0) + dir * 0.12 * e; a.alpha = al * (1 - e * e);
+    } else {
+      a.dx = (a.dx || 0) + dir * px * 0.35 * e * e; a.sc = (a.sc ?? 1) * (1 - 0.08 * e); a.alpha = al * (1 - e);
+    }
+    return a;
+  }
+
   // A held word, while it is held (e: 0 to 1 through the hold, back to 0 over 400 ms after): it swells (up to 14%),
   // its letters get heavier (hBold: a stroke in their own colour, drawn under them), lighter (hLight: toward white)
   // and its glow in the song's tint wider (hGlow). How much: `s`, by how long it is held (0.3 under half a second,
@@ -768,6 +802,9 @@
       ctx.fillText(it.text, 0, 0);
     },
     block: (prog, ms, st) => ({ dx: (prog - 0.5) * st.base * 0.5 * (st.extra.drift || 1), shake: st.base * 0.25 }),
+    // Music breaks: a row fades where it is, band and words together, and a word popping up gets a band of its own.
+    leave: "fade", leaveRows: true,
+    pop(it) { it.band = { l: -it.w / 2, r: it.w / 2, t: it.t }; },
   };
 
   // A colour that shows as light: white takes the line's first other colour (or `fallback`).
@@ -1242,7 +1279,8 @@
   // its own tempo and phase (does it still repeat there, do hits still land there) and each of its beats of the last
   // 3.5 s finds its nearest hit, pulling the phase and the tempo (a phase-locked loop); failing, trust drops and under
   // 0.3 it lets go. Locked with trust 0.5 or more and sound playing, it pulses on every beat, fully from 0.7, 70 ms
-  // early as the sound reaches the page late. { bpm, conf } for tests.
+  // early as the sound reaches the page late. playing: sound is heard; per, ph: the beat's period and a beat (the
+  // performance.now() time it was heard) while it pulses, 0 otherwise, for music breaks. { bpm, conf } for tests.
   const listeners = new WeakMap();
   function listenerOf(get) {
     if (typeof get !== "function") return null;
@@ -1371,7 +1409,8 @@
         const y = ((now + 70 - lock.ph) % lock.per + lock.per) % lock.per;
         beat = Math.exp(-y / 110) * clamp01((lock.c - 0.45) / 0.25);
       }
-      return (out = { loud: x * x * clamp01(heard / 8000), beat, bpm: on ? Math.round(60000 / lock.per) : 0, conf: lock ? lock.c : 0 });
+      return (out = { loud: x * x * clamp01(heard / 8000), beat, bpm: on ? Math.round(60000 / lock.per) : 0, conf: lock ? lock.c : 0,
+        playing: slow >= 0.004, per: on ? lock.per : 0, ph: on ? lock.ph - 70 : 0 });
     };
     const L = { at, debug: () => ({ slow, top, lock: lock && { ...lock }, est: last1 && { ...last1 } }) };
     listeners.set(get, L);
@@ -1393,6 +1432,9 @@
     // "Held words": off, normal (1) or big (1.6). "Beat": off, subtle (1) or strong (2); none without the sound.
     const HELD = o.held === "off" ? 0 : o.held === "big" ? 1.6 : 1;
     const BEAT = !ear || o.beat === "off" ? 0 : o.beat === "strong" ? 2 : 1;
+    // "Music breaks": off, leave (1: the words leave on the beat) or words (2, the default: then single words pop up
+    // around the area on the beat); none without the sound.
+    const BRK = !ear || o.breaks === "off" ? 0 : o.breaks === "leave" ? 1 : 2;
     // On a beat a word kicks by this much at most (a held word most), by the style's energy: loud ones harder, calm
     // ones barely (they mostly glow).
     const beatOf = S => BEAT * (S.energy === "loud" ? 1.3 : S.energy === "calm" ? 0.45 : 1);
@@ -1401,7 +1443,7 @@
     const use = names.length ? names : Object.keys(styles);
     const meas = document.createElement("canvas").getContext("2d");
     meas.textAlign = "center"; meas.textBaseline = "middle";
-    let cur = null, key = "", paceKey = "", pace = 0, lastSpot = -1, wordKey = "", wordMed = 0;
+    let cur = null, curGap = false, key = "", paceKey = "", pace = 0, lastSpot = -1, wordKey = "", wordMed = 0;
 
     // How fast a song is sung, in ms per letter (a word counts its letters + 2, for the gap between words). Spotify
     // gives only when each line starts; a line with no pause after it is sung through most of the time until the
@@ -1760,23 +1802,27 @@
       }
       st.washes = st.items.filter(it => it.kw && !it.kw.own).map(it => ({ item: it, t: it.t + SWITCH, color: it.kw.color && isHex(it.kw.color) ? it.kw.color : null, effect: it.kw.effect }))
         .filter((w, k, all) => all.findIndex(x => x.item.word === w.item.word) === k); // a word drawn as several items washes once
-      // The ink of every word through its animation (sampled), shadow included; then of the block as it moves.
-      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      // A music break after the block (breaks): the singing ends (bs: the last word sung, a held one let go) 4 s or
+      // more before the next words (be: the next block with words, past empty and ♪ lines; 25 s after the song's last
+      // line for the last block).
+      if (BRK) {
+        let be = t1;
+        for (let j = ci + 1; j < ch.length && !ch[j].n; j++) be = j + 1 < ch.length ? ch[j + 1].t : lines[lines.length - 1].t + 25000;
+        if (ci + 1 >= ch.length) be = lines[lines.length - 1].t + 25000;
+        const bs = Math.max(end, ...st.items.map(it => (holds[it.word] ? holds[it.word].end : it.t + 400)));
+        if (be - bs >= 4000) st.brk = { bs, be, kind: leaveKind(name, S) };
+      }
+      // The ink of every word through its animation (sampled), shadow included, and through its leaving in a break;
+      // then of the block as it moves.
       const beatRoom = 1 + beatMost(S);
+      const box = [Infinity, Infinity, -Infinity, -Infinity];
       for (const it of st.items) {
         const hold = it.hold ? [it.holdEnd - 1, it.holdEnd + 40, it.holdEnd + 150] : [];
-        for (const ms of [t0, ...[0, 20, 45, 80, 120, 160, 220, 300, 450, 700, 1200].map(a => it.t + a), ...hold, t1 - 1]) {
-          const a = look(st, it, ms);
-          if (!a) continue;
-          const sc = (a.sc ?? 1) * beatRoom, pad = (a.pad || 0) + (a.halo || 0) + Math.abs(a.ghost || 0) + it.px * 0.16 + Math.abs(a.split || 0) + (BEAT ? it.px * 0.2 : 0), r = it.rot + (a.rot || 0); // the beat: room for its glow too
-          const [l, t, rr, b] = it.ink, c = Math.cos(r), s = Math.sin(r), px = pad + (a.padX || 0); // padX: sideways only
-          const pb = pad + (a.rain != null ? it.px : 0); // a keyword's rain falls about a word's height below it
-          for (const [u, v] of [[l - px, t - pad], [rr + px, t - pad], [l - px, b + pb], [rr + px, b + pb]]) {
-            const X = it.cx + (a.dx || 0) + (u * c - v * s) * sc, Y = it.cy + (a.dy || 0) + (u * s + v * c) * sc;
-            x0 = Math.min(x0, X); x1 = Math.max(x1, X); y0 = Math.min(y0, Y); y1 = Math.max(y1, Y);
-          }
-        }
+        const at = [t0, ...[0, 20, 45, 80, 120, 160, 220, 300, 450, 700, 1200].map(a => it.t + a), ...hold, t1 - 1].map(ms => [ms]);
+        if (st.brk) { const tl = st.brk.bs, d = leaveDur(it, st.brk.kind); at.push(...[0.25, 0.5, 0.75, 0.95].map(f => [tl + d * f, tl])); }
+        inkOf(st, it, at, beatRoom, box);
       }
+      let [x0, y0, x1, y1] = box;
       if (!isFinite(x0)) return null;
       st.tilt = out.tilt ?? (rnd() - 0.5) * 9 * DEG;
       st.zoom = out.zoom ?? 0.06;
@@ -1807,6 +1853,22 @@
       return st;
     }
 
+    // Grows box [x0, y0, x1, y1] to the ink of item `it` at each [ms, tl?] (tl: leaving from then), shadow included.
+    function inkOf(st, it, at, beatRoom, box) {
+      const sx = st.brk ? { ...st, t1: Math.max(st.t1, st.brk.be) } : st;
+      for (const [ms, tl] of at) {
+        const a = tl == null ? look(st, it, ms) : leaveLook(look(sx, it, tl), it, ms, tl, st.brk.kind);
+        if (!a) continue;
+        const sc = (a.sc ?? 1) * beatRoom, pad = (a.pad || 0) + (a.halo || 0) + Math.abs(a.ghost || 0) + it.px * 0.16 + Math.abs(a.split || 0) + (BEAT ? it.px * 0.2 : 0), r = it.rot + (a.rot || 0); // the beat: room for its glow too
+        const [l, t, rr, b] = it.ink, c = Math.cos(r), s = Math.sin(r), px = pad + (a.padX || 0); // padX: sideways only
+        const pb = pad + (a.rain != null ? it.px : 0); // a keyword's rain falls about a word's height below it
+        for (const [u, v] of [[l - px, t - pad], [rr + px, t - pad], [l - px, b + pb], [rr + px, b + pb]]) {
+          const X = it.cx + (a.dx || 0) + (u * c - v * s) * sc, Y = it.cy + (a.dy || 0) + (u * s + v * c) * sc;
+          box[0] = Math.min(box[0], X); box[2] = Math.max(box[2], X); box[1] = Math.min(box[1], Y); box[3] = Math.max(box[3], Y);
+        }
+      }
+      return box;
+    }
     const blockAt = (st, prog, ms) => {
       const b = st.S.block ? st.S.block(prog, ms, st) : {};
       return { zoom: b.zoom ?? 1 + st.zoom * clamp01(prog), dx: b.dx || 0, dy: b.dy || 0, rot: b.rot || 0, shake: b.shake || 0 };
@@ -1849,8 +1911,12 @@
       if (!song || !song.playing || song.sync !== "LINE_SYNCED" || !Array.isArray(song.lines) || !song.lines.length) return null;
       const ch = planOf(song).chunks, ci = lineAt(ch, nowMs());
       if (ci < 0) return null;
-      const k = `${song.title}\0${song.artist}\0${ci}\0${ch[ci].t}\0${W | 0}x${H | 0}\0${kwVersion}\0${song.words || ""}`;
-      if (k !== key) { key = k; cur = layout(song, ci, W, H); }
+      // In an empty (or ♪) line, the block before it, for its music break; draw() shows it only in one.
+      let cj = ci;
+      if (BRK) while (cj > 0 && !ch[cj].n) cj--;
+      curGap = cj !== ci;
+      const k = `${song.title}\0${song.artist}\0${cj}\0${ch[cj].t}\0${W | 0}x${H | 0}\0${kwVersion}\0${song.words || ""}`;
+      if (k !== key) { key = k; cur = layout(song, cj, W, H); }
       return cur;
     }
 
@@ -1862,6 +1928,11 @@
       const st = current(W, H);
       if (!st) return false;
       const ms = msOverride ?? nowMs();
+      // A music break: the words leave on the beat (B.left), then single words pop up (B.pops). In an empty line
+      // there is nothing to draw but one.
+      const B = st.brk && ms >= st.brk.bs ? breakAt(st, ms, snd) : null;
+      if (curGap && !B) return false;
+      const sx = B ? B.st : st;
       const b = blockAt(st, (ms - st.t0) / Math.max(1, st.t1 - st.t0), ms);
       ctx.save();
       ctx.translate(W / 2 + st.jx + b.dx, H / 2 + st.jy + b.dy); ctx.rotate(st.tilt + b.rot);
@@ -1869,87 +1940,170 @@
       ctx.translate(-st.cx, -st.cy);
       const bk = beatOf(st.S);
       for (const it of st.items) {
-        const a = look(st, it, ms);
+        let a = look(sx, it, ms);
+        if (a && B && B.left.has(it)) a = leaveLook(a, it, ms, B.left.get(it), st.brk.kind);
         if (!a) continue;
-        // On the beat: words that have landed kick a little and flash a glow in the tint; a held word most.
-        if (bk && snd.beat > 0.02 && ms >= it.t + 120) {
-          const k = snd.beat * bk * (1 + 1.5 * (a.held || 0));
-          a.sc = (a.sc ?? 1) * (1 + Math.min(0.08, 0.03 * k)); a.beatGlow = Math.min(1, 0.6 * k);
-        }
-        const sc = a.sc ?? 1;
-        ctx.save();
-        ctx.globalAlpha = clamp01(a.alpha ?? 1);
-        ctx.translate(it.cx + (a.dx || 0), it.cy + (a.dy || 0)); ctx.rotate(it.rot + (a.rot || 0)); ctx.scale(sc, sc);
-        ctx.font = fontOf(it.px, it.font, it.weight ?? st.weight);
-        ctx.textBaseline = "middle"; ctx.textAlign = "center";
-        ctx.shadowColor = "rgba(0,0,0,0.45)"; ctx.shadowBlur = it.px * 0.12; ctx.shadowOffsetY = it.px * 0.04;
-        const role = a.color ?? it.color;
-        let color = colorOf(st, role, ms);
-        // Plain words (the line's own colours, or white ones) come in in the tint and turn white; keyword colours,
-        // marks and colourless keywords (keep) don't. a.plain tells a style's paint which it has.
-        a.plain = !a.kwColor && !a.keep && (role === "main" || role === "accent" || role === "flash" || (isHex(color) && whitish(color)));
-        if (a.plain) {
-          // A word shown alone until the next (one-word styles) turns white in half its time, so they settle too.
-          // A held word keeps the full tint until the hold ends, then settles like the line's main word.
-          const h = it.hold, age = ms - (h ? h.end : it.t), accent = !!h || role === "accent" || it.color === "accent";
-          const dur = Math.min(accent ? SETTLE : FADE, it.end && !h ? Math.max(180, (it.end - it.t) * 0.5) : Infinity);
-          color = ms < it.t ? WHITE : age < 0 ? st.colors.accent : mixHex(accent ? st.colors.accent : st.colors.flash, WHITE, easeOut(age / dur));
-          if (snd.loud > 0.01 && ms >= it.t) {
-            // Loud: up to 30% of the tint in the white, and the drop shadow turns into a glow of the tint.
-            color = mixHex(color, st.colors.accent, 0.3 * snd.loud);
-            const [r, g, bl] = rgbOf(st.colors.accent).map(v => Math.round(v * snd.loud));
-            ctx.shadowColor = `rgba(${r},${g},${bl},${0.45 + 0.2 * snd.loud})`;
-            ctx.shadowBlur = it.px * (0.12 + 0.22 * snd.loud); ctx.shadowOffsetY = it.px * 0.04 * (1 - snd.loud);
-          }
-        }
-        if (a.wash && isHex(color)) color = mixHex(color, a.wash.color, a.wash.k); // a keyword switching: its colour on the line
-        // Held: lighter while held, a white flash as it lets go.
-        if (a.hLight && isHex(color)) color = mixHex(color, WHITE, a.hLight);
-        if (a.hRelease && isHex(color)) color = mixHex(color, WHITE, 0.7 * a.hRelease);
-        if (a.glow) { // soft: the colour at half strength, close to the letters (wider and stronger for a held word)
-          const g = a.glow === true ? color : a.glow === "tint" ? st.colors.accent : a.glow, m = /^#([0-9a-f]{6})$/i.exec(g);
-          const k = a.hGlow || 1, al = Math.min(0.85, 0.5 * Math.sqrt(k));
-          ctx.shadowColor = m ? `rgba(${parseInt(m[1].slice(0, 2), 16)},${parseInt(m[1].slice(2, 4), 16)},${parseInt(m[1].slice(4), 16)},${al.toFixed(2)})` : g;
-          ctx.shadowBlur = it.px * 0.2 * k; ctx.shadowOffsetY = 0;
-        }
-        if (a.beatGlow > 0.02) { // the beat: the shadow turns to a glow of the tint for a moment
-          const m = a.beatGlow, [r, g, bl] = rgbOf(st.colors.accent).map(v => Math.round(v * m));
-          ctx.shadowColor = `rgba(${r},${g},${bl},${(0.45 + 0.35 * m).toFixed(2)})`;
-          ctx.shadowBlur = Math.max(ctx.shadowBlur, it.px * (0.12 + 0.3 * m)); ctx.shadowOffsetY *= 1 - m;
-        }
-        if (a.ghost) { // a keyword's glitch: cyan and magenta copies either side
-          const g = ctx.globalAlpha;
-          ctx.globalAlpha = g * 0.85;
-          ctx.fillStyle = "#00E5FF"; ctx.fillText(it.text, -a.ghost, 0);
-          ctx.fillStyle = "#FF2BD6"; ctx.fillText(it.text, a.ghost, 0);
-          ctx.globalAlpha = g;
-        }
-        if (st.S.paint) st.S.paint(ctx, it, a, color, st);
-        else { heavy(ctx, a, color, it.text); ctx.fillStyle = color; ctx.fillText(it.text, 0, 0); }
-        if (a.hSpark != null) { // a loud style's held word letting go: a ring of sparks flying out from it
-          const [l, t, r, b] = it.ink, d = easeOut(a.hSpark), n = 12, cx = (l + r) / 2, cy = (t + b) / 2;
-          ctx.shadowColor = "transparent"; ctx.fillStyle = color;
-          ctx.globalAlpha = clamp01(a.alpha ?? 1) * (1 - a.hSpark);
-          for (let i = 0; i < n; i++) {
-            const ang = (i + 0.5 * (i % 2)) / n * Math.PI * 2 + (it.word || 0) * 0.7, rx = (r - l) / 2 + it.px * 0.4 * d, ry = (b - t) / 2 + it.px * 0.4 * d;
-            ctx.beginPath(); ctx.arc(cx + Math.cos(ang) * rx, cy + Math.sin(ang) * ry, it.px * 0.045 * (1 - 0.6 * d), 0, Math.PI * 2); ctx.fill();
-          }
-        }
-        if (a.rain != null) { // a keyword's rain: thin drops falling from under the letters, each on its own beat
-          const [l, , r, b] = it.ink, n = Math.max(3, Math.round((r - l) / (it.px * 0.28)));
-          ctx.shadowColor = "transparent"; ctx.fillStyle = color;
-          for (let i = 0; i < n; i++) {
-            const ph = ((a.rain + i * 337 + (it.word || 0) * 151) % 950) / 950;
-            ctx.globalAlpha = clamp01(a.alpha ?? 1) * 0.85 * (1 - ph) * Math.min(1, a.rain / 300);
-            const dx = l + (r - l) * (i + 0.5) / n + it.px * 0.04 * Math.sin(i * 2.3);
-            const y = b + it.px * (0.04 + ph * 0.75), w = it.px * 0.06, h = it.px * 0.22;
-            ctx.beginPath(); ctx.moveTo(dx, y); ctx.quadraticCurveTo(dx + w, y + h * 0.75, dx, y + h); ctx.quadraticCurveTo(dx - w, y + h * 0.75, dx, y); ctx.fill(); // a drop
-          }
-        }
-        ctx.restore();
+        paintItem(ctx, sx, it, onBeat(a, it, ms, snd, bk), ms, snd);
       }
       ctx.restore();
+      if (B) drawPops(ctx, W, H, st, B, ms, snd, bk);
       return true;
+    }
+    // On the beat: words that have landed kick a little and flash a glow in the tint; a held word most.
+    function onBeat(a, it, ms, snd, bk) {
+      if (bk && snd.beat > 0.02 && ms >= it.t + 120) {
+        const k = snd.beat * bk * (1 + 1.5 * (a.held || 0));
+        a.sc = (a.sc ?? 1) * (1 + Math.min(0.08, 0.03 * k)); a.beatGlow = Math.min(1, 0.6 * k);
+      }
+      return a;
+    }
+    // One word, its look worked out, at its place (it.cx, it.cy) in the current transform.
+    function paintItem(ctx, st, it, a, ms, snd) {
+      const sc = a.sc ?? 1;
+      ctx.save();
+      ctx.globalAlpha = clamp01(a.alpha ?? 1);
+      ctx.translate(it.cx + (a.dx || 0), it.cy + (a.dy || 0)); ctx.rotate(it.rot + (a.rot || 0)); ctx.scale(sc, sc);
+      ctx.font = fontOf(it.px, it.font, it.weight ?? st.weight);
+      ctx.textBaseline = "middle"; ctx.textAlign = "center";
+      ctx.shadowColor = "rgba(0,0,0,0.45)"; ctx.shadowBlur = it.px * 0.12; ctx.shadowOffsetY = it.px * 0.04;
+      const role = a.color ?? it.color;
+      let color = colorOf(st, role, ms);
+      // Plain words (the line's own colours, or white ones) come in in the tint and turn white; keyword colours,
+      // marks and colourless keywords (keep) don't. a.plain tells a style's paint which it has.
+      a.plain = !a.kwColor && !a.keep && (role === "main" || role === "accent" || role === "flash" || (isHex(color) && whitish(color)));
+      if (a.plain) {
+        // A word shown alone until the next (one-word styles) turns white in half its time, so they settle too.
+        // A held word keeps the full tint until the hold ends, then settles like the line's main word.
+        const h = it.hold, age = ms - (h ? h.end : it.t), accent = !!h || role === "accent" || it.color === "accent";
+        const dur = Math.min(accent ? SETTLE : FADE, it.end && !h ? Math.max(180, (it.end - it.t) * 0.5) : Infinity);
+        color = ms < it.t ? WHITE : age < 0 ? st.colors.accent : mixHex(accent ? st.colors.accent : st.colors.flash, WHITE, easeOut(age / dur));
+        if (snd.loud > 0.01 && ms >= it.t) {
+          // Loud: up to 30% of the tint in the white, and the drop shadow turns into a glow of the tint.
+          color = mixHex(color, st.colors.accent, 0.3 * snd.loud);
+          const [r, g, bl] = rgbOf(st.colors.accent).map(v => Math.round(v * snd.loud));
+          ctx.shadowColor = `rgba(${r},${g},${bl},${0.45 + 0.2 * snd.loud})`;
+          ctx.shadowBlur = it.px * (0.12 + 0.22 * snd.loud); ctx.shadowOffsetY = it.px * 0.04 * (1 - snd.loud);
+        }
+      }
+      if (a.wash && isHex(color)) color = mixHex(color, a.wash.color, a.wash.k); // a keyword switching: its colour on the line
+      // Held: lighter while held, a white flash as it lets go.
+      if (a.hLight && isHex(color)) color = mixHex(color, WHITE, a.hLight);
+      if (a.hRelease && isHex(color)) color = mixHex(color, WHITE, 0.7 * a.hRelease);
+      if (a.glow) { // soft: the colour at half strength, close to the letters (wider and stronger for a held word)
+        const g = a.glow === true ? color : a.glow === "tint" ? st.colors.accent : a.glow, m = /^#([0-9a-f]{6})$/i.exec(g);
+        const k = a.hGlow || 1, al = Math.min(0.85, 0.5 * Math.sqrt(k));
+        ctx.shadowColor = m ? `rgba(${parseInt(m[1].slice(0, 2), 16)},${parseInt(m[1].slice(2, 4), 16)},${parseInt(m[1].slice(4), 16)},${al.toFixed(2)})` : g;
+        ctx.shadowBlur = it.px * 0.2 * k; ctx.shadowOffsetY = 0;
+      }
+      if (a.beatGlow > 0.02) { // the beat: the shadow turns to a glow of the tint for a moment
+        const m = a.beatGlow, [r, g, bl] = rgbOf(st.colors.accent).map(v => Math.round(v * m));
+        ctx.shadowColor = `rgba(${r},${g},${bl},${(0.45 + 0.35 * m).toFixed(2)})`;
+        ctx.shadowBlur = Math.max(ctx.shadowBlur, it.px * (0.12 + 0.3 * m)); ctx.shadowOffsetY *= 1 - m;
+      }
+      if (a.ghost) { // a keyword's glitch: cyan and magenta copies either side
+        const g = ctx.globalAlpha;
+        ctx.globalAlpha = g * 0.85;
+        ctx.fillStyle = "#00E5FF"; ctx.fillText(it.text, -a.ghost, 0);
+        ctx.fillStyle = "#FF2BD6"; ctx.fillText(it.text, a.ghost, 0);
+        ctx.globalAlpha = g;
+      }
+      if (st.S.paint) st.S.paint(ctx, it, a, color, st);
+      else { heavy(ctx, a, color, it.text); ctx.fillStyle = color; ctx.fillText(it.text, 0, 0); }
+      if (a.hSpark != null) { // a loud style's held word letting go: a ring of sparks flying out from it
+        const [l, t, r, b] = it.ink, d = easeOut(a.hSpark), n = 12, cx = (l + r) / 2, cy = (t + b) / 2;
+        ctx.shadowColor = "transparent"; ctx.fillStyle = color;
+        ctx.globalAlpha = clamp01(a.alpha ?? 1) * (1 - a.hSpark);
+        for (let i = 0; i < n; i++) {
+          const ang = (i + 0.5 * (i % 2)) / n * Math.PI * 2 + (it.word || 0) * 0.7, rx = (r - l) / 2 + it.px * 0.4 * d, ry = (b - t) / 2 + it.px * 0.4 * d;
+          ctx.beginPath(); ctx.arc(cx + Math.cos(ang) * rx, cy + Math.sin(ang) * ry, it.px * 0.045 * (1 - 0.6 * d), 0, Math.PI * 2); ctx.fill();
+        }
+      }
+      if (a.rain != null) { // a keyword's rain: thin drops falling from under the letters, each on its own beat
+        const [l, , r, b] = it.ink, n = Math.max(3, Math.round((r - l) / (it.px * 0.28)));
+        ctx.shadowColor = "transparent"; ctx.fillStyle = color;
+        for (let i = 0; i < n; i++) {
+          const ph = ((a.rain + i * 337 + (it.word || 0) * 151) % 950) / 950;
+          ctx.globalAlpha = clamp01(a.alpha ?? 1) * 0.85 * (1 - ph) * Math.min(1, a.rain / 300);
+          const dx = l + (r - l) * (i + 0.5) / n + it.px * 0.04 * Math.sin(i * 2.3);
+          const y = b + it.px * (0.04 + ph * 0.75), w = it.px * 0.06, h = it.px * 0.22;
+          ctx.beginPath(); ctx.moveTo(dx, y); ctx.quadraticCurveTo(dx + w, y + h * 0.75, dx, y + h); ctx.quadraticCurveTo(dx - w, y + h * 0.75, dx, y); ctx.fill(); // a drop
+        }
+      }
+      ctx.restore();
+    }
+
+    // A music break, worked out as it plays (as the beat is heard): from the break's start (decided once, with music
+    // playing; otherwise the line stays as it is), the words on screen leave in a shuffled order on the beat, all of
+    // them within 8 beats (more a beat for a long block), the rest together a beat before the singing is back; then,
+    // after a beat's rest ("words"), a word of the block pops up on each beat (each 1.5 s while no beat is found) in
+    // a third of the area (left, middle, right; never the same twice running), every fourth bigger, each in the
+    // style's own entrance, gone 1.6 beats later and before the singing is back (no new one in its last 2 beats). Over
+    // 100 BPM, every other beat.
+    function breakAt(st, ms, snd) {
+      const br = st.brk;
+      if (!br.state) {
+        if (!snd.playing || ms >= br.be) return null;
+        const sx = { ...st, t1: Math.max(st.t1, br.be) }; // the style's own leaving waits for the break's end
+        const rnd = random(hash(`${st.t0}\0${br.bs}\0${st.name}`));
+        // What leaves together: a word, or a row for a style that leaves by rows (ribbon: a band and its words).
+        const shown = st.items.filter(it => { const a = look(sx, it, br.bs); return a && (a.alpha ?? 1) > 0.05; });
+        const q = st.S.leaveRows ? [...new Set(shown.map(it => it.row))].map(r => shown.filter(it => it.row === r)) : shown.map(it => [it]);
+        for (let i = q.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [q[i], q[j]] = [q[j], q[i]]; }
+        const pool = st.items.filter(it => [...(it.key ?? it.text)].length >= 3);
+        br.state = { st: sx, rnd, q, each: Math.ceil(q.length / 8) || 1, left: new Map(), pops: [], next: null, third: -1, n: 0, pool: pool.length >= 2 ? pool : st.items };
+      }
+      const B = br.state, per = snd.per || 0, step = per || 700, every = per < 600 ? 2 * per : per; // fast: every other beat
+      const beatAfter = t => { if (!per) return t; const base = ms + (snd.ph - performance.now()); return base + Math.ceil((t - base) / per) * per; };
+      if (B.next == null) B.next = beatAfter(br.bs + 250);
+      while (B.next <= ms + 30) {
+        const t = B.next;
+        if (B.q.length) {
+          for (const g of B.q.splice(0, t >= br.be - step ? B.q.length : B.each)) for (const it of g) B.left.set(it, t);
+          B.next = per ? beatAfter(t + per * 0.6) : t + 450;
+          if (!B.q.length) B.next = per ? beatAfter(B.next + per * 0.6) : B.next + 700; // a beat's rest
+        } else if (BRK === 2 && t < br.be - 2 * step) {
+          const life = Math.min(per ? Math.min(1700, Math.max(700, every * 1.6)) : 1400, br.be - 200 - t);
+          if (life >= 500) {
+            let src = B.pool[Math.floor(B.rnd() * B.pool.length)];
+            if (B.pool.length > 1 && B.last === src) src = B.pool[(B.pool.indexOf(src) + 1) % B.pool.length];
+            let third = Math.floor(B.rnd() * 3);
+            if (third === B.third) third = (third + 1 + Math.floor(B.rnd() * 2)) % 3;
+            B.third = third; B.last = src; B.n++;
+            const it = { ...src, t, end: t + life, cx: 0, cy: 0, hold: null, holdEnd: null, band: undefined };
+            st.S.pop?.(it);
+            B.pops.push({ t, end: t + life, it, third, jx: B.rnd(), ry: B.rnd() * 2 - 1, big: B.n % 4 === 0 });
+          }
+          B.next = per ? beatAfter(t + every - per * 0.4) : t + 1500;
+        } else B.next = Infinity;
+      }
+      B.pops = B.pops.filter(p => ms < p.end + 100);
+      return B;
+    }
+    function drawPops(ctx, W, H, st, B, ms, snd, bk) {
+      for (const p of B.pops) {
+        if (ms < p.t || ms >= p.end) continue;
+        const it = p.it;
+        let a = look(B.st, it, ms);
+        if (!a) continue;
+        const life = p.end - p.t, e = clamp01((ms - p.t - life * 0.65) / (life * 0.35));
+        a = { ...a, alpha: (a.alpha ?? 1) * (1 - e), sc: (a.sc ?? 1) * (1 - 0.1 * e) };
+        // Its size: the block's, a third bigger every fourth, at most about half the area's width; then its place in
+        // its third, inside the safe area all through its entrance.
+        if (!p.box) {
+          const ages = [0, 20, 45, 80, 120, 160, 220, 300, 450, 700].map(x => [p.t + x]);
+          p.box = inkOf(B.st, it, ages, 1 + beatMost(st.S), [Infinity, Infinity, -Infinity, -Infinity]);
+        }
+        const [x0, y0, x1, y1] = p.box;
+        if (!isFinite(x0)) continue;
+        const hw = (x1 - x0) / 2, hh = (y1 - y0) / 2;
+        const s = Math.min(st.fit * (p.big ? 1.3 : 1), W * SAFE * 0.55 / hw, H * SAFE / hh);
+        const xr = Math.max(0, W * SAFE - hw * s), yr = Math.max(0, H * SAFE - hh * s);
+        ctx.save();
+        ctx.translate(W / 2 + (p.third - 1) * xr * (0.75 + 0.25 * p.jx), H / 2 + p.ry * yr * 0.8);
+        ctx.rotate(st.tilt * 0.5); ctx.scale(s, s); ctx.translate(-(x0 + x1) / 2, -(y0 + y1) / 2);
+        paintItem(ctx, B.st, it, onBeat(a, it, ms, snd, bk), ms, snd);
+        ctx.restore();
+      }
     }
 
     return {
@@ -1959,7 +2113,8 @@
       // The line playing's layout, for tests: { style, pace, t0, t1, times: [t...], held: [[text, ms held]...], reach: [x, y], fit, center }.
       info(W, H) {
         const st = current(W, H);
-        return st && { style: st.name, pace, t0: st.t0, t1: st.t1, times: st.items.map(it => it.t), held: st.items.filter(it => it.hold).map(it => [it.text, it.hold.end - it.hold.t]), reach: st.reach, fit: st.fit, center: [W / 2 + st.jx, H / 2 + st.jy] };
+        return st && { style: st.name, pace, t0: st.t0, t1: st.t1, times: st.items.map(it => it.t), held: st.items.filter(it => it.hold).map(it => [it.text, it.hold.end - it.hold.t]), reach: st.reach, fit: st.fit, center: [W / 2 + st.jx, H / 2 + st.jy],
+          brk: st.brk && { bs: st.brk.bs, be: st.brk.be, kind: st.brk.kind, on: !!st.brk.state, left: st.brk.state ? st.brk.state.left.size : 0, pops: st.brk.state ? st.brk.state.n : 0 } };
       },
       // The song's plan, for tests: its hook and blocks { from, to, n, style, ref }, and every line's words as drawn.
       plan() {
