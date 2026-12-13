@@ -1314,7 +1314,10 @@
         }
         return { ph: bp, best: bs, mean: ss / n, at: ph => { let x = 0; for (let j = 0, w = 1; ; j++, w *= 0.85) { const i = Math.round(N - 1 - ph - j * lag); if (i < 1) break; x += (sm[i] + 0.5 * (sm[i - 1] + (sm[i + 1] || 0))) * w; } return x; } };
       };
-      return { ac, ac1, base, comb, sm, t0 };
+      // how much it repeats at a folded tempo: at its lag, or at half of it (a 136 BPM song folded to 68 repeats most
+      // at the beat itself)
+      const rep = lag => Math.max(ac(lag), lag / 2 >= 32 ? ac(lag / 2) : 0) / Math.max(1e-6, base);
+      return { ac, ac1, base, comb, sm, t0, rep };
     };
     // Its own guess at the tempo: the lag that repeats most (320-1000 ms, leaning to 80-150 BPM, read between the 10 ms
     // steps), half as fast when that repeats nearly as much, then folded into 500-1000 ms (60-120 BPM: an 82 BPM song
@@ -1329,7 +1332,7 @@
       let sw = 0, sl = 0; for (let l = lo; l <= hi; l++) { const v = lk.ac1(l) - m; sw += v; sl += v * l; }
       const lag = fold((sw > 0 ? sl / sw : bl) * 10) / 10;
       const c = lk.comb(lag);
-      return { per: lag * 10, beatAt: now - c.ph * 10, contrast: lk.ac(lag) / Math.max(1e-6, lk.base), sharp: c.best / Math.max(1e-6, c.mean), t: now };
+      return { per: lag * 10, beatAt: now - c.ph * 10, contrast: lk.rep(lag), sharp: c.best / Math.max(1e-6, c.mean), t: now };
     };
     const near = (a, b) => Math.abs(a - b) <= b * TOL;
     const inPhase = (a, b, per) => { const y = ((a - b) % per + per) % per; return Math.min(y, per - y) <= per * 0.12; };
@@ -1363,7 +1366,7 @@
         const ph = c ? Math.round(((now - lock.ph) % lock.per + lock.per) % lock.per / 10) : 0, n = Math.round(lag), w = Math.round(lag * 0.15);
         let bx = -1, bj = 0;
         if (c) for (let j = -w; j <= w; j++) { const x = c.at(((ph + j) % n + n) % n); if (x > bx) { bx = x; bj = j; } }
-        const ok = c && lk.ac(lag) / Math.max(1e-6, lk.base) >= C0 * 0.8 && bx >= Math.max(c.mean * S0 * 0.8, c.best * 0.6) && (lock.sh += ((c ? hits(lk, lock.per, lock.ph, now).share : 0) - lock.sh) * 0.3) >= SH;
+        const ok = c && lk.rep(lag) >= C0 * 0.8 && bx >= Math.max(c.mean * S0 * 0.8, c.best * 0.6) && (lock.sh += ((c ? hits(lk, lock.per, lock.ph, now).share : 0) - lock.sh) * 0.3) >= SH;
         if (ok) {
           lock.c += (1 - lock.c) * 0.25;
           const h = hits(lk, lock.per, lock.ph, now);
