@@ -1946,26 +1946,35 @@
       ctx.translate(W / 2 + st.jx + b.dx, H / 2 + st.jy + b.dy); ctx.rotate(st.tilt + b.rot);
       ctx.scale(b.zoom * st.fit, b.zoom * st.fit);
       ctx.translate(-st.cx, -st.cy);
-      // The beat goes to the newest word on screen only (the last to land, not leaving), and with a Subtle beat to
-      // every other beat.
-      let bk = BEAT === 1 && snd.n % 2 ? 0 : beatOf(st.S), newest = null, nt = -Infinity;
+      // The beat goes to the newest word on screen only (the last to land, not leaving), once a bar (every 4th beat;
+      // Strong: every 2nd), easing in over 90 ms and back over 650 ms.
+      const bk = beatOf(st.S), env = beatEnv(snd);
+      let newest = null, nt = -Infinity;
       for (const it of st.items) if (it.t <= ms - 120 && it.t >= nt && !(B && B.left.has(it))) { nt = it.t; newest = it.word; }
       for (const it of st.items) {
         let a = look(sx, it, ms);
         if (a && B && B.left.has(it)) a = leaveLook(a, it, ms, B.left.get(it), st.brk.kind);
         if (!a) continue;
-        paintItem(ctx, sx, it, it.word === newest ? onBeat(a, it, ms, snd, bk) : a, ms, snd);
+        paintItem(ctx, sx, it, it.word === newest ? onBeat(a, it, ms, env, bk) : a, ms, snd);
       }
       ctx.restore();
-      if (B) drawPops(ctx, W, H, st, B, ms, snd, 0); // words popping up come on the beat already
+      if (B) drawPops(ctx, W, H, st, B, ms, snd); // words popping up come on the beat already
       return true;
     }
+    // How far into its beat look the newest word is (0-1): only on the beats it takes, by the listener's grid.
+    function beatEnv(snd) {
+      if (!BEAT || !snd.per) return 0;
+      const every = BEAT === 1 ? 4 : 2;
+      if (((snd.n % every) + every) % every) return 0;
+      const y = performance.now() - snd.ph - snd.n * snd.per;
+      return y < 0 ? 0 : y < 90 ? y / 90 : Math.max(0, 1 - (y - 90) / 650);
+    }
     // On the beat: a word that has landed kicks a little and turns to an outline for a moment (its fill fades out and
-    // back, ~200 ms); a held word most.
-    function onBeat(a, it, ms, snd, bk) {
-      if (bk && snd.beat > 0.02 && ms >= it.t + 120) {
-        const k = snd.beat * bk * (1 + 1.5 * (a.held || 0));
-        a.sc = (a.sc ?? 1) * (1 + Math.min(0.08, 0.03 * k)); a.beatHollow = Math.min(0.9, 0.75 * Math.sqrt(k));
+    // back); calm styles less, a held word kicks most.
+    function onBeat(a, it, ms, env, bk) {
+      if (bk && env > 0.01 && ms >= it.t + 120) {
+        const k = env * bk;
+        a.sc = (a.sc ?? 1) * (1 + Math.min(0.08, 0.03 * k * (1 + 1.5 * (a.held || 0)))); a.beatHollow = Math.min(0.85, 0.85 * k);
       }
       return a;
     }
@@ -2093,7 +2102,7 @@
       B.pops = B.pops.filter(p => ms < p.end + 100);
       return B;
     }
-    function drawPops(ctx, W, H, st, B, ms, snd, bk) {
+    function drawPops(ctx, W, H, st, B, ms, snd) {
       for (const p of B.pops) {
         if (ms < p.t || ms >= p.end) continue;
         const it = p.it;
@@ -2115,7 +2124,7 @@
         ctx.save();
         ctx.translate(W / 2 + (p.third - 1) * xr * (0.75 + 0.25 * p.jx), H / 2 + p.ry * yr * 0.8);
         ctx.rotate(st.tilt * 0.5); ctx.scale(s, s); ctx.translate(-(x0 + x1) / 2, -(y0 + y1) / 2);
-        paintItem(ctx, B.st, it, onBeat(a, it, ms, snd, bk), ms, snd);
+        paintItem(ctx, B.st, it, a, ms, snd);
         ctx.restore();
       }
     }

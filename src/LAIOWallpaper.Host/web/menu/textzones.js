@@ -249,7 +249,7 @@ const TextZones = (() => {
       body.append(snd);
       if (z.sound !== false) {
         const beat = selectRow("Beat", [["off", "Off"], ["", "Subtle"], ["strong", "Strong"]], z.beat || "", v => set("beat", v || null, false));
-        beat.title = "On the drum beat (every other one for Subtle), the newest word kicks a little and turns to an outline for a moment, once the song has a steady beat.";
+        beat.title = "Once a bar on the drum beat (every 2nd beat for Strong), the newest word kicks a little and fades to an outline for a moment, once the song has a steady beat.";
         body.append(beat);
         const brk = selectRow("Music breaks", [["off", "Off"], ["leave", "Leave on the beat"], ["", "Words on the beat"]], z.breaks || "", v => set("breaks", v || null, false));
         brk.title = "When the singing stops for a while and the music plays on: the line's words leave one by one on the beat, then single words pop up around the area on the beat until the singing is back.";
