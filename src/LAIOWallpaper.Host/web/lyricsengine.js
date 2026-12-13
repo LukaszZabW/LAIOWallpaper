@@ -820,6 +820,7 @@
   // Orbit: the line wrapped round a circle (an arch over the top when short; a long line on two or three rings
   // turning opposite ways), letters bent along it, spinning into place and turning slowly while it is on screen.
   styles.orbit = {
+    roomy: true, // its rings shrink whole to fit: another style where the area is small (layout)
     most: 16,
     font: UI, weight: "800",
     layout(L) {
@@ -1617,12 +1618,30 @@
       return wordMed;
     }
 
+    // A style that needs room (roomy: orbit's rings, which shrink whole to fit) gives way to another of the area's
+    // styles where the area leaves its words small: under 36 px (curved words need more than straight ones), or under
+    // 35% of the size the other gets there (classic where the area has it, otherwise one by the block's seed). In a
+    // full-screen area at the usual size orbit's words are 50-60 px and stay; in an 800 x 300 one 17-24 px and go.
     function layout(song, ci, W, H) {
+      const spot = lastSpot, st = layoutAs(song, ci, W, H);
+      if (!st || !st.S.roomy) return st;
+      const cu = planOf(song).chunks[ci], alt = use.filter(n => !styles[n].roomy && suits(n, cu));
+      if (!alt.length) return st;
+      const other = alt.includes("classic") ? "classic" : alt[hash(`${song.title}\0${cu.seed}`) % alt.length];
+      const mine = textPx(st), after = lastSpot;
+      lastSpot = spot;
+      const st2 = layoutAs(song, ci, W, H, other);
+      if (st2 && (mine < 36 || mine < 0.35 * textPx(st2))) return st2;
+      lastSpot = after;
+      return st;
+    }
+    const textPx = st => { const v = st.items.map(it => it.px || 0).sort((a, b) => a - b); return (v[v.length >> 1] || 0) * st.fit; };
+    function layoutAs(song, ci, W, H, force) {
       const lines = song.lines, P = planOf(song), ch = P.chunks, cu = ch[ci], at = cu.seed;
       let toks = P.toks.slice(cu.from, cu.to).flat();
       if (!toks.length) return null;
       const t0 = cu.t, t1 = ci + 1 < ch.length ? ch[ci + 1].t : lines[cu.to - 1].t + 5000;
-      const name = cu.style, S = styles[name];
+      const name = force || cu.style, S = styles[name];
       const fam = (S.keepFont && S.font) || (o.family && o.family()) || S.font || FALLBACK, weight = S.weight || "";
       const rnd = random(hash(`${song.title}\0${song.artist}\0${at}`)), pick = a => a[Math.floor(rnd() * a.length)];
       const width = (s, px, f, wt) => { meas.font = fontOf(px, f || fam, wt ?? weight); return meas.measureText(s).width; };
@@ -1949,8 +1968,74 @@
       if (BRK) while (cj > 0 && !ch[cj].n) cj--;
       curGap = cj !== ci;
       const k = `${song.title}\0${song.artist}\0${cj}\0${ch[cj].t}\0${W | 0}x${H | 0}\0${kwVersion}\0${song.words || ""}`;
-      if (k !== key) { key = k; cur = layout(song, cj, W, H); }
+      if (k !== key) { key = k; cur = layout(song, cj, W, H); if (cur) Object.assign(cur, { ci: cj, W, H }); }
       return cur;
+    }
+    // The block whose words show at the song's time now (in an empty line with music breaks on: the block before it),
+    // or -1. A scene with several lyrics areas keeps a block in one area by it (scenezones.js).
+    function shownBlock() {
+      const song = getSong();
+      if (!song || !Array.isArray(song.lines) || !song.lines.length) return -1;
+      const ch = planOf(song).chunks;
+      let ci = lineAt(ch, nowMs());
+      if (ci < 0) return -1;
+      if (BRK) while (ci > 0 && !ch[ci].n) ci--;
+      return ci;
+    }
+    // A block that has gone on to another area (scenezones.js), leaving this one from `at` (this renderer's song ms):
+    // "hand" (the default): its words (rows, for a style that leaves by rows) go one by one in reading order, each as
+    // a word of the next block lands there, the style's own way (as in a music break), all by 2.6 s; "teleport": all
+    // at once, glitching out, within 0.3 s. Words a music break had taken stay gone. Returns whether any is left.
+    let past = null;
+    function drawPast(ctx, W, H, ci, at, how) {
+      const song = getSong();
+      if (!song || !song.playing || !Array.isArray(song.lines) || !song.lines.length) return false;
+      const ch = planOf(song).chunks;
+      if (!ch[ci] || !ch[ci].n) return false;
+      const k = `${song.title}\0${song.artist}\0${ci}\0${W | 0}x${H | 0}\0${at}\0${how}`;
+      if (!past || past.k !== k) {
+        // the block as this area drew it last (its music break with it), else laid out again
+        const st = cur && cur.ci === ci && cur.W === W && cur.H === H ? cur : layout(song, ci, W, H);
+        if (!st) return false;
+        const B = st === cur && st.brk && st.brk.state;
+        if (B && B.done) { past = { k, gone: true }; return false; }
+        let nj = ci + 1;
+        while (nj < ch.length && !ch[nj].n) nj++;
+        const nl = nj < ch.length ? layout(song, nj, W, H) : null;
+        const next = nl ? nl.items.map(it => it.t).filter(t => t >= at).sort((a, b) => a - b) : [];
+        const order = st.items.slice().sort((a, b) => (a.row ?? 0) - (b.row ?? 0) || a.cx - b.cx);
+        const groups = st.S.leaveRows ? [...new Set(order.map(it => it.row))].map(r => order.filter(it => it.row === r)) : order.map(it => [it]);
+        const tele = how === "teleport", left = new Map();
+        const last = next.length ? next[next.length - 1] : at;
+        groups.forEach((g, i) => {
+          const t = tele ? at + Math.min(300, 40 * i) : Math.min(at + 2600, Math.max(at + 120 + 60 * i, next[i] ?? last + 160 * (i - next.length + 1)));
+          for (const it of g) left.set(it, t);
+        });
+        // what a music break had already taken stays gone (or goes on going)
+        if (B) for (const [it, evs] of B.ev) {
+          let ev = null;
+          for (const v of evs) if (v.t <= at) ev = v;
+          if (ev && ev.out && left.has(it)) left.set(it, Math.min(left.get(it), ev.t));
+        }
+        past = { k, st: { ...st, t1: Math.max(st.t1, at + 4000) }, left, kind: tele ? "glitch" : leaveKind(st.name, st.S), at };
+      }
+      if (past.gone) return false;
+      const ms = nowMs(), st = past.st;
+      if (ms < at) return false;
+      const b = blockAt(st, 1, ms);
+      ctx.save();
+      ctx.translate(W / 2 + st.jx + b.dx, H / 2 + st.jy + b.dy); ctx.rotate(st.tilt + b.rot);
+      ctx.scale(b.zoom * st.fit, b.zoom * st.fit);
+      ctx.translate(-st.cx, -st.cy);
+      let any = false;
+      for (const it of st.items) {
+        const a0 = look(st, it, ms), a = a0 && leaveLook(a0, it, ms, past.left.get(it), past.kind);
+        if (!a) { if (ms < past.left.get(it)) any = true; continue; }
+        any = true;
+        paintItem(ctx, st, it, a, ms, { loud: 0 });
+      }
+      ctx.restore();
+      return any;
     }
 
     // Draws the line playing into ctx (W x H). Returns whether anything was drawn.
@@ -2175,7 +2260,7 @@
     }
 
     return {
-      draw,
+      draw, shownBlock, drawPast,
       // The sound as the renderer hears it, for tests: { loud } now, and the listener's state.
       sound: () => ear && { ...ear.at(performance.now()), ...ear.debug() },
       // The line playing's layout, for tests: { style, pace, t0, t1, times: [t...], held: [[text, ms held]...], reach: [x, y], fit, center }.

@@ -182,7 +182,7 @@ the PC plays, not only Spotify, and the full mix: it can't tell when a word is s
 | `echo` | one big condensed word at a time, with outline copies stacked above and below that ripple out after it lands |
 | `stacked` | a small italic serif lead-in over one huge heavy word (a keyword early in the line, or the longest), the rest small in a heavy sans |
 | `ribbon` | the line on a slanted coloured band that wipes in, a thinner band of another colour behind it; words pop onto it and it drifts sideways |
-| `orbit` | the line wrapped round a circle (an arch when short; two or three rings turning opposite ways when long), letters bent along it, spinning into place |
+| `orbit` | the line wrapped round a circle (an arch when short; two or three rings turning opposite ways when long), letters bent along it, spinning into place. Its rings shrink whole to fit, so where an area leaves its words under 36 px (or under 35% of what classic gets there) the block takes classic instead (or another of the area's styles); a full-screen area keeps it, an 800 x 300 one doesn't |
 | `western` | big slab-serif words (Rockwell), one or two at a time, in white, cream or the song's tint, printed with a hard shadow |
 | `sticker` | the CapCut caption: one chunky rounded lowercase word at a time, white or pale yellow with a thick black outline, bouncing in |
 | `tracking` | one serif word at a time, its letters drifting apart while it is sung; the line's longest word in the accent colour |
@@ -322,8 +322,18 @@ wallpaper, as its monitor shows it:
 - **Save** keeps the areas; **Cancel** puts the saved ones back. A new depth, effect source or font file needs the
   scene loaded again, which Save does.
 
-With several lyrics areas, each line picks one (by a seed from the song and line), so the lyrics move around the
-scene.
+With several lyrics areas, each block (the lines on screen together) picks one (by a seed from the song and block),
+so the lyrics move around the scene while a block stays where it started. When the next block goes to another area,
+the old one's **Next area** setting (`"handover"`) says how it leaves:
+
+- **Hand over** (default): it stays, and its words (rows, for ribbon) leave one by one in reading order, each as a
+  word of the new block lands in the other area, the style's own way (as in a music break), all within 2.6 s. Words
+  a music break had already taken stay gone.
+- **Teleport** (`"teleport"`): its words glitch out within 0.3 s while a streak of light, in the new area's colour,
+  runs from the old area's middle to the new one's (420 ms, a flash where it leaves and one where it lands).
+- **Cut** (`"cut"`): gone at once, as before.
+
+The editor shows the setting once there are two or more lyrics areas (`lyricsengine.js` `shownBlock`, `drawPast`).
 
 Areas are stored as `"widget": "zone"` entries in the wallpaper's `sceneWidgets` list (fields in
 `web/scenezones.js`). The first save replaces older widget entries (`title`, `artist`, `lyricsPop`, ...), which the

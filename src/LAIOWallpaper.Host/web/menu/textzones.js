@@ -255,6 +255,11 @@ const TextZones = (() => {
         brk.title = "When the singing stops for a while and the music plays on: the line's words leave one by one on the music's strong beats, and come back in their places as others leave, until the singing is back.";
         body.append(brk);
       }
+      if (ed.zones.filter(x => x.show === "lyrics").length > 1) {
+        const ho = selectRow("Next area", [["", "Hand over"], ["teleport", "Teleport"], ["cut", "Cut"]], z.handover || "", v => set("handover", v || null, false));
+        ho.title = "With several lyrics areas, when the next lines go on to another area: Hand over keeps these lines here, their words leaving one by one as the new ones come in there; Teleport glitches them out with a streak of light to the new area; Cut takes them away at once.";
+        body.append(ho);
+      }
     } else {
       body.append(el("div", "dr-sec", "Text"));
       const cr = el("div", "row");

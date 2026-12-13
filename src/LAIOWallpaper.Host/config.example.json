@@ -112,6 +112,8 @@
   //     words; normal when left out), "beat": "off" | "strong" (words kick on the drum beat; subtle when left out),
   //     "breaks": "off" | "leave" (music breaks: the line's words leave on strong beats, and by default come back in
   //     their places as others leave, until the singing is back),
+  //     "handover": "teleport" | "cut" (with several lyrics zones, how this zone's lines leave when the next go on to
+  //     another: by default they stay and leave word by word as the new ones come in),
   //     and "backdrop": "halo" | "cloud" with
   //     "backdropStrength" 10-100 (a dark glow or cloud behind the text, for bright wallpapers) }. See docs/lyrics-styles.md.
   // "lyricKeywords": words with their own colour and effect in moving lyrics, set in the text areas editor (Keywords):

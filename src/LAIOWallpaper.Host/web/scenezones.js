@@ -18,8 +18,11 @@
 //     line's words leave on the music's strong beats and come back in their places as others leave, until the singing
 //     is back; "leave": they only leave; "off": the line stays as it is; needs sound);
 //     sound: false turns off the loudness
-//     glow (on by default: the sound the host sends the scene, lyricsengine.js listenerOf). With several lyrics zones each line
-//     picks one (by a seed from the song and line), so lines move around the scene.
+//     glow (on by default: the sound the host sends the scene, lyricsengine.js listenerOf). With several lyrics zones each block
+//     (the lines on screen together) picks one (by a seed from the song and block), so lines move around the scene;
+//     handover: "teleport" or "cut" (how a zone's block leaves when the next goes to another zone; by default it
+//     stays and its words leave one by one as the new ones come in there; "teleport": they glitch out, with a streak
+//     of light to the new zone; "cut": gone at once, as before).
 //
 // Every zone is drawn by this page on a canvas layer the size of the scene (a WebWallGL patch: a text layer with
 // "laiocanvas" is drawn by window.__laioCanvas[name]). Zones with the same behind and effectsFrom share one layer, so
@@ -55,6 +58,7 @@
       held: ["off", "big"].includes(z.held) ? z.held : null,
       beat: ["off", "strong"].includes(z.beat) ? z.beat : null,
       breaks: ["off", "leave"].includes(z.breaks) ? z.breaks : null,
+      handover: ["teleport", "cut"].includes(z.handover) ? z.handover : null,
       backdrop: ["halo", "cloud"].includes(z.backdrop) ? z.backdrop : null,
       backdropStrength: num(z.backdropStrength, 70, 10, 100),
     }));
@@ -176,17 +180,32 @@
         return st;
       });
       dirty = true;
+      pick = hand = zap = null;
     }
+    let pick = null, hand = null, zap = null; // lyricZone()'s
     build();
 
-    // Which lyrics zone shows the line playing: one by a seed from the song and line number.
+    // Which lyrics zone shows the block playing (the lines on screen together): one by a seed from the song and
+    // block, so a block stays in its zone and the next one may go on to another. The block before, when it went on
+    // to another zone, leaves where it is (hand: its zone's "handover", lyricsengine.js drawPast) as the new one comes
+    // in; with "teleport" a streak of light runs from the one zone to the other (zap). (pick, hand, zap: above.)
     function lyricZone() {
       const s = cur();
       const lz = state.filter(st => st.r);
-      if (!s || !s.playing || s.sync !== "LINE_SYNCED" || !s.lines?.length || !lz.length) return null;
+      if (!s || !s.playing || s.sync !== "LINE_SYNCED" || !s.lines?.length || !lz.length) { pick = hand = null; return null; }
       if (lz.length === 1) return lz[0];
-      const at = window.LaioLyrics.lineAt(s.lines, pos(lz[0].z));
-      return lz[hash(`${s.title}\0${s.artist}\0${at}`) % lz.length];
+      const ci = lz[0].r.shownBlock();
+      const st = lz[hash(`${s.title}\0${s.artist}\0b${ci}`) % lz.length];
+      if (pick && pick.ci !== ci) {
+        const how = pick.st.z.handover || "hand";
+        if (ci > pick.ci && pick.st !== st && how !== "cut") {
+          hand = { st: pick.st, ci: pick.ci, at: pos(pick.st.z), how };
+          if (how === "teleport") zap = { from: pick.st, to: st, t: performance.now() };
+        } else if (ci < pick.ci) hand = null; // back in the song: nothing to hand over
+      }
+      if (hand && hand.st === st) hand = null;
+      pick = { st, ci };
+      return st;
     }
     const textOf = z => {
       const s = cur();
@@ -300,14 +319,40 @@
           ctx.restore();
         }
         const [cx, cy, zw, zh] = shownPart(z, W, H, v);
-        if (st.r ? st !== chosen : !st.shown && !st.from) continue; // nothing to draw
+        const handing = hand && hand.st === st && st !== chosen;
+        if (st.r ? st !== chosen && !handing : !st.shown && !st.from) continue; // nothing to draw
         // Draws the zone's text with the zone's top left at 0, 0.
-        const paint = c => { if (st.r) st.r.draw(c, zw, zh); else { c.translate(zw / 2, zh / 2); drawText(c, st, zw, zh, now); } };
+        const paint = c => {
+          if (!st.r) { c.translate(zw / 2, zh / 2); drawText(c, st, zw, zh, now); }
+          else if (st === chosen) st.r.draw(c, zw, zh);
+          else if (!st.r.drawPast(c, zw, zh, hand.ci, hand.at, hand.how)) hand = null; // all gone
+        };
         ctx.save();
         ctx.translate(cx, cy); ctx.rotate(-z.angle * DEG); ctx.translate(-zw / 2, -zh / 2);
         if (z.backdrop) withBackdrop(ctx, st, zw, zh, paint); else paint(ctx);
         ctx.restore();
       }
+      if (zap && zap.to.g === g) { const e = (now - zap.t) / 420; if (e >= 1) zap = null; else drawZap(ctx, W, H, zap, e); }
+    }
+    // The teleport's streak of light (e: 0-1 over 420 ms): a bright head runs from the old zone's middle to the new
+    // one's, its tail after it, with a flash where it leaves and one where it lands; in the new zone's colour.
+    function drawZap(ctx, W, H, zp, e) {
+      const a = zp.from.z, b = zp.to.z, x0 = a.x * W, y0 = a.y * H, dx = b.x * W - x0, dy = b.y * H - y0;
+      const ease = t => 1 - Math.pow(1 - Math.min(1, Math.max(0, t)), 3);
+      const h = ease(e / 0.75), t = ease((e - 0.2) / 0.8);
+      const c = b.colors[1] || b.colors[0] || "#9FE8FF", wd = Math.max(3, Math.min(W, H) * 0.006);
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter"; ctx.lineCap = "round"; ctx.shadowColor = c; ctx.shadowBlur = wd * 4;
+      if (h - t > 0.002) {
+        const g = ctx.createLinearGradient(x0 + dx * t, y0 + dy * t, x0 + dx * h, y0 + dy * h);
+        g.addColorStop(0, "rgba(255,255,255,0)"); g.addColorStop(0.7, c); g.addColorStop(1, "#FFFFFF");
+        ctx.strokeStyle = g; ctx.lineWidth = wd;
+        ctx.beginPath(); ctx.moveTo(x0 + dx * t, y0 + dy * t); ctx.lineTo(x0 + dx * h, y0 + dy * h); ctx.stroke();
+      }
+      ctx.fillStyle = c;
+      if (e < 0.35) { ctx.globalAlpha = 1 - e / 0.35; ctx.beginPath(); ctx.arc(x0, y0, wd * (2 + 6 * e / 0.35), 0, 2 * Math.PI); ctx.fill(); }
+      if (e > 0.6) { const k = (e - 0.6) / 0.4; ctx.globalAlpha = 1 - k; ctx.beginPath(); ctx.arc(x0 + dx, y0 + dy, wd * (2 + 10 * k), 0, 2 * Math.PI); ctx.fill(); }
+      ctx.restore();
     }
 
     // Text changes start a fade; lyrics redraw at up to 30 fps while a song with them plays.
