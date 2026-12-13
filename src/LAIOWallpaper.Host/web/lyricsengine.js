@@ -446,6 +446,7 @@
 
   // Words come in as outlines that fill from the left.
   styles.outline = {
+    beatHollow: false, // already an outline: the beat only kicks it
     layout(L) {
       const rows = L.rowsOf(0, L.words.length).map((r, k) => ({ ...r, f: [1, 1.2, 0.85, 1.1][k % 4] }));
       const items = L.placeRows(rows, L.base, L.pick(["center", "left", "right"]));
@@ -520,6 +521,7 @@
 
   // Typed letter by letter on strips of tape, with a blinking cursor.
   styles.typewriter = {
+    beatHollow: false, // text on a band or tape: the beat only kicks it
     font: `"Consolas", "Courier New", monospace`, keepFont: true, // typed letters need a monospaced font
     weight: "bold",
     layout(L) {
@@ -760,6 +762,7 @@
   // behind it; words pop onto the band as they are sung, and the whole thing drifts slowly sideways.
   const lum = c => { const m = /^#([0-9a-f]{6})$/i.exec(c); if (!m) return 0.5; const v = parseInt(m[1], 16); return (0.299 * (v >> 16) + 0.587 * ((v >> 8) & 255) + 0.114 * (v & 255)) / 255; };
   styles.ribbon = {
+    beatHollow: false, // text on a band or tape: the beat only kicks it
     most: 14,
     font: UI, weight: "900",
     layout(L) {
@@ -1925,7 +1928,7 @@
 
     // Draws the line playing into ctx (W x H). Returns whether anything was drawn.
     function draw(ctx, W, H, msOverride) {
-      // The sound: in loud parts words lean to the tint and glow in it; the beat. Heard on every frame, words or not,
+      // The sound: in loud parts words lean to the tint; the beat. Heard on every frame, words or not,
       // so the beat is already found when the words come in.
       const snd = ear ? ear.at(performance.now()) : { loud: 0 };
       const st = current(W, H);
@@ -1952,11 +1955,12 @@
       if (B) drawPops(ctx, W, H, st, B, ms, snd, bk);
       return true;
     }
-    // On the beat: words that have landed kick a little and flash a glow in the tint; a held word most.
+    // On the beat: words that have landed kick a little and turn to outlines for a moment (their fill fades out and
+    // back, ~200 ms); a held word most.
     function onBeat(a, it, ms, snd, bk) {
       if (bk && snd.beat > 0.02 && ms >= it.t + 120) {
         const k = snd.beat * bk * (1 + 1.5 * (a.held || 0));
-        a.sc = (a.sc ?? 1) * (1 + Math.min(0.08, 0.03 * k)); a.beatGlow = Math.min(1, 0.6 * k);
+        a.sc = (a.sc ?? 1) * (1 + Math.min(0.08, 0.03 * k)); a.beatHollow = Math.min(0.9, 0.75 * Math.sqrt(k));
       }
       return a;
     }
@@ -1981,11 +1985,8 @@
         const dur = Math.min(accent ? SETTLE : FADE, it.end && !h ? Math.max(180, (it.end - it.t) * 0.5) : Infinity);
         color = ms < it.t ? WHITE : age < 0 ? st.colors.accent : mixHex(accent ? st.colors.accent : st.colors.flash, WHITE, easeOut(age / dur));
         if (snd.loud > 0.01 && ms >= it.t) {
-          // Loud: up to 30% of the tint in the white, and the drop shadow turns into a glow of the tint.
+          // Loud: up to 30% of the tint in the white (no glow: a tint glow behind the words was taken out).
           color = mixHex(color, st.colors.accent, 0.3 * snd.loud);
-          const [r, g, bl] = rgbOf(st.colors.accent).map(v => Math.round(v * snd.loud));
-          ctx.shadowColor = `rgba(${r},${g},${bl},${0.45 + 0.2 * snd.loud})`;
-          ctx.shadowBlur = it.px * (0.12 + 0.22 * snd.loud); ctx.shadowOffsetY = it.px * 0.04 * (1 - snd.loud);
         }
       }
       if (a.wash && isHex(color)) color = mixHex(color, a.wash.color, a.wash.k); // a keyword switching: its colour on the line
@@ -1998,11 +1999,6 @@
         ctx.shadowColor = m ? `rgba(${parseInt(m[1].slice(0, 2), 16)},${parseInt(m[1].slice(2, 4), 16)},${parseInt(m[1].slice(4), 16)},${al.toFixed(2)})` : g;
         ctx.shadowBlur = it.px * 0.2 * k; ctx.shadowOffsetY = 0;
       }
-      if (a.beatGlow > 0.02) { // the beat: the shadow turns to a glow of the tint for a moment
-        const m = a.beatGlow, [r, g, bl] = rgbOf(st.colors.accent).map(v => Math.round(v * m));
-        ctx.shadowColor = `rgba(${r},${g},${bl},${(0.45 + 0.35 * m).toFixed(2)})`;
-        ctx.shadowBlur = Math.max(ctx.shadowBlur, it.px * (0.12 + 0.3 * m)); ctx.shadowOffsetY *= 1 - m;
-      }
       if (a.ghost) { // a keyword's glitch: cyan and magenta copies either side
         const g = ctx.globalAlpha;
         ctx.globalAlpha = g * 0.85;
@@ -2010,8 +2006,18 @@
         ctx.fillStyle = "#FF2BD6"; ctx.fillText(it.text, a.ghost, 0);
         ctx.globalAlpha = g;
       }
+      // The beat: the word (all the style draws) fades by `hol` and its outline shows in its colour.
+      const hol = a.beatHollow > 0.02 && st.S.beatHollow !== false ? a.beatHollow : 0, g0 = ctx.globalAlpha, f0 = ctx.font;
+      if (hol) ctx.globalAlpha = g0 * (1 - hol);
       if (st.S.paint) st.S.paint(ctx, it, a, color, st);
       else { heavy(ctx, a, color, it.text); ctx.fillStyle = color; ctx.fillText(it.text, 0, 0); }
+      if (hol) {
+        ctx.globalAlpha = g0 * Math.min(1, hol * 1.6); ctx.filter = "none";
+        ctx.font = f0; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.lineWidth = it.px * 0.045; ctx.lineJoin = "round"; ctx.strokeStyle = isHex(color) ? color : st.colors.main;
+        ctx.strokeText(it.text, 0, 0);
+        ctx.globalAlpha = g0;
+      }
       if (a.hSpark != null) { // a loud style's held word letting go: a ring of sparks flying out from it
         const [l, t, r, b] = it.ink, d = easeOut(a.hSpark), n = 12, cx = (l + r) / 2, cy = (t + b) / 2;
         ctx.shadowColor = "transparent"; ctx.fillStyle = color;

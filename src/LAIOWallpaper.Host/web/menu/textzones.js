@@ -245,11 +245,11 @@ const TextZones = (() => {
       held.title = "A word the singer holds grows, gets heavier and lighter, and glows, each style in its own way; it lets go with a flash.";
       body.append(held);
       const snd = switchRow("Move with the music", z.sound !== false, v => set("sound", v ? null : false, true));
-      snd.title = "In the loud parts of a song the words lean to the tint and glow in it.";
+      snd.title = "In the loud parts of a song the words lean to the tint; the beat and music breaks need it too.";
       body.append(snd);
       if (z.sound !== false) {
         const beat = selectRow("Beat", [["off", "Off"], ["", "Subtle"], ["strong", "Strong"]], z.beat || "", v => set("beat", v || null, false));
-        beat.title = "Words kick a little and glow on the drum beat, once the song has a steady one.";
+        beat.title = "On the drum beat, words kick a little and turn to outlines for a moment, once the song has a steady beat.";
         body.append(beat);
         const brk = selectRow("Music breaks", [["off", "Off"], ["leave", "Leave on the beat"], ["", "Words on the beat"]], z.breaks || "", v => set("breaks", v || null, false));
         brk.title = "When the singing stops for a while and the music plays on: the line's words leave one by one on the beat, then single words pop up around the area on the beat until the singing is back.";

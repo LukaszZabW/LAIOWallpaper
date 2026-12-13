@@ -103,10 +103,10 @@ In a scene, the lyrics also follow what the speakers play: the 64 bands per chan
 (`AudioSpectrum`, about 30 times a second; `listenerOf` in `lyricsengine.js`). It's relative to the song, since the
 levels depend on the volume (music at a normal headphone volume peaks near 0.15 of 1): the loudness of the last ~1.5 s
 against the loudest of the last ~45 s. Below three quarters of it nothing changes; towards the loudest parts the white
-leans up to 30% into the song's tint and the drop shadow turns into a glow of the tint. It comes in over the first 8 s
-of sound and is off in silence.
+leans up to 30% into the song's tint (a glow of the tint behind the words came with it once, and was taken out). It
+comes in over the first 8 s of sound and is off in silence.
 
-The glow follows the loudness over seconds, so it never pulses. The beat is separate:
+It follows the loudness over seconds, so it never pulses. The beat is separate:
 
 - **Finding it** (`listenerOf`): the way beat trackers do, from how the sound repeats, not from single hits (a
   loud mix barely dips between drum hits, and the bands reach the page only 16-30 times a second). Each new set of
@@ -124,8 +124,10 @@ The glow follows the loudness over seconds, so it never pulses. The beat is sepa
   (`tools/lyrics-preview.html?audio=fake`, and Node runs over random patterns): 75-170 BPM, with jitter, missing hits
   or random bass notes, lock within 5-10 s and pulse within ~15-45 ms of the drum; plain noise gives nothing, random
   bumps alone now and then a few pulses; after the drums stop it keeps going for about 3 s.
-- **Showing it**: words that have landed kick a little (up to 8%) and flash a glow in the tint, loud styles most,
-  calm ones barely; a held word rides it hardest. A text area's **Beat** setting: Off, Subtle (default) or Strong
+- **Showing it**: words that have landed kick a little (up to 8%) and turn to outlines for a moment: their fill (all
+  the style draws) fades out and comes back over ~200 ms while an outline in their colour shows; loud styles most,
+  calm ones barely, a held word hardest, the outline style and those with text on a band or tape (ribbon, typewriter) only kick (`beatHollow: false`). (A glow of the tint on
+  the beat was tried first and taken out.) A text area's **Beat** setting: Off, Subtle (default) or Strong
   (`"beat": "off"|"strong"`); the fit leaves room for the biggest kick.
 
 An earlier beat kick (the whole line growing 3% on every bass hit) was taken out as too much; this one follows the
