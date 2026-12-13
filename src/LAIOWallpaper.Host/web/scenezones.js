@@ -18,8 +18,8 @@
 //     line's words leave on the music's strong beats and come back in their places as others leave, until the singing
 //     is back; "leave": they only leave; "off": the line stays as it is; needs sound);
 //     sound: false turns off the loudness
-//     glow (on by default: the sound the host sends the scene, lyricsengine.js listenerOf). With several lyrics zones each block
-//     (the lines on screen together) picks one (by a seed from the song and block), so lines move around the scene;
+//     glow (on by default: the sound the host sends the scene, lyricsengine.js listenerOf). With several lyrics zones a block (the
+//     lines on screen together) stays in one, and the lyrics move on to another where it fits (areaPlan);
 //     handover: "teleport" or "cut" (how a zone's block leaves when the next goes to another zone; by default it
 //     stays and its words leave one by one as the new ones come in there; "teleport": they glitch out, with a streak
 //     of light to the new zone; "cut": gone at once, as before).
@@ -185,8 +185,29 @@
     let pick = null, hand = null, zap = null; // lyricZone()'s
     build();
 
-    // Which lyrics zone shows the block playing (the lines on screen together): one by a seed from the song and
-    // block, so a block stays in its zone and the next one may go on to another. The block before, when it went on
+    // Each block's zone, for the whole song (the same each time it plays, seeking too): the lyrics stay in a zone and
+    // go on to another (by a seed, never the same one) where it fits: after a pause (an empty or ♪ line), as a part
+    // sung before starts or ends (a chorus coming back, lyricsengine.js ref), as the song's hook comes in, or after 4
+    // blocks in one zone. An empty block keeps the zone before it.
+    let areaKey = "", areaOut = [];
+    function areaPlan(s, lz) {
+      const k = `${s.title}\0${s.artist}\0${s.lines.length}\0${s.lines[0].t}\0${lz.length}`;
+      if (k === areaKey) return areaOut;
+      const ch = lz[0].r.plan()?.chunks || [], n = lz.length;
+      let z = hash(`${s.title}\0${s.artist}`) % n, run = 0, pv = null, gap = false;
+      areaOut = ch.map((cu, i) => {
+        if (!cu.n) { gap = true; return z; }
+        const turn = pv && (gap || (cu.ref != null) !== (pv.ref != null) || (cu.hook && !pv.hook) || run >= 4);
+        if (turn) { z = (z + 1 + hash(`${s.title}\0${i}`) % (n - 1)) % n; run = 0; }
+        run++; pv = cu; gap = false;
+        return z;
+      });
+      areaKey = k;
+      return areaOut;
+    }
+
+    // Which lyrics zone shows the block playing (the lines on screen together): a block stays in its zone, and the
+    // lyrics go on to another zone only where it fits (areaPlan). The block before, when it went on
     // to another zone, leaves where it is (hand: its zone's "handover", lyricsengine.js drawPast) as the new one comes
     // in; with "teleport" a streak of light runs from the one zone to the other (zap). (pick, hand, zap: above.)
     function lyricZone() {
@@ -195,7 +216,7 @@
       if (!s || !s.playing || s.sync !== "LINE_SYNCED" || !s.lines?.length || !lz.length) { pick = hand = null; return null; }
       if (lz.length === 1) return lz[0];
       const ci = lz[0].r.shownBlock();
-      const st = lz[hash(`${s.title}\0${s.artist}\0b${ci}`) % lz.length];
+      const plan = areaPlan(s, lz), st = lz[ci >= 0 && ci < plan.length ? plan[ci] : 0];
       if (pick && pick.ci !== ci) {
         const how = pick.st.z.handover || "hand";
         if (ci > pick.ci && pick.st !== st && how !== "cut") {

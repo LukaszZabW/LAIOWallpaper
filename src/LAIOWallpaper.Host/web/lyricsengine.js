@@ -1984,7 +1984,8 @@
     }
     // A block that has gone on to another area (scenezones.js), leaving this one from `at` (this renderer's song ms):
     // "hand" (the default): its words (rows, for a style that leaves by rows) go one by one in reading order, each as
-    // a word of the next block lands there, the style's own way (as in a music break), all by 2.6 s; "teleport": all
+    // a word of the next block lands there and at least 120-220 ms apart, the style's own way (as in a music break),
+    // all by 2.6 s; "teleport": all
     // at once, glitching out, within 0.3 s. Words a music break had taken stay gone. Returns whether any is left.
     let past = null;
     function drawPast(ctx, W, H, ci, at, how) {
@@ -2007,8 +2008,13 @@
         const groups = st.S.leaveRows ? [...new Set(order.map(it => it.row))].map(r => order.filter(it => it.row === r)) : order.map(it => [it]);
         const tele = how === "teleport", left = new Map();
         const last = next.length ? next[next.length - 1] : at;
+        // one at a time: each as a new word lands, but at least `gap` after the one before (220 ms, less in a long
+        // block so all are gone by 2.6 s, never under 120)
+        const gap = Math.min(220, Math.max(120, 2400 / groups.length));
+        let prev = at;
         groups.forEach((g, i) => {
-          const t = tele ? at + Math.min(300, 40 * i) : Math.min(at + 2600, Math.max(at + 120 + 60 * i, next[i] ?? last + 160 * (i - next.length + 1)));
+          const t = tele ? at + Math.min(300, 40 * i) : Math.min(at + 2600, Math.max(prev + (i ? gap : 150), next[i] ?? last + gap * (i - next.length + 1)));
+          prev = t;
           for (const it of g) left.set(it, t);
         });
         // what a music break had already taken stays gone (or goes on going)
@@ -2175,9 +2181,10 @@
 
     // A music break, worked out as it plays (as the beat is heard), from its start (decided once, with music playing;
     // otherwise the line stays as it is). The line stays where it is; on the music's strong beats its words (or rows,
-    // for a style that leaves by rows) leave in a shuffled order, each style its own way, half of them over 2 moves; then ("words", the default) each strong beat brings back the word that left first, in its place with its
-    // style's entrance, as another leaves, so the line keeps changing; a one-word line goes and comes back. 2 beats
-    // before the singing is back, what is left leaves, so the next line lands on a clean area.
+    // for a style that leaves by rows) leave one at a time in a shuffled order, each style its own way, until half
+    // are gone; then ("words", the default) every other strong beat brings back the word that left first, in its place
+    // with its style's entrance, as another leaves, so the line keeps changing; a one-word line goes and comes back.
+    // 2 beats before the singing is back, what is left leaves, so the next line lands on a clean area.
     // Strong beats: with the beat found, the place in the bar that hits hardest (once a bar of 4, or of 2 for a slow
     // beat); without, a hit three times the usual onset or more, 900 ms apart (any 2.4 s).
     function breakAt(st, ms, snd) {
@@ -2206,23 +2213,28 @@
           (B.ev.get(it) || B.ev.set(it, []).get(it)).push(e);
         }
       };
+      // A move: words (rows) leave one at a time (two, 220 ms apart, in a block of more than 8) until half have gone;
+      // then ("Leave and come back") on every other move the word that left first comes back in its place and,
+      // 260 ms later, another leaves. Near the end what is left goes, 120 ms apart at most.
       const act = t => {
-        B.lastAt = t; B.moves++;
-        if (t >= br.be - 2 * step) { for (const g of B.on) mark(g, t, true); B.off.push(...B.on); B.on = []; B.done = true; return; }
+        B.lastAt = t; B.moves++; B.back = null;
+        if (t >= br.be - 2 * step) {
+          const gap = Math.min(120, 1.5 * step / Math.max(1, B.on.length));
+          B.on.forEach((g, k) => mark(g, t + gap * k, true));
+          B.off.push(...B.on); B.on = []; B.done = true; return;
+        }
         const total = B.order.length, half = Math.ceil(total / 2);
-        if (BRK === 2 && B.off.length && (total === 1 ? !B.on.length : B.off.length >= half)) {
-          const g = B.off.shift(); mark(g, t, false); B.on.push(g); B.back = g;
-          if (total === 1) return;
-        }
-        if (BRK === 1 || B.off.length < half || total > 1) {
-          const pick = total > 1 ? B.on.filter(g => g !== B.back) : B.on.slice();
-          if (!pick.length) return;
-          const n = B.off.length < half ? Math.min(Math.ceil(half / 2), half - B.off.length, pick.length) : 1;
-          for (let k = 0; k < n; k++) {
-            const i = Math.floor(B.rnd() * pick.length), g = pick.splice(i, 1)[0];
-            mark(g, t, true); B.on.splice(B.on.indexOf(g), 1); B.off.push(g);
+        const leave = (n, t0) => {
+          const pick = B.on.filter(g => g !== B.back); // not the one just back
+          for (let k = 0; k < Math.min(n, pick.length); k++) {
+            const g = pick.splice(Math.floor(B.rnd() * pick.length), 1)[0];
+            mark(g, t0 + 220 * k, true); B.on.splice(B.on.indexOf(g), 1); B.off.push(g);
           }
-        }
+        };
+        if (BRK === 1 || B.off.length < half) { leave(Math.min(total > 8 ? 2 : 1, BRK === 1 ? total : half - B.off.length), t); return; }
+        if ((B.swaps = (B.swaps || 0) + 1) % 2) return;
+        const g = B.off.shift(); mark(g, t, false); B.on.push(g); B.back = g;
+        leave(1, t + 260);
       };
       if (per) {
         // The bar's beats (4, or 2 for a slow beat): how hard each place in it has hit lately, each beat weighed as
@@ -2245,7 +2257,8 @@
         }
       } else if (ms >= br.bs + 200) {
         const since = ms - Math.max(B.lastAt, br.bs);
-        if (ms >= br.be - 2 * step || B.pace && (since >= 900 * B.pace && ear.hit(nowP - 120, nowP) >= 3 || since >= 2400 * B.pace)) act(ms - 60);
+        if (ms >= br.be - 2 * step) act(ms); // the end: all that is left goes
+        else if (B.pace && (since >= 900 * B.pace && ear.hit(nowP - 120, nowP) >= 3 || since >= 2400 * B.pace)) act(ms - 60);
       }
       return B;
     }
@@ -2274,7 +2287,7 @@
         const song = getSong();
         if (!song || !Array.isArray(song.lines) || !song.lines.length) return null;
         const P = planOf(song);
-        return { hook: P.hook, chunks: P.chunks.map(({ from, to, n, style, ref }) => ({ from, to, n, style, ref })), words: P.toks.map(ts => ts.map(t => t.w)), marks: P.toks };
+        return { hook: P.hook, chunks: P.chunks.map(({ from, to, n, style, ref, t, dur, hook }) => ({ from, to, n, style, ref, t, dur, hook })), words: P.toks.map(ts => ts.map(t => t.w)), marks: P.toks };
       },
     };
   }

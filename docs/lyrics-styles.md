@@ -150,16 +150,16 @@ playing as the break starts, the line doesn't just sit there or vanish:
   the last 8 s, summed with older beats fading), kept until another place beats it by a tenth. With no beat found, a
   hit three times the usual onset or more moves it, 900 ms apart, or any 2.4 s. On the recorded songs that is a move
   every 1.5-3.6 s with the beat, about every 0.9-1.3 s without.
-- **Leaving**: from the first strong beat, the words on screen leave in a shuffled order, half the line over the first
-  two moves, each style its own way: neon flickers off, glitch splits and jitters away, typewriter backspaces,
+- **Leaving**: from the first strong beat, the words on screen leave one a move in a shuffled order (two, 220 ms
+  apart, in a block of more than 8 words) until half are gone, each style its own way: neon flickers off, glitch splits and jitters away, typewriter backspaces,
   sticker peels off, wide and tracking pull their letters apart, ribbon fades where it is a row at a time (band and
   words), loud styles drop, the rest slide out to their side (`leaveLook`; a style's own `leave: "fade"` wins, and
   `leaveRows` makes its rows leave whole).
-- **Coming back** (the default): once half the line is gone, each strong beat brings back the word that left first, in
-  its own place with its style's entrance (neon flickers on, typewriter types, sticker slaps on), as another word
-  leaves, so the line keeps changing; a one-word line goes and comes back. Words popping up around the area were
+- **Coming back** (the default): once half the line is gone, every other move brings back the word that left first,
+  in its own place with its style's entrance (neon flickers on, typewriter types, sticker slaps on), and 260 ms later
+  another word leaves, so the line keeps changing; a one-word line goes and comes back. Words popping up around the area were
   tried first and taken out.
-- 2 beats before the singing is back, what is left leaves, so the next line lands on a clean area. The beat look on the
+- 2 beats before the singing is back, what is left leaves (up to 120 ms apart, not all at once), so the next line lands on a clean area. The beat look on the
   newest word is off in a break.
 
 A text area's **Music breaks** setting: Off (the line stays as it is), Leave on the beat, or Leave and come
@@ -322,12 +322,15 @@ wallpaper, as its monitor shows it:
 - **Save** keeps the areas; **Cancel** puts the saved ones back. A new depth, effect source or font file needs the
   scene loaded again, which Save does.
 
-With several lyrics areas, each block (the lines on screen together) picks one (by a seed from the song and block),
-so the lyrics move around the scene while a block stays where it started. When the next block goes to another area,
+With several lyrics areas, a block (the lines on screen together) stays in one area, and the lyrics move on to
+another (by a seed, never the same one) only where it fits: after a pause (an empty or ♪ line), as a part sung before
+starts or ends (a chorus coming back), as the song's hook comes in, or after 4 blocks in one area. The plan is made
+once a song, so it is the same every time (scenezones.js `areaPlan`). When the next block goes to another area,
 the old one's **Next area** setting (`"handover"`) says how it leaves:
 
 - **Hand over** (default): it stays, and its words (rows, for ribbon) leave one by one in reading order, each as a
-  word of the new block lands in the other area, the style's own way (as in a music break), all within 2.6 s. Words
+  word of the new block lands in the other area but never in a burst (at least 220 ms apart, down to 120 in a long
+  block), the style's own way (as in a music break), all within 2.6 s. Words
   a music break had already taken stay gone.
 - **Teleport** (`"teleport"`): its words glitch out within 0.3 s while a streak of light, in the new area's colour,
   runs from the old area's middle to the new one's (420 ms, a flash where it leaves and one where it lands).
