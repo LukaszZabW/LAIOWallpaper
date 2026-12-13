@@ -15,8 +15,8 @@
 //   lyrics: styles, mix, colors, lead, as for "lyricsPop" (lyricsengine.js); held: "off" or "big" (held words,
 //     normal by default); beat: "off" or "strong" (words kick on the drum beat, subtle by default; needs sound);
 //     breaks: "off" or "leave" (music breaks: a pause in the singing of 4 s or more with music playing; by default the
-//     line's words leave on the beat and single words pop up around the area on the beat until the singing is back;
-//     "leave": only the leaving; "off": the line stays as it is; needs sound);
+//     line's words leave on the music's strong beats and come back in their places as others leave, until the singing
+//     is back; "leave": they only leave; "off": the line stays as it is; needs sound);
 //     sound: false turns off the loudness
 //     glow (on by default: the sound the host sends the scene, lyricsengine.js listenerOf). With several lyrics zones each line
 //     picks one (by a seed from the song and line), so lines move around the scene.

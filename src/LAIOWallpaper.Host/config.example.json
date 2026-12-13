@@ -110,8 +110,8 @@
   //     "angle", "behind", "effectsFrom", "font", "size", and "color", "align", "upper", "shadow" (text) or "styles",
   //     "mix", "colors", "lead", "sound" (lyrics; false: no lean to the tint when loud, no beat and no music breaks), "held": "off" | "big" (held
   //     words; normal when left out), "beat": "off" | "strong" (words kick on the drum beat; subtle when left out),
-  //     "breaks": "off" | "leave" (music breaks: the line's words leave on the beat, and by default single words then
-  //     pop up on the beat until the singing is back),
+  //     "breaks": "off" | "leave" (music breaks: the line's words leave on strong beats, and by default come back in
+  //     their places as others leave, until the singing is back),
   //     and "backdrop": "halo" | "cloud" with
   //     "backdropStrength" 10-100 (a dark glow or cloud behind the text, for bright wallpapers) }. See docs/lyrics-styles.md.
   // "lyricKeywords": words with their own colour and effect in moving lyrics, set in the text areas editor (Keywords):

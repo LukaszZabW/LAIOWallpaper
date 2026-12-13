@@ -113,7 +113,7 @@ function frame(now) {
   const i = r.info(W, H);
   const snd = r.sound();
   document.getElementById("now").textContent = (i ? `line ${LaioLyrics.lineAt(lines, pos) + 1}: ${i.style}, fit ${i.fit.toFixed(2)}${i.held.length ? `, held ${i.held.map(h => h[0] + " " + h[1] + " ms").join(", ")}` : ""}` : "")
-    + (snd ? `, beat ${snd.bpm || "-"} BPM` : "") + (i && i.brk ? `, break ${i.brk.on ? `on: ${i.brk.left} left, ${i.brk.pops} words` : "ahead"}` : "");
+    + (snd ? `, beat ${snd.bpm || "-"} BPM` : "") + (i && i.brk ? `, break ${i.brk.on ? `on: ${i.brk.off} gone, ${i.brk.moves} moves` : "ahead"}` : "");
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);

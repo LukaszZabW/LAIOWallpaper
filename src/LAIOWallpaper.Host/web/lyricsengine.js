@@ -805,9 +805,8 @@
       ctx.fillText(it.text, 0, 0);
     },
     block: (prog, ms, st) => ({ dx: (prog - 0.5) * st.base * 0.5 * (st.extra.drift || 1), shake: st.base * 0.25 }),
-    // Music breaks: a row fades where it is, band and words together, and a word popping up gets a band of its own.
+    // Music breaks: a row fades where it is, band and words together, and comes back whole.
     leave: "fade", leaveRows: true,
-    pop(it) { it.band = { l: -it.w / 2, r: it.w / 2, t: it.t }; },
   };
 
   // A colour that shows as light: white takes the line's first other colour (or `fallback`).
@@ -1420,7 +1419,15 @@
         playing: slow >= 0.004, per: on ? lock.per : 0, ph: on ? lock.ph - 70 : 0,
         n: on ? Math.floor((now + 70 - lock.ph) / lock.per) : 0 });
     };
-    const L = { at, debug: () => ({ slow, top, lock: lock && { ...lock }, est: last1 && { ...last1 } }) };
+    // How hard the music hits between performance.now() times a and b: the strongest onset there over the median of
+    // the last 8 s (2 or more: a clear hit), for music breaks.
+    const hit = (a, b) => {
+      if (env.length < 20) return 0;
+      let top = 0; for (const [t, v] of env) if (t >= a && t <= b && v > top) top = v;
+      const vs = env.map(e => e[1]).sort((x, y) => x - y), med = vs[vs.length >> 1];
+      return top / Math.max(1e-6, med);
+    };
+    const L = { at, hit, debug: () => ({ slow, top, lock: lock && { ...lock }, est: last1 && { ...last1 } }) };
     listeners.set(get, L);
     return L;
   }
@@ -1440,8 +1447,8 @@
     // "Held words": off, normal (1) or big (1.6). "Beat": off, subtle (1) or strong (2); none without the sound.
     const HELD = o.held === "off" ? 0 : o.held === "big" ? 1.6 : 1;
     const BEAT = !ear || o.beat === "off" ? 0 : o.beat === "strong" ? 2 : 1;
-    // "Music breaks": off, leave (1: the words leave on the beat) or words (2, the default: then single words pop up
-    // around the area on the beat); none without the sound.
+    // "Music breaks": off, leave (1: the words leave on strong beats) or words (2, the default: and come back in their
+    // places as others leave); none without the sound.
     const BRK = !ear || o.breaks === "off" ? 0 : o.breaks === "leave" ? 1 : 2;
     // On a beat a word kicks by this much at most (a held word most), by the style's energy: loud ones harder, calm
     // ones barely (they mostly glow).
@@ -1936,29 +1943,32 @@
       const st = current(W, H);
       if (!st) return false;
       const ms = msOverride ?? nowMs();
-      // A music break: the words leave on the beat (B.left), then single words pop up (B.pops). In an empty line
-      // there is nothing to draw but one.
+      // A music break: the words leave on strong beats, and come back in their places as others leave (B.ev). In an
+      // empty line there is nothing to draw but one.
       const B = st.brk && ms >= st.brk.bs ? breakAt(st, ms, snd) : null;
       if (curGap && !B) return false;
       const sx = B ? B.st : st;
-      const b = blockAt(st, (ms - st.t0) / Math.max(1, st.t1 - st.t0), ms);
+      // (a line on past its end, as through a music break, keeps the block where it ended: the fit only covers 0-1)
+      const b = blockAt(st, Math.min(1, (ms - st.t0) / Math.max(1, st.t1 - st.t0)), ms);
       ctx.save();
       ctx.translate(W / 2 + st.jx + b.dx, H / 2 + st.jy + b.dy); ctx.rotate(st.tilt + b.rot);
       ctx.scale(b.zoom * st.fit, b.zoom * st.fit);
       ctx.translate(-st.cx, -st.cy);
-      // The beat goes to the newest word on screen only (the last to land, not leaving), once a bar (every 4th beat;
-      // Strong: every 2nd), easing in over 90 ms and back over 650 ms.
-      const bk = beatOf(st.S), env = beatEnv(snd);
+      // The beat goes to the newest word on screen only (the last to land), once a bar (every 4th beat; Strong: every
+      // 2nd), easing in over 90 ms and back over 650 ms; not in a break (its words move on the beat already).
+      const bk = beatOf(st.S), env = B ? 0 : beatEnv(snd);
       let newest = null, nt = -Infinity;
-      for (const it of st.items) if (it.t <= ms - 120 && it.t >= nt && !(B && B.left.has(it))) { nt = it.t; newest = it.word; }
-      for (const it of st.items) {
-        let a = look(sx, it, ms);
-        if (a && B && B.left.has(it)) a = leaveLook(a, it, ms, B.left.get(it), st.brk.kind);
+      if (env) for (const it of st.items) if (it.t <= ms - 120 && it.t >= nt) { nt = it.t; newest = it.word; }
+      for (let it of st.items) {
+        let a;
+        const ev = B && lastEvent(B, it, ms);
+        if (!ev) a = look(sx, it, ms);
+        else if (ev.out) { it = ev.base; const a0 = look(sx, it, ms); a = a0 && leaveLook(a0, it, ms, ev.t, st.brk.kind); }
+        else { it = ev.again; a = look(sx, it, ms); } // back: the word again, its entrance from then
         if (!a) continue;
         paintItem(ctx, sx, it, it.word === newest ? onBeat(a, it, ms, env, bk) : a, ms, snd);
       }
       ctx.restore();
-      if (B) drawPops(ctx, W, H, st, B, ms, snd); // words popping up come on the beat already
       return true;
     }
     // How far into its beat look the newest word is (0-1): only on the beats it takes, by the listener's grid.
@@ -2055,78 +2065,86 @@
       ctx.restore();
     }
 
-    // A music break, worked out as it plays (as the beat is heard): from the break's start (decided once, with music
-    // playing; otherwise the line stays as it is), the words on screen leave in a shuffled order on the beat, all of
-    // them within 8 beats (more a beat for a long block), the rest together a beat before the singing is back; then,
-    // after a beat's rest ("words"), a word of the block pops up on each beat (each 1.5 s while no beat is found) in
-    // a third of the area (left, middle, right; never the same twice running), every fourth bigger, each in the
-    // style's own entrance, gone 1.6 beats later and before the singing is back (no new one in its last 2 beats). Over
-    // 100 BPM, every other beat.
+    // A music break, worked out as it plays (as the beat is heard), from its start (decided once, with music playing;
+    // otherwise the line stays as it is). The line stays where it is; on the music's strong beats its words (or rows,
+    // for a style that leaves by rows) leave in a shuffled order, each style its own way, half of them over 2 moves; then ("words", the default) each strong beat brings back the word that left first, in its place with its
+    // style's entrance, as another leaves, so the line keeps changing; a one-word line goes and comes back. 2 beats
+    // before the singing is back, what is left leaves, so the next line lands on a clean area.
+    // Strong beats: with the beat found, the place in the bar that hits hardest (once a bar of 4, or of 2 for a slow
+    // beat); without, a hit three times the usual onset or more, 900 ms apart (any 2.4 s).
     function breakAt(st, ms, snd) {
       const br = st.brk;
       if (!br.state) {
         if (!snd.playing || ms >= br.be) return null;
         const sx = { ...st, t1: Math.max(st.t1, br.be) }; // the style's own leaving waits for the break's end
         const rnd = random(hash(`${st.t0}\0${br.bs}\0${st.name}`));
-        // What leaves together: a word, or a row for a style that leaves by rows (ribbon: a band and its words).
         const shown = st.items.filter(it => { const a = look(sx, it, br.bs); return a && (a.alpha ?? 1) > 0.05; });
-        const q = st.S.leaveRows ? [...new Set(shown.map(it => it.row))].map(r => shown.filter(it => it.row === r)) : shown.map(it => [it]);
-        for (let i = q.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [q[i], q[j]] = [q[j], q[i]]; }
-        const pool = st.items.filter(it => [...(it.key ?? it.text)].length >= 3);
-        br.state = { st: sx, rnd, q, each: Math.ceil(q.length / 8) || 1, left: new Map(), pops: [], next: null, third: -1, n: 0, pool: pool.length >= 2 ? pool : st.items };
+        const groups = st.S.leaveRows ? [...new Set(shown.map(it => it.row))].map(r => shown.filter(it => it.row === r)) : shown.map(it => [it]);
+        for (let i = groups.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [groups[i], groups[j]] = [groups[j], groups[i]]; }
+        br.state = { st: sx, rnd, order: groups, on: groups.slice(), off: [], ev: new Map(), ln: null, lastAt: -Infinity, done: false, back: null, moves: 0, cur: new Map() };
       }
-      const B = br.state, per = snd.per || 0, step = per || 700, every = per < 600 ? 2 * per : per; // fast: every other beat
-      const beatAfter = t => { if (!per) return t; const base = ms + (snd.ph - performance.now()); return base + Math.ceil((t - base) / per) * per; };
-      if (B.next == null) B.next = beatAfter(br.bs + 250);
-      while (B.next <= ms + 30) {
-        const t = B.next;
-        if (B.q.length) {
-          for (const g of B.q.splice(0, t >= br.be - step ? B.q.length : B.each)) for (const it of g) B.left.set(it, t);
-          B.next = per ? beatAfter(t + per * 0.6) : t + 450;
-          if (!B.q.length) B.next = per ? beatAfter(B.next + per * 0.6) : B.next + 700; // a beat's rest
-        } else if (BRK === 2 && t < br.be - 2 * step) {
-          const life = Math.min(per ? Math.min(1700, Math.max(700, every * 1.6)) : 1400, br.be - 200 - t);
-          if (life >= 500) {
-            let src = B.pool[Math.floor(B.rnd() * B.pool.length)];
-            if (B.pool.length > 1 && B.last === src) src = B.pool[(B.pool.indexOf(src) + 1) % B.pool.length];
-            let third = Math.floor(B.rnd() * 3);
-            if (third === B.third) third = (third + 1 + Math.floor(B.rnd() * 2)) % 3;
-            B.third = third; B.last = src; B.n++;
-            const it = { ...src, t, end: t + life, cx: 0, cy: 0, hold: null, holdEnd: null, band: undefined };
-            st.S.pop?.(it);
-            B.pops.push({ t, end: t + life, it, third, jx: B.rnd(), ry: B.rnd() * 2 - 1, big: B.n % 4 === 0 });
+      const B = br.state;
+      if (B.done) return B;
+      const per = snd.per || 0, step = per || 700, nowP = performance.now();
+      // an item leaves as it is drawn now (itself, or the copy that came back); one coming back is a copy from then
+      const mark = (g, t, out) => {
+        for (const it of g) {
+          const e = { t, out };
+          if (out) e.base = B.cur.get(it) || it;
+          else B.cur.set(it, e.again = { ...it, t, end: it.end != null ? br.be : it.end, hold: null, holdEnd: null });
+          (B.ev.get(it) || B.ev.set(it, []).get(it)).push(e);
+        }
+      };
+      const act = t => {
+        B.lastAt = t; B.moves++;
+        if (t >= br.be - 2 * step) { for (const g of B.on) mark(g, t, true); B.off.push(...B.on); B.on = []; B.done = true; return; }
+        const total = B.order.length, half = Math.ceil(total / 2);
+        if (BRK === 2 && B.off.length && (total === 1 ? !B.on.length : B.off.length >= half)) {
+          const g = B.off.shift(); mark(g, t, false); B.on.push(g); B.back = g;
+          if (total === 1) return;
+        }
+        if (BRK === 1 || B.off.length < half || total > 1) {
+          const pick = total > 1 ? B.on.filter(g => g !== B.back) : B.on.slice();
+          if (!pick.length) return;
+          const n = B.off.length < half ? Math.min(Math.ceil(half / 2), half - B.off.length, pick.length) : 1;
+          for (let k = 0; k < n; k++) {
+            const i = Math.floor(B.rnd() * pick.length), g = pick.splice(i, 1)[0];
+            mark(g, t, true); B.on.splice(B.on.indexOf(g), 1); B.off.push(g);
           }
-          B.next = per ? beatAfter(t + every - per * 0.4) : t + 1500;
-        } else B.next = Infinity;
+        }
+      };
+      if (per) {
+        // The bar's beats (4, or 2 for a slow beat): how hard each place in it has hit lately, each beat weighed as
+        // the next starts; the line moves as the strongest place comes round (and on any beat in the last 2). A beat
+        // grid found anew starts over, and beats missed in a slow frame are only weighed.
+        const m = per < 700 ? 4 : 2, cn = snd.n, slot = k => ((k % m) + m) % m;
+        if (B.ln == null || cn < B.ln - 2 || cn > B.ln + 8 || B.m !== m) { // (a count a beat back as the tempo settles: wait)
+          B.ln = cn; B.m = m; B.slot = new Array(m).fill(0); B.seen = 0; B.best = null; }
+        while (!B.done && B.ln < cn) {
+          const pb = snd.ph + B.ln * per, s = ear.hit(pb - 30, pb + 150), i = slot(B.ln);
+          B.slot[i] = B.slot[i] * 0.75 + s; B.seen++; B.ln++;
+          const t = ms + (snd.ph + B.ln * per - nowP);
+          if (B.ln !== cn || t < br.bs + 200) continue;
+          // the strongest place, kept until another beats it by a tenth (near-equal kicks don't flip it)
+          const top = B.slot.indexOf(Math.max(...B.slot));
+          if (B.seen < m || B.best == null || B.best >= m) B.best = B.seen < m ? 0 : top;
+          else if (B.slot[top] > B.slot[B.best] * 1.1) B.best = top;
+          if (slot(B.ln) === B.best || t >= br.be - 2 * step) act(t);
+        }
+      } else if (ms >= br.bs + 200) {
+        const since = ms - Math.max(B.lastAt, br.bs);
+        if (since >= 900 && ear.hit(nowP - 120, nowP) >= 3 || since >= 2400 || ms >= br.be - 2 * step) act(ms - 60);
       }
-      B.pops = B.pops.filter(p => ms < p.end + 100);
       return B;
     }
-    function drawPops(ctx, W, H, st, B, ms, snd) {
-      for (const p of B.pops) {
-        if (ms < p.t || ms >= p.end) continue;
-        const it = p.it;
-        let a = look(B.st, it, ms);
-        if (!a) continue;
-        const life = p.end - p.t, e = clamp01((ms - p.t - life * 0.65) / (life * 0.35));
-        a = { ...a, alpha: (a.alpha ?? 1) * (1 - e), sc: (a.sc ?? 1) * (1 - 0.1 * e) };
-        // Its size: the block's, a third bigger every fourth, at most about half the area's width; then its place in
-        // its third, inside the safe area all through its entrance.
-        if (!p.box) {
-          const ages = [0, 20, 45, 80, 120, 160, 220, 300, 450, 700].map(x => [p.t + x]);
-          p.box = inkOf(B.st, it, ages, 1 + beatMost(st.S), [Infinity, Infinity, -Infinity, -Infinity]);
-        }
-        const [x0, y0, x1, y1] = p.box;
-        if (!isFinite(x0)) continue;
-        const hw = (x1 - x0) / 2, hh = (y1 - y0) / 2;
-        const s = Math.min(st.fit * (p.big ? 1.3 : 1), W * SAFE * 0.55 / hw, H * SAFE / hh);
-        const xr = Math.max(0, W * SAFE - hw * s), yr = Math.max(0, H * SAFE - hh * s);
-        ctx.save();
-        ctx.translate(W / 2 + (p.third - 1) * xr * (0.75 + 0.25 * p.jx), H / 2 + p.ry * yr * 0.8);
-        ctx.rotate(st.tilt * 0.5); ctx.scale(s, s); ctx.translate(-(x0 + x1) / 2, -(y0 + y1) / 2);
-        paintItem(ctx, B.st, it, a, ms, snd);
-        ctx.restore();
-      }
+    // What a break last did to an item by `ms`: { t, out, base } (leaving from t, as drawn: base) or { t, again } (back
+    // from t, as `again`).
+    function lastEvent(B, it, ms) {
+      const evs = B.ev.get(it);
+      if (!evs) return null;
+      let e = null;
+      for (const x of evs) if (x.t <= ms) e = x;
+      return e;
     }
 
     return {
@@ -2137,7 +2155,7 @@
       info(W, H) {
         const st = current(W, H);
         return st && { style: st.name, pace, t0: st.t0, t1: st.t1, times: st.items.map(it => it.t), held: st.items.filter(it => it.hold).map(it => [it.text, it.hold.end - it.hold.t]), reach: st.reach, fit: st.fit, center: [W / 2 + st.jx, H / 2 + st.jy],
-          brk: st.brk && { bs: st.brk.bs, be: st.brk.be, kind: st.brk.kind, on: !!st.brk.state, left: st.brk.state ? st.brk.state.left.size : 0, pops: st.brk.state ? st.brk.state.n : 0 } };
+          brk: st.brk && { bs: st.brk.bs, be: st.brk.be, kind: st.brk.kind, on: !!st.brk.state, off: st.brk.state ? st.brk.state.off.length : 0, moves: st.brk.state ? st.brk.state.moves : 0 } };
       },
       // The song's plan, for tests: its hook and blocks { from, to, n, style, ref }, and every line's words as drawn.
       plan() {
