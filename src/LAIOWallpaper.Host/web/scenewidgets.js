@@ -279,7 +279,7 @@ export function update(value) {
   // redrawn (a new frame value) at up to FPS while there is lyric to show, and once more to clear it.
   function popLayer(w, i, getSong, nowMs, hide) {
     const FPS = 30;
-    const r = window.LaioLyrics.renderer({ size: w.size, family: () => family(w), colors: w.colors, styles: w.styles, mix: w.mix, audio: hear, cover: w.cover }, getSong, nowMs);
+    const r = window.LaioLyrics.renderer({ size: w.size, family: () => family(w), colors: w.colors, styles: w.styles, mix: w.mix, audio: hear, cover: w.cover, lead: () => w.lead }, getSong, nowMs);
     let drawn = false, lastBump = 0;
     const layer = { frame: 0, draw: (ctx, W, H) => { drawn = hide.on ? false : r.draw(ctx, W, H); }, renderer: r };
     (window.__laioCanvas ??= {})[`laio_k${i}`] = layer;
