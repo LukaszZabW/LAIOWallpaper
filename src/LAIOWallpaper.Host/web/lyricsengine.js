@@ -1694,9 +1694,9 @@
   // repeats rather than from single hits (a loud mix barely dips between drum hits, and the bands arrive only 16-30
   // times a second): the onset strength of each new set of bands is how much the 64 bands rose. Every 500 ms the last
   // 8 s of it (a 10 ms grid, smoothed over 30 ms) give a guess: the tempo, the lag (320-1000 ms, leaning to 80-150 BPM,
-  // read between the steps) where it repeats most, folded into 60-120 BPM; and the phase, where a comb of that period
+  // read between the steps) where it, and it 2 and 4 beats on, repeats most, folded into 60-120 BPM; and the phase, where a comb of that period
   // (newer beats counting more) catches most. It locks when guesses 2 and 4 s apart agree on the tempo (5%) and the
-  // beats (12% of one), and most of the hits land near those beats. Locked, every 500 ms it asks the newest sound about
+  // beats (12% of one), and most of the hits land near those beats (or, folded, near the beats between). Locked, every 500 ms it asks the newest sound about
   // its own tempo and phase (does it still repeat there, do hits still land there) and each of its beats of the last
   // 3.5 s finds its nearest hit, pulling the phase and the tempo (a phase-locked loop); failing, trust drops and under
   // 0.3 it lets go. Locked with trust 0.5 or more and sound playing, it pulses on every beat, fully from 0.7, 70 ms
@@ -1742,12 +1742,13 @@
       const rep = lag => Math.max(ac(lag), lag / 2 >= 32 ? ac(lag / 2) : 0) / Math.max(1e-6, base);
       return { ac, ac1, base, comb, sm, t0, rep };
     };
-    // Its own guess at the tempo: the lag that repeats most (320-1000 ms, leaning to 80-150 BPM, read between the 10 ms
-    // steps), half as fast when that repeats nearly as much, then folded into 500-1000 ms (60-120 BPM: an 82 BPM song
+    // Its own guess at the tempo: the lag that repeats most, also 2 and 4 of it on (a bar: a riff of 3 + 3 + 2 eighths
+    // repeats after 1.5 beats nearly as much as after 1, but not after 3 and 6) (320-1000 ms, leaning to 80-150 BPM,
+    // read between the 10 ms steps), half as fast when that repeats nearly as much, then folded into 500-1000 ms (60-120 BPM: an 82 BPM song
     // and its 164 read the same, a 170 BPM song pulses on every other beat).
     const guess = (lk, now) => {
       let best = 0, bl = 0;
-      for (let lag = 32; lag <= 100; lag++) { const v = lk.ac1(lag) * Math.exp(-Math.pow(Math.log2(lag / 52), 2) / 0.5); if (v > best) { best = v; bl = lag; } }
+      for (let lag = 32; lag <= 100; lag++) { const v = (lk.ac1(lag) + lk.ac1(2 * lag) + lk.ac1(4 * lag)) * Math.exp(-Math.pow(Math.log2(lag / 52), 2) / 0.5); if (v > best) { best = v; bl = lag; } }
       if (!bl || bl === 32 || bl === 100) return null;
       // the peak's centre (frames come every 30-60 ms, so one beat apart is several lags wide)
       const r = Math.max(2, Math.round(bl * 0.07)), lo = Math.max(32, bl - r), hi = Math.min(100, bl + r);
@@ -1776,6 +1777,9 @@
       }
       return { err: sw ? se / sw : 0, share: all ? inside / all : 0, n };
     };
+    // How much of the hits land on the beats; a fast beat folded to every other one (640 ms or more) is asked on its
+    // own beats too, or the half of its hits between the folded beats count against it.
+    const shareOf = (lk, per, ph, now) => Math.max(hits(lk, per, ph, now).share, per >= 640 ? hits(lk, per / 2, ph, now).share : 0);
     const track = now => {
       const lk = look(now), e = lk && guess(lk, now);
       last1 = e;
@@ -1789,7 +1793,7 @@
         const ph = c ? Math.round(((now - lock.ph) % lock.per + lock.per) % lock.per / 10) : 0, n = Math.round(lag), w = Math.round(lag * 0.15);
         let bx = -1, bj = 0;
         if (c) for (let j = -w; j <= w; j++) { const x = c.at(((ph + j) % n + n) % n); if (x > bx) { bx = x; bj = j; } }
-        const ok = c && lk.rep(lag) >= C0 * 0.8 && bx >= Math.max(c.mean * S0 * 0.8, c.best * 0.6) && (lock.sh += ((c ? hits(lk, lock.per, lock.ph, now).share : 0) - lock.sh) * 0.3) >= SH;
+        const ok = c && lk.rep(lag) >= C0 * 0.8 && bx >= Math.max(c.mean * S0 * 0.8, c.best * 0.6) && (lock.sh += ((c ? shareOf(lk, lock.per, lock.ph, now) : 0) - lock.sh) * 0.3) >= SH;
         if (ok) {
           lock.c += (1 - lock.c) * 0.25;
           const h = hits(lk, lock.per, lock.ph, now);
@@ -1805,7 +1809,7 @@
       // A lock needs the same tempo, with the beats where it said, in guesses 2 and 4 s apart (half their sound new).
       if (!lock && good && hist.length === 9) {
         const a = hist[4], b = hist[0];
-        if (a && b && near(a.per, e.per) && near(b.per, e.per) && inPhase(e.beatAt, a.beatAt, e.per) && inPhase(e.beatAt, b.beatAt, e.per) && hits(lk, e.per, e.beatAt, now).share >= SH + 0.05) lock = { per: e.per, ph: e.beatAt, c: 0.6, sh: SH + 0.1 };
+        if (a && b && near(a.per, e.per) && near(b.per, e.per) && inPhase(e.beatAt, a.beatAt, e.per) && inPhase(e.beatAt, b.beatAt, e.per) && shareOf(lk, e.per, e.beatAt, now) >= SH + 0.05) lock = { per: e.per, ph: e.beatAt, c: 0.6, sh: SH + 0.1 };
       }
     };
     const at = now => {

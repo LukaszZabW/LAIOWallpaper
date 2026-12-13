@@ -221,10 +221,13 @@ It follows the loudness over seconds, so it never pulses. The beat is separate:
 - **Finding it** (`listenerOf`): the way beat trackers do, from how the sound repeats, not from single hits (a
   loud mix barely dips between drum hits, and the bands reach the page only 16-30 times a second). Each new set of
   bands gives an onset strength: how much the 64 bands rose. Every 500 ms the last 8 s of it give a tempo guess, the
-  lag (320-1000 ms, leaning to 80-150 BPM) where it repeats most, folded into 60-120 BPM (an 82 BPM song and its
-  double read the same; a 170 BPM song pulses on every other beat), and a phase, where a comb of that period catches
-  the most. It locks when guesses 2 and 4 s apart agree on the tempo and on where the beats fall, and most of the
-  hits land near those beats. Then it follows its own guess: every 500 ms it asks the newest sound whether it still
+  lag (320-1000 ms, leaning to 80-150 BPM) where it repeats most, counting it 2 and 4 beats on as well, folded into
+  60-120 BPM (an 82 BPM song and its double read the same; a 170 BPM song pulses on every other beat), and a phase,
+  where a comb of that period catches the most. It locks when guesses 2 and 4 s apart agree on the tempo and on where
+  the beats fall, and most of the hits land near those beats (a fast beat folded to every other one: near its own
+  beats). The bar count is for riffs of 3 + 3 + 2 eighths, which repeat after 1.5 beats nearly as much as after one:
+  a 133 BPM song with one flipped between the two guesses and never locked (2% of the song); now it locks for 85%,
+  within 30 ms of its hi-hats. Made-up beats at 75-150 BPM lock as before. Then it follows its own guess: every 500 ms it asks the newest sound whether it still
   repeats at that tempo, and each of the last 3.5 s of beats finds its nearest hit, pulling the phase and the tempo
   (a phase-locked loop). Lost trust (no beat, random bumps) lets go within a few seconds. It pulses on each beat (70 ms
   early, as the sound reaches the page late) only while locked and trusted.
