@@ -1864,12 +1864,13 @@
       return (out = { loud: x * x * clamp01(heard / 8000), beat, bpm: on ? Math.round(60000 / lock.per) : 0, conf: lock ? lock.c : 0, drive,
         playing: slow >= 0.004, per: on ? lock.per : 0, ph: on ? lock.ph - 70 : 0,
         n: on ? Math.floor((now + 70 - lock.ph) / lock.per) : 0,
-        cut: cut ? cut.at : 0, back: backAt, lift: liftAt, hitN, hitAt, rate });
+        cut: cut ? cut.at : 0, back: backAt, lift: liftAt, hitN, hitAt, rate, half: on && feel != null && feel >= 0.75 });
     };
     // Moments in the music, from each new set of bands (b; their mean is the level: 60 dB from 0 to 1), at the
     // performance.now() time they came (about 70 ms after the sound is heard):
     // - a cut-out (the band stops for a moment, as at the end of a chorus): the level 12 dB or more under the top of
-    //   the last 2 s in two sets running, from near that top (within 6 dB) 100-300 ms before; it ends with the sound
+    //   the last 2 s in two sets running, after a steady sound (within 6 dB of that top in 70% of the sets 100-450 ms
+    //   before: staccato chords or a lone kick drop as far between their hits, but aren't steady); it ends with the sound
     //   back (within 8 dB of that top: backAt), or after 1.2 s without (a quiet part, not a cut-out). The music thinning
     //   out or fading away doesn't fall that fast;
     // - a lift (a louder part lands, as a chorus after a verse): the last 330 ms 4 dB or more over the 4 s before,
@@ -1890,8 +1891,10 @@
       const top = (a, z) => { let m = 0; for (const [t, v] of lvs) if (t >= now - a && t < now - z && v > m) m = v; return m; };
       const mean = (a, z) => { let m = 0, n = 0; for (const [t, v] of lvs) if (t >= now - a && t < now - z) { m += v; n++; } return n ? m / n : 0; };
       if (!cut) {
-        const tp = top(2000, 100), n = lvs.length;
-        if (tp > 0.2 && n > 2 && lv <= tp - 12 * DB && lvs[n - 2][1] <= tp - 12 * DB && top(300, 100) >= tp - 6 * DB) cut = { at: now, top: tp };
+        const tp = top(2000, 100), n = lvs.length; // (2 s heard first)
+        let near = 0, all = 0;
+        for (const [t, v] of lvs) if (t >= now - 450 && t < now - 100) { all++; if (v >= tp - 6 * DB) near++; }
+        if (tp > 0.2 && lvs[0][0] <= now - 2000 && lv <= tp - 12 * DB && lvs[n - 2][1] <= tp - 12 * DB && all && near >= 0.7 * all) cut = { at: now, top: tp };
       } else if (lv >= cut.top - 8 * DB) { cut = null; backAt = now; }
       else if (now - cut.at > 1200) cut = null;
       const r = env.length && env[env.length - 1][0] === now ? hit(now, now) : 0;
@@ -2756,17 +2759,19 @@
     }
 
     // Moves on moments of the music heard (listenerOf: moments; with the Beat on, as the song plays, not in a drawn
-    // moment), on top of the style's own:
+    // moment), on top of the style's own; as the beat look, none but cut-outs in a ballad (drive under 0.15) and under
+    // 0.5 softer (half the kicks, line changes zoom), and the kicks within the room the fit leaves for the beat (8% at
+    // most):
     // - a cut-out: the words vanish as the music stops (at most 0.9 s, then they fade back: a quiet part, not a
     //   cut-out), and slam back (big, in the light tint) as it hits again;
     // - a lift (a louder part landing): the block kicks;
     // - hard hits after a line is sung: from 400 ms after its last word (a held one let go) until the next block, in
     //   a gap under a music break's 4 s, each hard hit takes the next word (row, for a style that leaves by rows) in
     //   reading order, the style's own way; more at a time (40 ms apart) when far fewer hits are likely before the
-    //   next block (at the rate they came lately); what is left goes with the line change. Not in a ballad (drive
-    //   under 0.15);
-    // - a line change on the beat: with the beat found (on the half beats of a beat folded to every other one), on
-    //   the last beat 90-520 ms before the next block (and 400 ms or more into this one) the block goes at once (a
+    //   next block (at the rate they came lately); what is left goes with the line change. Only while hard hits come
+    //   a second or more (a lone snare in a chorus doesn't take a word);
+    // - a line change on the beat: with the beat found (on the half beats when they hit nearly as hard as the beats), on
+    //   the last beat 90-520 ms before the next block (and 400 ms or more after its last word is sung) the block goes at once (a
     //   whip, a slam or a zoom, by the block; calm styles zoom), so the next comes in on the beat (an area the block
     //   moves on from doesn't hand it over word by word then); a block that starts within 100 ms of a beat lands with
     //   a kick. Not into a music break (its moves do that).
@@ -2775,33 +2780,39 @@
     const exited = new WeakMap(); // blocks that went on the beat: when (drawn time)
     const nextBlock = (ch, ci) => { let j = ci + 1; while (j < ch.length && !ch[j].n) j++; return j < ch.length ? ch[j] : null; };
     const kick = (age, k, len = 90) => (age >= 0 && age < len * 5 ? k * Math.exp(-age / len) : 0);
-    const stepOf = snd => (snd.per >= 640 ? snd.per / 2 : snd.per);
-    function exitOf(st, ms, snd, ch, nowP) {
+    const stepOf = snd => (snd.half ? snd.per / 2 : snd.per);
+    // (sung: when the block's last word is sung, a held one let go, and 400 ms on)
+    const sungOf = st => Math.max(...st.items.map(it => (it.hold ? it.holdEnd : it.t + 400)));
+    function exitOf(st, ms, snd, ch, nowP, soft) {
       const nb = ch[st.ci + 1];
       if (!snd.per || !nb || !nb.n || st.brk) return null; // (an empty line next: a music break, or the block's end)
       const step = stepOf(snd), pNext = nowP + (nb.t - ms), tb = snd.ph + Math.floor((pNext - 90 - snd.ph) / step) * step;
-      if (pNext - tb > 520 || tb <= nowP + (st.t0 - ms) + 400) return null;
-      const r = hash(`${st.t0}\0exit`) % 3, kind = st.S.energy === "calm" ? "zoom" : ["whip", "slam", "zoom"][r];
+      if (pNext - tb > 520 || tb <= nowP + (Math.max(st.t0 + 400, sungOf(st)) - ms)) return null;
+      const r = hash(`${st.t0}\0exit`) % 3, kind = soft || st.S.energy === "calm" ? "zoom" : ["whip", "slam", "zoom"][r];
       return { t: ms + (tb - nowP), d: Math.min(pNext - tb, 260), kind, dir: r === 1 ? 1 : -1 };
     }
     // { hide, zoom, dx, alpha, flash, leave: Map(item -> drawn time it leaves), kind } for block st at ms.
     function liveMove(st, ms, snd, ch, inBreak) {
       const mv = { hide: false, zoom: 1, dx: 0, alpha: 1, flash: false, leave: null, kind: null }, nowP = performance.now();
-      // cut-outs and lifts
+      // as the beat look: softer in calm music, and but for cut-outs none in a ballad; kicks within the room the fit
+      // leaves for the beat
+      const d = driveOf(snd), soft = d < 0.5, room = beatMost(st.S, st.beatK) * (soft ? 0.5 : 1);
+      // cut-outs (even in a ballad: a steady sound stopping dead is clear in any song) and lifts
       if (snd.cut) {
         const age = nowP - snd.cut;
         if (age < 900) { mv.hide = true; return mv; }
         mv.alpha = clamp01((age - 900) / 300);
       }
       const back = nowP - snd.back;
-      if (back >= 0 && back < 260) { mv.zoom *= 1 + 0.16 * Math.pow(1 - back / 260, 3); mv.flash = back < 110; }
-      mv.zoom *= 1 + kick(nowP - snd.lift, 0.1, 110);
+      if (back >= 0 && back < 260) { mv.zoom *= 1 + room * Math.pow(1 - back / 260, 3); mv.flash = back < 110; }
+      if (d < 0.15) return mv;
+      mv.zoom *= 1 + kick(nowP - snd.lift, room * 0.75, 110);
       if (st.ci == null || inBreak || st.brk) return mv;
       const nb = nextBlock(ch, st.ci);
       // hard hits take the words
-      const from = Math.max(...st.items.map(it => (it.hold ? it.holdEnd : it.t + 400))), to = nb ? nb.t - 60 : -Infinity;
+      const from = sungOf(st), to = nb ? nb.t - 60 : -Infinity;
       if (st.tail && ms < from - 100) st.tail = null; // (played back to before it)
-      if (to - from >= 500 && ms >= from && ms < to && (snd.drive ?? 0.5) >= 0.15) {
+      if (to - from >= 500 && ms >= from && ms < to && (snd.rate || 0) >= 1) {
         let T = st.tail;
         if (!T) {
           const order = st.items.slice().sort((a, b) => (a.row ?? 0) - (b.row ?? 0) || a.cx - b.cx);
@@ -2818,13 +2829,13 @@
       }
       if (st.tail && st.tail.left.size) { mv.leave = st.tail.left; mv.kind = leaveKind(st.name, st.S); }
       // the line change on the beat (worked out until it starts, then kept)
-      if (!(st.exit && ms >= st.exit.t)) st.exit = exitOf(st, ms, snd, ch, nowP);
+      if (!(st.exit && ms >= st.exit.t)) st.exit = exitOf(st, ms, snd, ch, nowP, soft);
       const ex = st.exit;
       if (ex && ms >= ex.t) {
         const e = Math.min(1, (ms - ex.t) / ex.d);
         if (e >= 1) { exited.set(ch[st.ci], ex.t); mv.hide = true; return mv; }
         if (ex.kind === "whip") { mv.dx += ex.dir * st.W * 0.45 * e * e; mv.alpha *= 1 - e * e; }
-        else if (ex.kind === "slam") { mv.zoom *= 1 + 0.12 * e; mv.alpha *= 1 - e; mv.flash = mv.flash || e < 0.3; }
+        else if (ex.kind === "slam") { mv.zoom *= 1 + room * e; mv.alpha *= 1 - e; mv.flash = mv.flash || e < 0.3; }
         else { mv.zoom *= 1 - 0.35 * e * e; mv.alpha *= 1 - e * e; }
       }
       // landing on a beat (decided as the block starts)
@@ -2835,7 +2846,7 @@
           if (Math.abs(tb - p0) <= 100) st.land = st.t0 + Math.max(0, tb - p0);
         }
       }
-      if (st.land != null) mv.zoom *= 1 + kick(ms - st.land, 0.08, 70);
+      if (st.land != null) mv.zoom *= 1 + kick(ms - st.land, room * 0.75, 70);
       return mv;
     }
     // A look moved by the music: leaving (from mv.leave), faded, in the light tint.

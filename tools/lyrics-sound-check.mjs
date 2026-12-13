@@ -1,4 +1,5 @@
-// Checks the sound memory of lyricsengine.js in node: a made-up sound played into the listener for a whole song is
+// Checks the sound memory of lyricsengine.js in node (and the moments it hears: cut-outs, hard hits, lifts, the line
+// change on the beat): a made-up sound played into the listener for a whole song is
 // remembered as the song's character, and from its second play it changes the song's cast.
 //   node tools/lyrics-sound-check.mjs
 // The sounds are made up (a 120 BPM kick over a steady bed; a sparse, swelling one), as are the songs. The
@@ -106,4 +107,76 @@ assert.ok(Object.values(sb.cast).flat().some(n => hand.includes(n)), "a sparse s
 assert.notEqual(JSON.stringify(sb.cast), JSON.stringify(plan(b).profile.cast), "with the sound the cast differs from without (no audio: no memory)");
 // An area that doesn't hear the sound ignores the memory.
 assert.equal(plan(b).profile.sound, null);
+
+// Moments in the music (listenerOf: moments): made-up bands, 30 sets a second, into a fresh listener.
+function moments(sound, ms) {
+  const sp = { left: new Float32Array(64), right: new Float32Array(64) }, L = listenerOf(() => sp), ev = { cuts: [], backs: [], lifts: 0, hits: 0 };
+  let last = null;
+  for (let t = 0; t <= ms; t += 1000 / 30) {
+    const b = sound(t);
+    for (let i = 0; i < 64; i++) sp.left[i] = sp.right[i] = Math.min(1, Math.max(0, b[i] + 0.01 * noise()));
+    const o = L.at(2e6 + t);
+    if (last && o.cut && o.cut !== last.cut) ev.cuts.push(Math.round(t));
+    if (last && o.back !== last.back) ev.backs.push(Math.round(t));
+    if (last && o.lift !== last.lift) ev.lifts++;
+    if (last && o.hitN !== last.hitN) ev.hits++;
+    last = o;
+  }
+  return ev;
+}
+const bed = (t, k = 0.55) => Array.from({ length: 64 }, (_, i) => k + 0.05 * Math.sin(t / 97 + i));
+// A full, steady sound that stops dead twice (20 dB, 560 and 390 ms; as at the end of a chorus): two cut-outs, each
+// seen within 100 ms and over as the sound is back.
+const stops = [[20000, 560], [21000, 390]];
+const ev1 = moments(t => (stops.some(([a, l]) => t >= a && t < a + l) ? bed(t, 0.55 - 20 / 60) : bed(t)), 30000);
+console.log("cut-outs:", JSON.stringify(ev1));
+assert.equal(ev1.cuts.length, 2, "two cut-outs");
+stops.forEach(([a, l], k) => {
+  assert.ok(ev1.cuts[k] >= a && ev1.cuts[k] <= a + 100, "seen as the sound stops");
+  assert.ok(ev1.backs[k] >= a + l && ev1.backs[k] <= a + l + 70, "over as it is back");
+});
+// Staccato chords (120 ms of a full sound every 500 ms, quiet between), a lone loud kick, a fade-out over 6 s: none.
+const stacc = moments(t => bed(t, t % 500 < 120 ? 0.6 : 0.15), 30000);
+const kick = moments(t => Array.from({ length: 64 }, (_, i) => (i < 20 ? 0.15 + 0.75 * Math.exp(-(t % 600) / 60) : 0.1)), 30000);
+const fade = moments(t => bed(t, t < 20000 ? 0.55 : Math.max(0, 0.55 - (t - 20000) / 6000 * 0.55)), 30000);
+console.log("staccato:", JSON.stringify(stacc.cuts), "kick:", JSON.stringify(kick.cuts), "fade:", JSON.stringify(fade.cuts));
+assert.equal(stacc.cuts.length + kick.cuts.length + fade.cuts.length, 0, "staccato, a lone kick and a fade aren't cut-outs");
+// Hard hits: the driving kick and its off-beat hat give one each (4 a second), a steady bed none.
+const dh = moments(driving, 20000), sh = moments(t => bed(t), 20000);
+console.log("hard hits in 20 s: driving", dh.hits, "steady", sh.hits);
+assert.ok(dh.hits >= 70 && dh.hits <= 82, "a hard hit on each kick and hat");
+assert.equal(sh.hits, 0, "a steady sound has no hard hits");
+// A louder part landing (the bed 6 dB up, with a kick): one lift.
+const lift = moments(t => (t < 15000 ? bed(t, 0.35) : bed(t, 0.45).map((v, i) => v + (i < 8 ? 0.4 * Math.exp(-(t - 15000) / 80) : 0))), 25000);
+console.log("lifts:", lift.lifts);
+assert.equal(lift.lifts, 1, "a louder part lands once");
+
+// The line change on the beat waits for the line to be sung: a driving song whose lines' last words come late (2.7
+// s into 3 s lines) never loses a word before it has been sung for 400 ms; lines sung early go on a beat before the
+// next one.
+{
+  const P = new Proxy(function () {}, { get: (t, k) => (k === "measureText" ? s => ({ width: String(s).length * 10, actualBoundingBoxAscent: 8, actualBoundingBoxDescent: 2, actualBoundingBoxLeft: 0, actualBoundingBoxRight: String(s).length * 10 }) : k === Symbol.toPrimitive ? () => 0 : k === "fillText" ? () => { drawn++; } : P), set: () => true, apply: () => P });
+  globalThis.CanvasRenderingContext2D.prototype = P;
+  let drawn = 0, ms = 0;
+  const lineOf = d => ({ w: "made up words here now", d });
+  const late = [0, 600, 1200, 1900, 2700], early = [0, 250, 500, 750, 1000];
+  for (const [d, name] of [[late, "late"], [early, "early"]]) {
+    const song = { playing: true, title: "Beat " + name, artist: "Test Artist", sync: "LINE_SYNCED", words: "lrclib", lines: Array.from({ length: 30 }, (_, i) => ({ t: 12000 + i * 3000, ...lineOf(d) })) };
+    const sp = { left: new Float32Array(64), right: new Float32Array(64) }, r = renderer({ size: 56, audio: () => sp }, () => song, () => ms);
+    const realNow = performance.now, T0 = 3e6;
+    let early0 = 0, gone = 0;
+    try {
+      for (let t = 0; t < 100000; t += 1000 / 60) {
+        ms = t; performance.now = () => T0 + t;
+        const b = driving(t); for (let i = 0; i < 64; i++) sp.left[i] = sp.right[i] = b[i];
+        drawn = 0; r.draw(P, 1920, 1080);
+        const into = (t - 12000) % 3000;
+        if (t > 40000 && t < 99000 && drawn === 0) { if (into < d[4] + 400) early0++; else gone++; }
+      }
+    } finally { performance.now = realNow; }
+    console.log(`lines sung ${name}: hidden before sung ${early0} frames, gone on the beat ${gone} frames`);
+    assert.equal(early0, 0, "no line goes before it is sung");
+    if (name === "early") assert.ok(gone > 0, "a line sung early goes on a beat before the next");
+  }
+}
 console.log("all checks passed");
