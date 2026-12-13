@@ -303,7 +303,8 @@ the map's (the median of the last 16 beats, once 8 agree within 60 ms and it's u
 position and the sound can be tens of ms apart. Without the sound, or before the beat locks, it goes by Spotify's
 position alone. Songs without a map look exactly as before (checked frame by frame in every style).
 
-The file: `%APPDATA%\LAIOWallpaper\song-maps\<key>.json`, read as the song starts (SongMaps.cs). The key is the first
+The file: `%APPDATA%\LAIOWallpaper\song-maps\<key>.json`, read as the song starts, and looked for again every 10 s
+while it has none, so a map made as it plays comes in within half a minute (SongMaps.cs). The key is the first
 10 hex digits of the SHA-256 of the song's Spotify URI; the log says it as each song starts ("song feed: song map
 none (key ...)"), so neither the name nor the URI shows anywhere. Maps are the user's own and stay out of git.
 

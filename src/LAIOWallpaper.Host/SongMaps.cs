@@ -9,7 +9,7 @@ namespace LAIOWallpaper.Host;
 /// the song's own clock (ms of audio), for lyrics moves that land on those moments (lyricsengine.js, "Song maps" in
 /// docs/lyrics-styles.md). One file per song in %APPDATA%\LAIOWallpaper\song-maps, named by the song's key: the first
 /// 10 hex digits of the SHA-256 of its Spotify URI (so neither the name nor the URI shows in a file name or the log).
-/// Read once per song as it starts; a file that doesn't parse is taken as none.
+/// Read as a song starts, and again every 10 s while it has none (SongFeed); a file that doesn't parse is taken as none.
 /// </summary>
 internal static class SongMaps
 {

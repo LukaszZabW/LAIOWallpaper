@@ -44,8 +44,9 @@ internal sealed class SongFeed : IDisposable
     static readonly TimeSpan RetryAfter = TimeSpan.FromSeconds(25);
     string trackUri = "";       // the song's Spotify id, when the source sends it: another version of a song with the
                                 // same title and artist is another song (its lyrics and times differ)
-    string mapFor = "";         // the song (URI) the map was looked up for, and its map (SongMaps; null: none)
-    JsonObject? songMap;
+    string mapFor = "";         // the song (URI) the map was looked up for, and its map (SongMaps; null: none), and
+    JsonObject? songMap;        // when it was last looked for (a song without one is looked again every 10 s, so a
+    DateTime mapAt;             // map made while it plays comes in on the extension's next event)
     string? coverUrl;           // the song's cover (CoverColors.UrlOf), the one being read, and one that couldn't be
     string? coverReading;       // read and when (tried again after a minute)
     string? coverFailed;
@@ -274,11 +275,13 @@ internal sealed class SongFeed : IDisposable
         anchor = at;
         // (a new song the source sends no URI for has no map: the URI kept is the last song's)
         if (newSong && uri.Length == 0) { mapFor = ""; songMap = null; }
-        else if (trackUri != mapFor)
+        else if (trackUri != mapFor || songMap == null && trackUri.Length > 0 && DateTime.UtcNow - mapAt > TimeSpan.FromSeconds(10))
         {
-            mapFor = trackUri;
+            bool again = trackUri == mapFor;
+            mapFor = trackUri; mapAt = DateTime.UtcNow;
             songMap = SongMaps.Load(trackUri, out var mapError);
-            Log.Write($"song feed: song map {(songMap != null ? "found" : mapError != null ? $"unreadable ({mapError})" : "none")} (key {SongMaps.KeyOf(trackUri)})");
+            if (!again || songMap != null) // (a broken file: said once, as the song starts)
+                Log.Write($"song feed: song map {(songMap != null ? "found" : mapError != null ? $"unreadable ({mapError})" : "none")} (key {SongMaps.KeyOf(trackUri)})");
         }
         if (songMap != null) last["map"] = songMap.DeepClone();
         Cover(last, Str("albumArt"));
