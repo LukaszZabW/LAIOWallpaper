@@ -126,10 +126,17 @@ It follows the loudness over seconds, so it never pulses. The beat is separate:
   bumps alone now and then a few pulses; after the drums stop it keeps going for about 3 s.
 - **Showing it**: the newest word on screen (the last to land) kicks a little (up to 8%) and turns to an outline for a
   moment: its fill (all the style draws) fades out over 90 ms and comes back over 650 ms while an outline in its
-  colour shows; once a bar (every 4th beat) with a Subtle beat, every 2nd with Strong; loud styles most,
+  colour shows; once a bar (every 4th beat), every 2nd with a Strong beat on driving music; loud styles most,
   calm ones barely, a held word hardest, the outline style and those with text on a band or tape (ribbon, typewriter) only kick (`beatHollow: false`). (A glow of the tint on
   the beat was tried first and taken out.) A text area's **Beat** setting: Off, Subtle (default) or Strong
   (`"beat": "off"|"strong"`); the fit leaves room for the biggest kick.
+- **Slow and calm songs get less**: the listener rates how driving the music is (`drive`, 0-1): the tempo it feels
+  like (the beat found, doubled when the half beats hit nearly as hard as the beats, since a 136 BPM song is found at
+  68) from 75 BPM (0) to 120 (1), and how often it hits hard (3x the usual onset, over the last 6 s) from 0.3 a second
+  (0) to 1.5 (1), half each, eased over a few seconds (Strong counts 0.3 more). Under 0.15 (a ballad) there is no
+  beat look and a music break keeps its line until the singing is near; under 0.5 the beat look comes every 8th beat
+  and softer; under 0.45 a break moves every other bar and its words fade where they are. On the recorded songs: a
+  calm 82 BPM stretch 0.14-0.28, a busier one 0.6-0.8, a 136 BPM song about 0.9.
 
 An earlier beat kick (the whole line growing 3% on every bass hit) was taken out as too much; this one follows the
 tempo instead of every hit, is subtle by default, and can be turned off on its own.

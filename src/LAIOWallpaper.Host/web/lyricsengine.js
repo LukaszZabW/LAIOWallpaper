@@ -1289,7 +1289,7 @@
     if (typeof get !== "function") return null;
     if (listeners.has(get)) return listeners.get(get);
     let last = -1, slow = 0, top = 0, heard = 0, out = { loud: 0, beat: 0 };
-    let sig = -1, prevB = null, env = [], lastEst = -1e9, hist = [], lock = null, last1 = null;
+    let sig = -1, prevB = null, env = [], lastEst = -1e9, hist = [], lock = null, last1 = null, drive = 0.5, feel = null;
     const WIN = 8000, N = WIN / 10, TOL = 0.05, C0 = 3, S0 = 2.5, SH = 0.45;
     const fold = per => { while (per < 500) per *= 2; while (per >= 1000) per /= 2; return per; };
     // The last 8 s, ready to ask: how much does it repeat after lag (10 ms steps, fractional), and how much of it lands
@@ -1408,14 +1408,14 @@
         prevB = b;
         while (env.length && now - env[0][0] >= WIN) env.shift();
       }
-      if (now - lastEst >= 500) { lastEst = now; track(now); }
+      if (now - lastEst >= 500) { lastEst = now; track(now); drive += (driveNow(now) - drive) * 0.12; }
       let beat = 0;
       const on = lock && lock.c >= 0.5 && slow >= 0.004;
       if (on) {
         const y = ((now + 70 - lock.ph) % lock.per + lock.per) % lock.per;
         beat = Math.exp(-y / 110) * clamp01((lock.c - 0.45) / 0.25);
       }
-      return (out = { loud: x * x * clamp01(heard / 8000), beat, bpm: on ? Math.round(60000 / lock.per) : 0, conf: lock ? lock.c : 0,
+      return (out = { loud: x * x * clamp01(heard / 8000), beat, bpm: on ? Math.round(60000 / lock.per) : 0, conf: lock ? lock.c : 0, drive,
         playing: slow >= 0.004, per: on ? lock.per : 0, ph: on ? lock.ph - 70 : 0,
         n: on ? Math.floor((now + 70 - lock.ph) / lock.per) : 0 });
     };
@@ -1426,6 +1426,24 @@
       let top = 0; for (const [t, v] of env) if (t >= a && t <= b && v > top) top = v;
       const vs = env.map(e => e[1]).sort((x, y) => x - y), med = vs[vs.length >> 1];
       return top / Math.max(1e-6, med);
+    };
+    // How driving the music is (0-1): the tempo it feels like (the beat found, twice that when the half beats hit
+    // nearly as hard as the beats: a 136 BPM song is found at 68) from 75 BPM (0) to 120 (1), and how often it hits
+    // hard (3 times the usual onset or more, in 125 ms steps over the last 6 s) from 0.3 a second (0) to 1.5 (1), half
+    // each; with no beat found, the hits alone, a little less. Eased over a few seconds (drive). On the recorded songs:
+    // an 82 BPM song about 0.2-0.5, a 136 BPM one about 0.9.
+    const driveNow = now => {
+      if (env.length < 40 || slow < 0.004) return drive;
+      let hard = 0;
+      for (let a = now - 6000; a < now; a += 125) if (hit(a, a + 125) >= 3) hard++;
+      const busy = clamp01((hard / 6 - 0.3) / 1.2);
+      if (!(lock && lock.c >= 0.5)) return 0.85 * busy;
+      let on = 0, off = 0;
+      for (let j = 1; j <= 8; j++) { const b = lock.ph + (Math.floor((now - lock.ph) / lock.per) - j) * lock.per; on += hit(b - 60, b + 60); off += hit(b + lock.per / 2 - 60, b + lock.per / 2 + 60); }
+      const r = off / Math.max(1e-6, on);
+      feel = feel == null ? r : feel + (r - feel) * 0.3;
+      const bpm = 60000 / lock.per * (feel >= 0.75 ? 2 : 1);
+      return 0.5 * clamp01((bpm - 75) / 45) + 0.5 * busy;
     };
     const L = { at, hit, debug: () => ({ slow, top, lock: lock && { ...lock }, est: last1 && { ...last1 } }) };
     listeners.set(get, L);
@@ -1963,7 +1981,7 @@
         let a;
         const ev = B && lastEvent(B, it, ms);
         if (!ev) a = look(sx, it, ms);
-        else if (ev.out) { it = ev.base; const a0 = look(sx, it, ms); a = a0 && leaveLook(a0, it, ms, ev.t, st.brk.kind); }
+        else if (ev.out) { it = ev.base; const a0 = look(sx, it, ms); a = a0 && leaveLook(a0, it, ms, ev.t, st.brk.state.kind); }
         else { it = ev.again; a = look(sx, it, ms); } // back: the word again, its entrance from then
         if (!a) continue;
         paintItem(ctx, sx, it, it.word === newest ? onBeat(a, it, ms, env, bk) : a, ms, snd);
@@ -1972,12 +1990,17 @@
       return true;
     }
     // How far into its beat look the newest word is (0-1): only on the beats it takes, by the listener's grid.
+    // How much the music drives it (snd.drive, 0-1; Strong counts 0.3 more): under 0.15 (a ballad) none; under 0.5
+    // every 8th beat; then once a bar (Strong: every 2nd beat from 0.7); and gentler the calmer it is.
+    const driveOf = snd => clamp01((snd.drive ?? 0.5) + (BEAT === 2 ? 0.3 : 0));
     function beatEnv(snd) {
       if (!BEAT || !snd.per) return 0;
-      const every = BEAT === 1 ? 4 : 2;
+      const d = driveOf(snd);
+      if (d < 0.15) return 0;
+      const every = d < 0.5 ? 8 : BEAT === 2 && d >= 0.7 ? 2 : 4;
       if (((snd.n % every) + every) % every) return 0;
       const y = performance.now() - snd.ph - snd.n * snd.per;
-      return y < 0 ? 0 : y < 90 ? y / 90 : Math.max(0, 1 - (y - 90) / 650);
+      return (0.45 + 0.55 * clamp01((d - 0.15) / 0.6)) * (y < 0 ? 0 : y < 90 ? y / 90 : Math.max(0, 1 - (y - 90) / 650));
     }
     // On the beat: a word that has landed kicks a little and turns to an outline for a moment (its fill fades out and
     // back); calm styles less, a held word kicks most.
@@ -2081,7 +2104,10 @@
         const shown = st.items.filter(it => { const a = look(sx, it, br.bs); return a && (a.alpha ?? 1) > 0.05; });
         const groups = st.S.leaveRows ? [...new Set(shown.map(it => it.row))].map(r => shown.filter(it => it.row === r)) : shown.map(it => [it]);
         for (let i = groups.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [groups[i], groups[j]] = [groups[j], groups[i]]; }
-        br.state = { st: sx, rnd, order: groups, on: groups.slice(), off: [], ev: new Map(), ln: null, lastAt: -Infinity, done: false, back: null, moves: 0, cur: new Map() };
+        // A calm song (drive under 0.45) moves every other bar, and its words fade where they are rather than leave
+        // the style's own way; a ballad (under 0.15) keeps the line until the singing is near, then fades it.
+        const d = driveOf(snd);
+        br.state = { kind: d < 0.45 ? "fade" : br.kind, pace: d < 0.15 ? 0 : d < 0.45 ? 2 : 1, bars: 0, st: sx, rnd, order: groups, on: groups.slice(), off: [], ev: new Map(), ln: null, lastAt: -Infinity, done: false, back: null, moves: 0, cur: new Map() };
       }
       const B = br.state;
       if (B.done) return B;
@@ -2129,11 +2155,12 @@
           const top = B.slot.indexOf(Math.max(...B.slot));
           if (B.seen < m || B.best == null || B.best >= m) B.best = B.seen < m ? 0 : top;
           else if (B.slot[top] > B.slot[B.best] * 1.1) B.best = top;
-          if (slot(B.ln) === B.best || t >= br.be - 2 * step) act(t);
+          if (t >= br.be - 2 * step) act(t);
+          else if (slot(B.ln) === B.best && B.pace && B.bars++ % B.pace === 0) act(t);
         }
       } else if (ms >= br.bs + 200) {
         const since = ms - Math.max(B.lastAt, br.bs);
-        if (since >= 900 && ear.hit(nowP - 120, nowP) >= 3 || since >= 2400 || ms >= br.be - 2 * step) act(ms - 60);
+        if (ms >= br.be - 2 * step || B.pace && (since >= 900 * B.pace && ear.hit(nowP - 120, nowP) >= 3 || since >= 2400 * B.pace)) act(ms - 60);
       }
       return B;
     }
