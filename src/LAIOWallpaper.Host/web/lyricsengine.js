@@ -1924,8 +1924,7 @@
   //      colors (hex tints for songs to take one of; white ones are left out), audio() (the sound, for
   //      listenerOf; none: no sound effects), styles (names to mix), mix ("line": a style per line, "song": one per song),
   //      held ("off" | "big"; else normal), beat ("off" | "strong"; else subtle), breaks ("off" | "leave"; else words leave
-  //      and come back), cover (false: no tints from the song's cover), lead (ms, or a function giving it: how far
-  //      nowMs() runs ahead of the sound, "Show early"; for song maps) }
+  //      and come back), cover (false: no tints from the song's cover) }
   // getSong(): { playing, title, artist, sync, lines: [{t, w}] }; nowMs(): the song position to draw.
   function renderer(o, getSong, nowMs) {
     const given = (o.colors || []).map(c => String(c).toUpperCase()).join() === OLD_COLORS ? [] : o.colors || [];
@@ -2660,13 +2659,6 @@
       if (!song || !song.playing || !Array.isArray(song.lines) || !song.lines.length) return false;
       const ch = planOf(song).chunks;
       if (!ch[ci] || !ch[ci].n) return false;
-      // (song maps: a block that went on the beat is gone; in a stop, nothing shows)
-      const M = mapOf(song);
-      if (M) {
-        const off = leadOf() + align.shift, am = nowMs() - off, S = styles[ch[ci].style] || {};
-        if (exitOf(M, ch, ci, t => t - off, S)) return false;
-        if (M.stops.some(s => am >= s.t && am < s.e)) return true;
-      }
       const k = `${song.title}\0${song.artist}\0${ci}\0${W | 0}x${H | 0}\0${at}\0${how}\0${part || ""}`;
       if (!past || past.k !== k) {
         // the block as this area drew it last (its music break with it), else laid out again
@@ -2718,138 +2710,6 @@
       return any;
     }
 
-    // Song maps (song.map, from the host: SongMaps.cs): a hand-made map of the song playing, on its own clock (ms of
-    // its audio): { v: 1, beat: { t0, per, bar } (a beat at t0 + k per; a bar starts on the beats with k % 4 = bar),
-    // stops: [{ t, len }] (the music stops), hits: [t, ...] (hard, short hits: the "dun dun dun" of a riff), builds:
-    // [{ from, to }] (a build-up into the part at `to`) }. Its moves, on top of the style's own:
-    // - a stop: the words vanish as the music stops, and slam back (big, in the light tint) on the sound after;
-    // - hits: the ones after the block's last word is sung (250 ms on) and before the next block take its words, one
-    //   hit at a time in reading order, the style's own way (more words than hits: the last goes on the last hit); the
-    //   hits while it is sung kick it;
-    // - a build-up: the block swells and shakes more and more, kicking on every beat (every half beat in its last
-    //   bar), and lands with a kick on `to`;
-    // - a line change: on the last beat 90-520 ms before the next block, the block goes at once (a whip, a slam or a
-    //   zoom, by the block; calm styles zoom; not when hits take its words), so the next comes in on the beat (an area the block moves on from
-    //   doesn't hand it over word by word then); a block that starts within 100 ms of a beat lands with a kick. Not
-    //   into a music break (its moves do that).
-    // The map's clock: the drawn position less the area's "Show early" (o.lead), and less how far the beat heard (the
-    // listener's, while locked) falls from the map's: the median of its last 16 beats, once 8 agree within 60 ms and
-    // it is under 150 ms (Spotify's position and the sound can be tens of ms apart; more is a beat heard wrong).
-    const leadOf = typeof o.lead === "function" ? o.lead : () => (Number.isFinite(+o.lead) ? +o.lead : 0);
-    const maps = new WeakMap();
-    function mapOf(song) {
-      const m = song && song.map;
-      if (!m || typeof m !== "object" || m.v !== 1) return null;
-      let M = maps.get(m);
-      if (M) return M;
-      const num = v => (v != null && Number.isFinite(+v) ? +v : null), b = m.beat || {}, per = num(b.per);
-      const list = v => (Array.isArray(v) ? v : []);
-      M = {
-        per: per > 200 && per < 2000 ? per : 0, t0: num(b.t0) ?? 0, bar: (((num(b.bar) ?? 0) % 4) + 4) % 4,
-        stops: list(m.stops).map(s => ({ t: num(s && s.t), e: num(s && s.t) + num(s && s.len) })).filter(s => s.t != null && s.e > s.t).sort((a, b) => a.t - b.t),
-        hits: list(m.hits).flat().map(num).filter(v => v != null).sort((a, b) => a - b),
-        builds: list(m.builds).map(x => ({ a: num(x && x.from), b: num(x && x.to) })).filter(x => x.a != null && x.b > x.a),
-      };
-      maps.set(m, M);
-      return M;
-    }
-    const beatT = (M, k) => M.t0 + k * M.per;
-    const beatK = (M, t) => Math.floor((t - M.t0) / M.per);
-    // The map's clock against the beat heard: per map, the last 16 differences (ms; + the sound is later).
-    const align = { M: null, ds: [], n: null, shift: 0 };
-    function mapShift(M, am0, snd) {
-      if (align.M !== M) Object.assign(align, { M, ds: [], n: null, shift: 0 });
-      if (M.per && snd && snd.per && snd.n !== align.n) {
-        align.n = snd.n;
-        const heard = am0 - (performance.now() - (snd.ph + snd.n * snd.per)); // the beat just shown, on the map's clock
-        const d = heard - beatT(M, Math.round((heard - M.t0) / M.per));
-        align.ds.push(d);
-        if (align.ds.length > 16) align.ds.shift();
-        if (align.ds.length >= 8) {
-          const s = align.ds.slice().sort((a, b) => a - b);
-          const med = s[s.length >> 1];
-          if (s[Math.floor(s.length * 0.75)] - s[Math.floor(s.length / 4)] <= 60 && Math.abs(med) <= 150) align.shift = med;
-        }
-      }
-      return align.shift;
-    }
-    // The next block with words after block ci, or null.
-    const nextBlock = (ch, ci) => { let j = ci + 1; while (j < ch.length && !ch[j].n) j++; return j < ch.length ? ch[j] : null; };
-    // A block's line change: { t (map clock), d, kind } when it goes on a beat before the next block.
-    function exitOf(M, ch, ci, toAm, S) {
-      if (!M.per || !ch[ci + 1] || !ch[ci + 1].n) return null; // (an empty line next: a music break)
-      const nb = ch[ci + 1], Ta = toAm(nb.t), tb = beatT(M, beatK(M, Ta - 90));
-      if (Ta - tb > 520 || tb <= toAm(ch[ci].t) + 400) return null;
-      const r = hash(`${ch[ci].t}\0exit`) % 3, kind = S.energy === "calm" ? "zoom" : ["whip", "slam", "zoom"][r];
-      return { t: tb, d: Math.min(Ta - tb, 260), kind, dir: r === 1 ? 1 : -1 };
-    }
-    // The map's moves for block st at drawn time ms (am: on the map's clock): { hide, zoom, dx, dy, alpha, flash,
-    // leave: Map(item -> drawn time it leaves), kind }.
-    function mapMove(st, ms, am, M, ch, W, H, inBreak) {
-      const mv = { hide: false, zoom: 1, dx: 0, dy: 0, rot: 0, alpha: 1, flash: false, leave: null, kind: null };
-      const toMs = t => t + (ms - am), toAm = t => t - (ms - am);
-      const kick = (age, k, len = 90) => (age >= 0 && age < len * 5 ? k * Math.exp(-age / len) : 0);
-      // stops
-      for (const s of M.stops) {
-        if (am >= s.t && am < s.e) { mv.hide = true; return mv; }
-        const age = am - s.e;
-        if (age >= 0 && age < 260) { mv.zoom *= 1 + 0.16 * Math.pow(1 - age / 260, 3); mv.flash = age < 110; }
-      }
-      // hits: the ones after the block's last word is sung (and before the next block) take its words, the rest kick
-      if (!inBreak && M.hits.length) {
-        const nb = ch[st.ci + 1], end = nb ? toAm(nb.t) - 60 : Infinity, start = toAm(st.t0);
-        const from = toAm(Math.max(...st.items.map(it => it.t ?? -Infinity))) + 250, key = `${Math.round(from / 20)}:${Math.round(end / 20)}`;
-        if (!st.mapLeave || st.mapLeave.key !== key) {
-          const hs = M.hits.filter(h => h >= from && h < end);
-          const order = st.items.slice().sort((a, b) => (a.row ?? 0) - (b.row ?? 0) || a.cx - b.cx);
-          const groups = st.S.leaveRows ? [...new Set(order.map(it => it.row))].map(rw => order.filter(it => it.row === rw)) : byWord(order);
-          const G = groups.length, N = hs.length, at = new Map();
-          if (N) groups.forEach((g, i) => { const j = G >= N ? Math.min(N - 1, Math.floor(i * N / G)) : i; for (const it of g) at.set(it, hs[j]); });
-          st.mapLeave = { key, at };
-        }
-        if (st.mapLeave.at.size) { mv.leave = new Map([...st.mapLeave.at].map(([it, h]) => [it, toMs(h)])); mv.kind = leaveKind(st.name, st.S); }
-        for (let j = 0; j < M.hits.length; j++) {
-          const h = M.hits[j];
-          if (h < start || h >= from || am < h) continue;
-          const k = kick(am - h, 0.05, 80);
-          if (k) { mv.zoom *= 1 + k; mv.rot += (j % 2 ? 1 : -1) * k * 0.15; }
-        }
-      }
-      // build-ups
-      for (const x of M.builds) {
-        if (am >= x.a && am < x.b) {
-          const p = (am - x.a) / (x.b - x.a), amp = Math.min(W, H) * 0.012 * p * p;
-          mv.zoom *= 1 + 0.06 * p;
-          mv.dx += amp * noise(ms, 35, 3); mv.dy += amp * noise(ms, 35, 7);
-          if (M.per) {
-            const step = x.b - am <= 4 * M.per ? M.per / 2 : M.per, k = Math.floor((am - M.t0) / step), tb = M.t0 + k * step;
-            mv.zoom *= 1 + kick(am - tb, 0.015 + 0.05 * p, 70);
-          }
-        }
-        mv.zoom *= 1 + kick(am - x.b, 0.1, 110);
-      }
-      // line changes on the beat
-      if (!inBreak && M.per && st.ci != null) {
-        const ex = !mv.leave && exitOf(M, ch, st.ci, toAm, st.S); // (hits taking the words: they go with those)
-        if (ex && am >= ex.t) {
-          const e = Math.min(1, (am - ex.t) / ex.d);
-          if (e >= 1) { mv.hide = true; return mv; }
-          if (ex.kind === "whip") { mv.dx += ex.dir * W * 0.45 * e * e; mv.alpha *= 1 - e * e; }
-          else if (ex.kind === "slam") { mv.zoom *= 1 + 0.12 * e; mv.alpha *= 1 - e; mv.flash = mv.flash || e < 0.3; }
-          else { mv.zoom *= 1 - 0.35 * e * e; mv.alpha *= 1 - e * e; }
-        }
-        const T0a = toAm(st.t0), kb = Math.round((T0a - M.t0) / M.per);
-        if (Math.abs(beatT(M, kb) - T0a) <= 100) mv.zoom *= 1 + kick(am - Math.max(T0a, beatT(M, kb)), 0.08, 70);
-      }
-      return mv;
-    }
-    // A look moved by the map: leaving (from mv.leave), faded, in the light tint.
-    function mapLook(a, it0, it, ms, mv) {
-      if (mv.leave && mv.leave.has(it0)) { a = leaveLook(a, it, ms, mv.leave.get(it0), mv.kind); if (!a) return null; }
-      if (mv.alpha < 1 || mv.flash) a = { ...a, alpha: (a.alpha ?? 1) * mv.alpha, ...(mv.flash ? { color: "flash" } : {}) };
-      return a;
-    }
-
     // Draws the line playing into ctx (W x H). Returns whether anything was drawn.
     function draw(ctx, W, H, msOverride, part) {
       // The sound: in loud parts words lean to the tint; the beat. Heard on every frame, words or not,
@@ -2872,14 +2732,6 @@
       const sx = B ? B.st : st;
       // (a line on past its end, as through a music break, keeps the block where it ended: the fit only covers 0-1)
       const b = blockAt(st, Math.min(1, (ms - st.t0) / Math.max(1, st.t1 - st.t0)), ms);
-      const song = getSong(), M = mapOf(song);
-      let mv = null;
-      if (M) {
-        const am0 = ms - leadOf();
-        mv = mapMove(st, ms, am0 - mapShift(M, am0, snd), M, planOf(song).chunks, W, H, !!B || curGap);
-        if (mv.hide) return true;
-        b.zoom *= mv.zoom; b.dx += mv.dx; b.dy += mv.dy; b.rot += mv.rot;
-      }
       ctx.save();
       ctx.translate(W / 2 + st.jx + b.dx, H / 2 + st.jy + b.dy); ctx.rotate(st.tilt + b.rot);
       ctx.scale(b.zoom * st.fit, b.zoom * st.fit);
@@ -2891,11 +2743,10 @@
       if (env) for (const it of st.items) if (it.t <= ms - 120 && it.t >= nt) { nt = it.t; newest = it.word; }
       for (let it of st.items) {
         let a;
-        const it0 = it, ev = B && lastEvent(B, it, ms);
+        const ev = B && lastEvent(B, it, ms);
         if (!ev) { if (B) it = stayTo(it, st.t1, sx.t1); a = look(sx, it, ms); }
         else if (ev.out) { it = stayTo(ev.base, st.t1, sx.t1); const a0 = look(sx, it, ms); a = a0 && leaveLook(a0, it, ms, ev.t, st.brk.state.kind); }
         else { it = ev.again; a = look(sx, it, ms); } // back: the word again, its entrance from then
-        if (a && mv) a = mapLook(a, it0, it, ms, mv);
         if (!a) continue;
         paintItem(ctx, sx, it, it.word === newest ? onBeat(a, it, ms, env, bk) : a, ms, snd);
       }
@@ -3135,7 +2986,7 @@
       // The line playing's layout, for tests: { style, pace, t0, t1, times: [t...], held: [[text, ms held]...], reach: [x, y], fit, center }.
       info(W, H) {
         const st = current(W, H);
-        return st && { map: align.M ? { shift: Math.round(align.shift), heard: align.ds.length } : null, style: st.name, pace, t0: st.t0, t1: st.t1, times: st.items.map(it => it.t), held: st.items.filter(it => it.hold).map(it => [it.text, it.hold.end - it.hold.t]), reach: st.reach, fit: st.fit, center: [W / 2 + st.jx, H / 2 + st.jy],
+        return st && { style: st.name, pace, t0: st.t0, t1: st.t1, times: st.items.map(it => it.t), held: st.items.filter(it => it.hold).map(it => [it.text, it.hold.end - it.hold.t]), reach: st.reach, fit: st.fit, center: [W / 2 + st.jx, H / 2 + st.jy],
           brk: st.brk && { bs: st.brk.bs, be: st.brk.be, kind: st.brk.kind, on: !!st.brk.state, off: st.brk.state ? st.brk.state.off.length : 0, moves: st.brk.state ? st.brk.state.moves : 0 } };
       },
       // The song's plan, for tests: its hook and blocks { from, to, n, style, ref }, and every line's words as drawn.

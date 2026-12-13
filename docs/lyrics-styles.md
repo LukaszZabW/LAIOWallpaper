@@ -283,46 +283,6 @@ words come back where they were. `tools/lyrics-preview.html?gaps&audio=fake` has
 It's on by default; a text area's "Move with the music" switch (`"sound": false`) turns it off, the beat with it. The sound is everything
 the PC plays, not only Spotify, and the full mix: it can't tell when a word is sung.
 
-### Song maps
-
-Hearing the music live, the app can't see a stop or a build-up coming. A **song map** is a hand-made file for one
-song that knows them, on the song's own clock (ms of its audio), so the words move exactly on them:
-
-- **Stops:** where the music cuts out, the words vanish, and slam back (bigger, in the light tint) on the sound after.
-- **Hits** (the "dun dun dun" of a riff): the hits after a line's last word is sung (250 ms on) take its words one per
-  hit, in reading order, the style's own way; the hits while it's sung kick it. More words than hits: the last goes
-  on the last hit.
-- **Build-ups:** the line swells (up to 6%) and shakes more and more, kicking on every beat, then every half beat in
-  the last bar, and lands with a kick on the part it builds to.
-- **Line changes on the beat:** on the last beat 90-520 ms before the next line, the line goes at once (a whip, a
-  slam or a zoom, by the line; calm styles zoom); a line that starts within 100 ms of a beat lands with a kick. Not
-  when hits take its words, nor into a music break. An area the line moves on from doesn't hand it over then.
-
-Its clock: the drawn position less the area's "Show early", moved by how far the beat the listener hears falls from
-the map's (the median of the last 16 beats, once 8 agree within 60 ms and it's under 150 ms), since Spotify's
-position and the sound can be tens of ms apart. Without the sound, or before the beat locks, it goes by Spotify's
-position alone. Songs without a map look exactly as before (checked frame by frame in every style).
-
-The file: `%APPDATA%\LAIOWallpaper\song-maps\<key>.json`, read as the song starts, and looked for again every 10 s
-while it has none, so a map made as it plays comes in within half a minute (SongMaps.cs). The key is the first
-10 hex digits of the SHA-256 of the song's Spotify URI; the log says it as each song starts ("song feed: song map
-none (key ...)"), so neither the name nor the URI shows anywhere. Maps are the user's own and stay out of git.
-
-```json
-{ "v": 1,
-  "beat": { "t0": 651.6, "per": 451.126, "bar": 3 },
-  "stops": [{ "t": 63562, "len": 580 }],
-  "hits": [16441, 16892, 17118],
-  "builds": [{ "from": 21802, "to": 29072 }] }
-```
-
-`beat`: a beat at t0 + k per, a bar starting on the beats with k % 4 = bar. Making one (`tools/songmap`): `songrec`
-records what Spotify plays, one WAV per song (the app's own capture: Spotify alone, paused time left out) with
-Windows' media position against the samples; `analyse.py` finds the beat grid, sections, build-ups, stops and the
-riff's short hard hits (on a 16th-note grid, in bars quieter than the song's middle) and writes a draft map, which
-is then checked by hand (play it in the preview with made-up lines: `tools/lyrics-preview.html`). Its times were
-checked on clicks at known times (within 4 ms) and against the song's hi-hats (8 ms).
-
 ## Styles
 
 | name | look |

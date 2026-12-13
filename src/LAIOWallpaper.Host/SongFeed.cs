@@ -7,13 +7,13 @@ namespace LAIOWallpaper.Host;
 /// The song for scene widgets (web/scenewidgets.js), from the Spotify extension (extension/laiowallpaper.js, a Spicetify extension) on this
 /// PC, which posts what it reports (song, artist, playing, position, line-timed lyrics) straight to
 /// http://127.0.0.1:&lt;songPort&gt;/api/spotify/playback, and/or a song server's feed (Trakt Revampt's) of the same (Server-Sent
-/// Events at /api/spotify/stream). Sends each change to the scene pages that have widgets as {t:"song", playing, title, artist, progressMs, age, sync, lines:[{t, w, d?, e?}], words?, cover?, map?}.
+/// Events at /api/spotify/stream). Sends each change to the scene pages that have widgets as {t:"song", playing, title, artist, progressMs, age, sync, lines:[{t, w, d?, e?}], words?, cover?}.
 /// "cover" is the cover's strongest hues (CoverColors), once read: the lyrics' tint comes from them. A line's
 /// "d" is when each of its words is sung (ms after "t"; "e": when it ends) where LRCLIB knows (WordTimings), and
 /// "words" says they are in; they come a moment after the lyrics, looked up in the background. "age" is how long ago
 /// (ms) the position was taken, so a page that gets the state later (it just loaded, or was paused) still finds the
 /// right line. A song whose Spotify lyrics have no times (UNSYNCED) gets LRCLIB's timed lines instead, when an entry
-/// surely matches (WordTimings.LinesAsync), marked "from": "lrclib". "map" is the song's hand-made map, where there is one (SongMaps). Runs while the config lets songs in ("songPort", "songServer"); the server feed reconnects after errors. The port answers
+/// surely matches (WordTimings.LinesAsync), marked "from": "lrclib". Runs while the config lets songs in ("songPort", "songServer"); the server feed reconnects after errors. The port answers
 /// only Spotify's own pages (Origin https://xpui.app.spotify.com) and local programs (no Origin), never other websites.
 /// What plays (titles, lyrics) is never logged.
 /// </summary>
@@ -44,9 +44,6 @@ internal sealed class SongFeed : IDisposable
     static readonly TimeSpan RetryAfter = TimeSpan.FromSeconds(25);
     string trackUri = "";       // the song's Spotify id, when the source sends it: another version of a song with the
                                 // same title and artist is another song (its lyrics and times differ)
-    string mapFor = "";         // the song (URI) the map was looked up for, and its map (SongMaps; null: none), and
-    JsonObject? songMap;        // when it was last looked for (a song without one is looked again every 10 s, so a
-    DateTime mapAt;             // map made while it plays comes in on the extension's next event)
     string? coverUrl;           // the song's cover (CoverColors.UrlOf), the one being read, and one that couldn't be
     string? coverReading;       // read and when (tried again after a minute)
     string? coverFailed;
@@ -102,7 +99,7 @@ internal sealed class SongFeed : IDisposable
     public void Stop()
     {
         run?.Cancel(); run?.Dispose(); run = null; server = null; port = 0; lookingUp = null; filling = null;
-        quiet?.Dispose(); quiet = null; trackUri = ""; mapFor = ""; songMap = null; failedKey = null;
+        quiet?.Dispose(); quiet = null; trackUri = ""; failedKey = null;
         try { listener?.Stop(); } catch { }
         listener = null;
         if (last != null) { last = null; broadcast(Message()); } // widgets fade out
@@ -273,17 +270,6 @@ internal sealed class SongFeed : IDisposable
             ["progressMs"] = Num("progressMs"), ["durationMs"] = Num("durationMs"), ["sync"] = sync, ["lines"] = lines,
         };
         anchor = at;
-        // (a new song the source sends no URI for has no map: the URI kept is the last song's)
-        if (newSong && uri.Length == 0) { mapFor = ""; songMap = null; }
-        else if (trackUri != mapFor || songMap == null && trackUri.Length > 0 && DateTime.UtcNow - mapAt > TimeSpan.FromSeconds(10))
-        {
-            bool again = trackUri == mapFor;
-            mapFor = trackUri; mapAt = DateTime.UtcNow;
-            songMap = SongMaps.Load(trackUri, out var mapError);
-            if (!again || songMap != null) // (a broken file: said once, as the song starts)
-                Log.Write($"song feed: song map {(songMap != null ? "found" : mapError != null ? $"unreadable ({mapError})" : "none")} (key {SongMaps.KeyOf(trackUri)})");
-        }
-        if (songMap != null) last["map"] = songMap.DeepClone();
         Cover(last, Str("albumArt"));
         if (sync == "UNSYNCED" && lines.Count > 0) Fill(last, lines); else Words(last);
         if (lyricsNow) Log.Write($"song feed: lyrics arrived: {lines.Count} lines, {sync ?? "?"}");

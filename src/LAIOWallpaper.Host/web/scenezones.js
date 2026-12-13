@@ -182,7 +182,7 @@
         clock.z = z;
         const st = { z, g, missing, clock, shown: prev?.shown ?? "", from: prev?.from ?? "", at: prev?.at ?? 0 };
         if (z.show === "lyrics") st.r = same && prev.r ? prev.r : window.LaioLyrics.renderer(
-          { size: z.size, family: () => family(z.font), colors: z.colors, styles: z.styles, mix: z.mix, audio: z.sound ? hear : null, held: z.held, beat: z.beat, breaks: z.breaks, cover: z.cover, lead: () => clock.z.lead }, cur, () => pos(clock.z));
+          { size: z.size, family: () => family(z.font), colors: z.colors, styles: z.styles, mix: z.mix, audio: z.sound ? hear : null, held: z.held, beat: z.beat, breaks: z.breaks, cover: z.cover }, cur, () => pos(clock.z));
         return st;
       });
       dirty = true;
