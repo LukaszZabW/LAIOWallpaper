@@ -115,9 +115,11 @@ gets the one that suits it best (the first dealt among equals), by what kind of 
 |---|---|---|
 | loud | `oneword`, `giant`, `echo`, `western`, `sticker`, `glitch`, `drip`, `shatter`, `spread` | a line with `!` or the hook; less a slow line (0.6 s a word or more) |
 | calm | `karaoke`, `outline`, `typewriter`, `cinema`, `orbit`, `tracking`, `marker`, `wide` | a slow line (0.5 s a word or more) without `!` |
-| mid | `classic`, `side`, `neon`, `stacked`, `ribbon`, `headline` | anything |
+| mid | `classic`, `side`, `neon`, `stacked`, `ribbon`, `headline`, `vertical` | anything |
 
-`most` and `slow` (see Writing a style) still rule a style out altogether.
+`most` and `slow` (see Writing a style) still rule a style out altogether. A style made for a script (`cjk`: `vertical`)
+is left out of other songs altogether, and in a song in that script leans hard to its blocks: it ranks high for a part
+of the song and comes up whenever it is dealt.
 
 ## Punctuation and repeats
 
@@ -132,6 +134,29 @@ mark on the word. Inside a word `'` `-` `*` `/` stay (`don't`, `twenty-one`, `f*
 | in quotes | starts and ends a row of its own and, in a block with other words, hangs off the line like words in brackets (tilted up 7°): after the line, tucked under the end of the row before it; before the line (a quote that opens it), over the start of its first row, sticking out to the left. In the line's other colour, and read as spoken: a bold italic serif 8% bigger where words sit in rows (`placeRows`, measured in that font); where the area has a font of its own or the style keeps its own (`keepFont`), that font in italic; a word a style lays out alone keeps its font, in italic, so it fits the room it was given |
 | `!` | shouted: the word with the `!` lands with a punch and a short shake, leans back 5° and glows in the tint; where words sit in rows it is a wide black sans (Segoe UI Black) 15% bigger, or with a font of the area's or the style's own, that font at its heaviest (a word in quotes keeps its spoken font) |
 | `?` | wonders: the word with the `?` is in the tint's light colour and sways as it comes in (7°), then slowly (2.5°) for as long as it shows; where words sit in rows it is a thin, light sans (Segoe UI Light) 10% bigger, or with a font of the area's or the style's own, that font at its lightest (5% bigger); a word a style lays out alone goes light in its own font |
+
+Japanese and Chinese marks count as their Latin twins: `、。` end a phrase, `！？` are `!` and `?`, `（）` brackets,
+`「」『』` quotes.
+
+## Japanese, Chinese and Korean
+
+- **Phrases.** Japanese and Chinese are written without spaces between words, so a run of them is split into phrases,
+  each coming in as one word (`toksOf`, `phrasesOf`). Japanese: a phrase ends where kana gives way to kanji, katakana or
+  Latin letters (夜の | 街を | 走り | 抜けて); a long run of kana (8 letters or more) after a particle, with 2 letters
+  or more still to come (わたしは | あなたを | まっている). Chinese: the browser's word breaks (`Intl.Segmenter`), a
+  lone character kept with a short word before it or ending the run (我爱你 | 一万年). Opening marks start a phrase,
+  other marks end one. Korean has spaces between words: left as it is.
+- **Fonts.** The styles' fonts have none of these letters, so after each style's own come Windows' fonts for the
+  song's script (`scriptOf`: any kana is Japanese, Chinese characters without kana Chinese, Korean letters Korean,
+  when they are a fifth or more of the song's letters): Yu Gothic UI for Japanese (so kanji get Japanese shapes, not
+  Chinese ones), Microsoft YaHei for Chinese, Malgun Gothic for Korean. Latin letters keep the style's font.
+- **Timing.** These go by syllables too: a kana, a Korean block or a Chinese character is one, a Japanese kanji about
+  1.6, a small kana (ゃ ゅ ょ...) none.
+- **Room.** Rows and chains count such a character as two Latin letters, as it is about that wide.
+- **Vertical.** A style of their own, `vertical` (see Styles), comes up in Japanese and Chinese songs only, for blocks
+  mostly in those letters.
+- The host's word times (LRCLIB) split lines by spaces, so a Japanese or Chinese line rarely matches them; its phrases
+  keep the engine's estimate.
 
 Repeats (worked out once per song):
 
@@ -279,6 +304,7 @@ the PC plays, not only Spotify, and the full mix: it can't tell when a word is s
 | `outline` | words come in as outlines that fill from the left |
 | `glitch` | words land with a red/cyan split that jitters and settles, and glitch again now and then |
 | `typewriter` | typed letter by letter on strips of tape, with a blinking cursor (always a monospaced font) |
+| `vertical` | Japanese or Chinese only: written top to bottom in columns read right to left, as on Japanese posters and music videos, bold or light; each line of the block starts a column (a long one carries on in the next, between phrases, a phrase up to 2 longer than the column kept whole); characters come down into place one by one as their phrase is sung; columns line up at the top, step down, or sit centred; `ー` and Latin words turn on their side, small kana sit high and right; the phrase with the most kanji in the tint |
 
 ## Writing a style
 
@@ -322,7 +348,8 @@ The style supplies:
     word's start), `W`, `H` (the layer in px), `base` (the base size in px), `rnd()` and `pick(array)` (seeded),
     `width(text, px, font?, weight?)`, `rowsOf(from, to, mostWords = 2, letters = 13)`, `placeRows(rows, base,
     align)`, `family` (the font in use) and `ownFont` (the area sets a font: keep to it instead of the style's own).
-    `align` is `center`, `left`, `right`, `stairs` or `mirror`. Each row gets a size factor `f`.
+    `align` is `center`, `left`, `right`, `stairs` or `mirror`. Each row gets a size factor `f`. `lines` has each
+    line of the block's words, `[from, past the last]`.
   - Each item is `{ text, word (its index, for its start time), cx, cy (its centre), px, rot?, color? }`. `color` is a
     role (`"main"`, `"accent"`, `"flash"`) or a CSS colour. `font` and `weight` override the style's for that item.
     `key` is the word as sung when `text` differs (spaced-out or lowercased letters), so keywords still match. A
@@ -345,6 +372,7 @@ The style supplies:
   the widget's, and a CSS weight.
 - `kind` (`"word"` or `"line"`), `energy` (`"loud"`, `"mid"`, `"calm"`), optional: see Picking a style. The table
   before the engine sets them for the built-in styles.
+- `cjk`, optional: the style is only for Japanese or Chinese (see Picking a style).
 - `most`, `slow`, optional: the most words a block may have for this style, and the fewest ms a word (on average)
   it needs (one-word-at-a-time styles). Blocks it doesn't suit get another style; the card waits for one it suits.
   Preferences only: with one style chosen, or `mix: "song"`, every block gets it.

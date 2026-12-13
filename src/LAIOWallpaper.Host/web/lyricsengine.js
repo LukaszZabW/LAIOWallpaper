@@ -130,17 +130,82 @@
   // [{ w (the word as drawn), brk (a phrase ends after it: , . ; : ! ? - … a closing bracket or quote, or the line's
   // end), bang (!), ask (?), aside (in brackets: a backing vocal or an ad-lib), quote (in quotes) }]. Inside a word
   // ' - * / . : stay (don't, twenty-one, f**k, 24/7, 3:00), and so do a trailing ' (runnin') and * (sh*).
+  // Japanese and Chinese marks count as their Latin twins: 、。 end a phrase, ！？ are ! and ?, （） brackets, 「」『』 quotes.
   const LEAD = /^[^\p{L}\p{N}$#@&]+/u, TRAIL = /[^\p{L}\p{N}%'’*&]+$/u;
-  const OPENS = /[(\[{]/g, CLOSES = /[)\]}]/g, QUOTES = /["“”„«»]/, ENDS = /[,.;:!?…–—\-)\]}"”»]/;
+  const OPENS = /[(\[{（【〈《]/g, CLOSES = /[)\]}）】〉》]/g, QUOTES = /["“”„«»「」『』]/, ENDS = /[,.;:!?…–—\-)\]}"”»、。，．！？：；）】〉》」』]/;
+  const BANG = /[!！]/, ASK = /[?？]/;
   const count = (s, re) => (s.match(re) || []).length;
+
+  // Japanese and Chinese: written without spaces between words, so a run of them is split into phrases here, each
+  // coming in as one word. Japanese: a phrase ends where kana gives way to kanji, katakana or Latin letters (夜の |
+  // 街を | 走り | 抜けて), a long run of kana after a particle (わたしは | あなたを | まっている); Chinese: the browser's
+  // word breaks, a lone character kept with a short word before it, or ending the run (我爱你 | 一万年). Opening marks start a phrase,
+  // other marks end one. Korean has spaces: left as it is.
+  const CJK = /[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}]/u, KANA = /[\p{sc=Hiragana}\p{sc=Katakana}]/u;
+  const LETTER = /[\p{L}\p{N}]/u, P_OPEN = /[「『（【〈《(\[{“]/u;
+  const P_AFTER = new Set("の を に が は へ と で も や ね よ か から まで より けど".split(" "));
+  const ZH_FUNC = new Set([..."的了吗呢吧着过们地得么啊呀嘛"]);
+  const cjkClass = (ch, prev) => (/[ーゝゞヽヾ]/u.test(ch) ? prev || "h" : /\p{sc=Hiragana}/u.test(ch) ? "h" : /\p{sc=Katakana}/u.test(ch) ? "k"
+    : /\p{sc=Han}/u.test(ch) ? "H" : LETTER.test(ch) ? "L" : P_OPEN.test(ch) ? "o" : "c");
+  let segJa = null, segZh = null; // (made when first needed)
+  const lettersIn = s => s.replace(/[^\p{L}\p{N}]/gu, "");
+  function phrasesOf(s) {
+    const kana = KANA.test(s), out = [];
+    let cur = "", pc = null;
+    for (const ch of s) {
+      const c = cjkClass(ch, pc);
+      const brk = cur && (c === "o" ? pc !== "o" : c === "c" ? false : pc === "o" ? false
+        : pc === "c" ? true : (pc === "h" && c !== "h") || (pc === "L") !== (c === "L"));
+      if (brk) { out.push(cur); cur = ""; }
+      cur += ch; pc = c;
+    }
+    if (cur) out.push(cur);
+    return out.flatMap(p => {
+      const core = lettersIn(p);
+      if (/\p{sc=Latin}/u.test(core) || core.length <= (kana ? 7 : 4) || typeof Intl === "undefined" || !Intl.Segmenter) return [p];
+      const segs = [...(kana ? (segJa ||= new Intl.Segmenter("ja", { granularity: "word" })) : (segZh ||= new Intl.Segmenter("zh", { granularity: "word" }))).segment(p)].map(x => x.segment), res = [];
+      if (kana) {
+        let g = "", left = core.length;
+        for (const x of segs) {
+          g += x; left -= lettersIn(x).length;
+          if (P_AFTER.has(x) && left >= 2 && g.length >= 2) { res.push(g); g = ""; }
+        }
+        if (g) res.push(g);
+        return res;
+      }
+      segs.forEach((x, i) => {
+        const last = res[res.length - 1], lc = last == null ? 0 : lettersIn(last).length;
+        if (last != null && (!LETTER.test(x) || lc < 2 || (x.length === 1 && (ZH_FUNC.has(x) || lc <= 2 || i === segs.length - 1)))) res[res.length - 1] += x; else res.push(x);
+      });
+      return res;
+    });
+  }
+  // How wide text is in Latin letters: a Japanese, Chinese or Korean character (or a full-width mark) is about two.
+  const WIDE = /[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Hangul}\u3000-\u303f\uff00-\uffef]/gu;
+  const wideLen = s => s.length + (String(s).match(WIDE) || []).length;
+  const CJK_ALL = /[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}]/gu;
+  // A song's script: "ja" (any kana), "zh" (Chinese characters, no kana), "ko" (Korean), when a fifth or more of its
+  // letters are; else null.
+  function scriptOf(lines) {
+    let han = 0, kana = 0, ko = 0, all = 0;
+    for (const l of lines) for (const ch of String(l.w || "")) {
+      if (!/\p{L}/u.test(ch)) continue;
+      all++;
+      if (/\p{sc=Han}/u.test(ch)) han++; else if (/[\p{sc=Hiragana}\p{sc=Katakana}]/u.test(ch)) kana++; else if (/\p{sc=Hangul}/u.test(ch)) ko++;
+    }
+    if (!all || han + kana + ko < 0.2 * all) return null;
+    return ko > han + kana ? "ko" : kana >= 0.1 * (han + kana) ? "ja" : "zh";
+  }
+  const CJK_FONTS = { ja: `"Yu Gothic UI", "Yu Gothic", Meiryo, "MS Gothic"`, zh: `"Microsoft YaHei UI", "Microsoft YaHei", SimSun`, ko: `"Malgun Gothic", Gulim` };
   function toksOf(raw) {
     const out = []; let aside = 0, quote = false;
-    for (const piece of String(raw || "").replace(/♪/g, " ").replace(/[–—]/g, " $& ").split(/\s+/)) {
+    const pieces = String(raw || "").replace(/♪/g, " ").replace(/[–—]/g, " $& ").split(/\s+/);
+    for (const piece of pieces.flatMap(x => (CJK.test(x) ? phrasesOf(x) : [x]))) {
       if (!piece) continue;
       const lead = (piece.match(LEAD) || [""])[0], rest = piece.slice(lead.length);
       const trail = (rest.match(TRAIL) || [""])[0], w = rest.slice(0, rest.length - trail.length), prev = out[out.length - 1];
       if (!w) { // punctuation on its own ("-", "!", "(" ...): it marks the word before, or opens for the words after
-        if (prev && ENDS.test(lead)) { prev.brk = true; prev.bang ||= lead.includes("!"); prev.ask ||= lead.includes("?"); }
+        if (prev && ENDS.test(lead)) { prev.brk = true; prev.bang ||= BANG.test(lead); prev.ask ||= ASK.test(lead); }
         aside = Math.max(0, aside + count(lead, OPENS) - count(lead, CLOSES));
         if (QUOTES.test(lead)) quote = !quote;
         continue;
@@ -149,7 +214,7 @@
       if (QUOTES.test(lead)) quote = true;
       const t = { w, aside: aside > 0, quote };
       if (trail) {
-        t.brk = ENDS.test(trail); t.bang = trail.includes("!"); t.ask = trail.includes("?");
+        t.brk = ENDS.test(trail); t.bang = BANG.test(trail); t.ask = ASK.test(trail);
         aside = Math.max(0, aside - count(trail, CLOSES));
         if (QUOTES.test(trail)) quote = false;
       }
@@ -1381,7 +1446,7 @@
       const rows = [];
       for (let i = 0; i < L.words.length; i++) {
         const r = rows[rows.length - 1];
-        if (r && r.to - r.from < 2 && L.words.slice(r.from, i + 1).join(" ").length <= 14) r.to = i + 1;
+        if (r && r.to - r.from < 2 && wideLen(L.words.slice(r.from, i + 1).join(" ")) <= 14) r.to = i + 1;
         else rows.push({ from: i, to: i + 1 });
       }
       const big = L.base * 1.15, small = big * 0.62, gap = big * 0.3; // slanted letters lean into the gap: a wide one
@@ -1415,6 +1480,77 @@
     },
   };
 
+  // Vertical (tategaki): Japanese or Chinese written top to bottom in columns read right to left, as on Japanese
+  // posters, covers and music videos; bold, or light and a little bigger. Each line of the block starts a column (a
+  // long one carries on in the next, between phrases); characters come down into place one by one as their phrase is
+  // sung. Columns line up at the top, step down one after another, or sit centred. Long-sound marks (ー) and Latin
+  // words turn on their side; small kana (っ ゃ...) sit high and right in their square. The phrase with the most kanji
+  // takes the tint. Only for blocks mostly in Japanese or Chinese (cjk: the engine leaves it out of other songs).
+  const UPRIGHT = /[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}々〆]/u, TURN = /[ー〜～…‥―－-]/u, SMALL_KANA = /[ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ]/u;
+  styles.vertical = {
+    cjk: true, most: 24,
+    font: UI,
+    layout(L) {
+      const light = L.pick([false, false, true]), weight = light ? "300" : "700";
+      const px = L.base * (light ? 1.05 : 0.95), step = px * 1.02, colGap = px * 1.5;
+      // Each word's squares: a character upright, a long-sound mark turned, a run of other letters turned (as long as
+      // it is wide).
+      const cellsOf = w => {
+        const out = []; let run = "";
+        const flush = () => { if (run) out.push({ text: run, turn: true, len: Math.max(1, L.width(run, px, null, weight) / step) }); run = ""; };
+        for (const ch of w) {
+          if (UPRIGHT.test(ch)) { flush(); out.push({ text: ch, len: 1, small: SMALL_KANA.test(ch) }); }
+          else if (TURN.test(ch)) { flush(); out.push({ text: ch, turn: true, len: 1 }); }
+          else run += ch;
+        }
+        flush();
+        return out;
+      };
+      const cells = L.words.map(cellsOf), total = cells.reduce((a, c) => a + c.reduce((b, x) => b + x.len, 0), 0);
+      // Columns about as many squares long as make the block the area's shape, 5 to 12; a phrase up to 2 longer than
+      // that still stays whole in one column.
+      const cap = Math.max(5, Math.min(12, Math.round(Math.sqrt(total * colGap * L.H / (step * Math.max(1, L.W))) * 1.15)));
+      const cols = [];
+      for (const [a, b] of L.lines) {
+        let col = { cells: [], len: 0 };
+        cols.push(col);
+        for (let k = a; k < b; k++) {
+          const len = cells[k].reduce((x, c) => x + c.len, 0), whole = len <= cap + 2;
+          if (col.len && col.len + len > cap) cols.push(col = { cells: [], len: 0 });
+          cells[k].forEach((c, j) => {
+            if (col.len && col.len + c.len > (whole ? cap + 2 : cap)) cols.push(col = { cells: [], len: 0 });
+            col.cells.push({ ...c, word: k, j }); col.len += c.len;
+          });
+        }
+      }
+      const shown = cols.filter(c => c.len), hMax = Math.max(...shown.map(c => c.len)) * step;
+      const align = L.pick(["top", "steps", "center"]), drop = step * 1.5;
+      const hanOf = w => (w.match(/\p{sc=Han}/gu) || []).length;
+      let hero = -1;
+      if (L.words.length > 1) { hero = 0; L.words.forEach((w, k) => { if (hanOf(w) > hanOf(L.words[hero]) || (hanOf(w) === hanOf(L.words[hero]) && w.length > L.words[hero].length)) hero = k; }); }
+      const items = [], lift = align === "steps" ? drop * (shown.length - 1) / 2 : 0;
+      shown.forEach((col, i) => {
+        const x = ((shown.length - 1) / 2 - i) * colGap;
+        let y = align === "center" ? -col.len * step / 2 : -hMax / 2 + (align === "steps" ? i * drop - lift : 0);
+        for (const c of col.cells) {
+          const k = c.word, n = cells[k].length, next = k + 1 < L.times.length ? L.times[k + 1] : L.end + 350;
+          const dt = Math.min(110, Math.max(0, next - L.times[k]) * 0.75 / Math.max(1, n));
+          const cy = y + c.len * step / 2;
+          items.push({ word: k, text: c.text, px, weight, cx: x + (c.small ? px * 0.1 : 0), cy: cy - (c.small ? px * 0.1 : 0), rot: c.turn ? 90 * DEG : 0,
+            t: L.times[k] + c.j * dt, color: k === hero ? "accent" : "main" });
+          y += c.len * step;
+        }
+      });
+      return { items, tilt: 0, zoom: 0.03 };
+    },
+    animate(it, ms) {
+      const age = ms - it.t;
+      if (age < 0) return null;
+      const e = clamp01(age / 260);
+      return { alpha: Math.min(1, e * 1.7), dy: -(1 - easeOut(e)) * it.px * 0.4, color: age < 320 ? "flash" : it.color };
+    },
+  };
+
   // What each style is, for picking it (planOf): kind "word" (a word or two at a time) or "line" (the line at once);
   // energy "loud", "mid" or "calm".
   for (const [n, kind, energy] of [
@@ -1423,7 +1559,7 @@
     ["neon", "line", "mid"], ["cinema", "line", "calm"], ["echo", "word", "loud"], ["stacked", "line", "mid"],
     ["ribbon", "line", "mid"], ["orbit", "line", "calm"], ["western", "word", "loud"], ["sticker", "word", "loud"],
     ["tracking", "word", "calm"], ["drip", "line", "loud"], ["marker", "line", "calm"], ["shatter", "line", "loud"],
-    ["wide", "line", "calm"], ["spread", "word", "loud"], ["headline", "line", "mid"],
+    ["wide", "line", "calm"], ["spread", "word", "loud"], ["headline", "line", "mid"], ["vertical", "line", "mid"],
   ]) if (styles[n]) { styles[n].kind ??= kind; styles[n].energy ??= energy; }
 
   // How much a style leans towards a block (more is better; picking still deals every style in turn): a word at a time
@@ -1436,6 +1572,7 @@
     else if (S.kind === "line") s += cu.n >= 8 ? 2 : per < 260 ? 1 : 0;
     if (S.energy === "loud") s += (cu.bang || cu.hook ? 2 : 0) - (per >= 600 && !cu.bang ? 1 : 0);
     else if (S.energy === "calm") s += (per >= 500 && !cu.bang ? 2 : 0) - (cu.bang ? 1 : 0);
+    if (S.cjk && cu.cjk) s += 3; // made for the song's script: it comes up whenever it is dealt
     return s;
   }
 
@@ -1817,9 +1954,11 @@
     const beatOf = (S, k = 1) => BEAT * k * (S.energy === "loud" ? 1.3 : S.energy === "calm" ? 0.45 : 1);
     const beatMost = (S, k) => (BEAT ? Math.min(0.08, 0.03 * beatOf(S, k) * 2.5) : 0);
     const names = (o.styles || []).filter(n => styles[n]);
-    const use = names.length ? names : Object.keys(styles);
+    // (a style only for Japanese or Chinese, `cjk`, is left out of other songs: planOf)
+    const useAll = names.length ? names : Object.keys(styles);
+    let use = useAll;
     // "shape" (the default): the song decides (shapeOf, castOf); "line": a new style each line; "song": one per song.
-    const SHAPE = use.length > 1 && o.mix !== "line" && o.mix !== "song";
+    const SHAPE = useAll.length > 1 && o.mix !== "line" && o.mix !== "song";
     const meas = document.createElement("canvas").getContext("2d");
     meas.textAlign = "center"; meas.textBaseline = "middle";
     let cur = null, curGap = false, key = "", paceKey = "", pace = 0, lastSpot = -1, wordKey = "", wordMed = 0;
@@ -1837,7 +1976,14 @@
       if (!v) return 0;
       return Math.max(1, v.length - (v.length > 1 && /[^aeiouy]e$/.test(w) && !/[^aeiouy]le$/.test(w) ? 1 : 0)); // silent e
     };
-    const weightOf = x => { const s = syllablesOf(x); return s ? 2 + (x.length + 4 * s) / 2 : x.length + 2; };
+    // Japanese, Chinese and Korean go by syllables too: a kana, a Korean block or a Chinese character is one, a
+    // Japanese kanji about 1.6 (most are read with one or two sounds), a small kana (ゃ ゅ ょ...) none.
+    const cjkSylOf = x => {
+      const n = re => (x.match(re) || []).length, han = n(/\p{sc=Han}/gu);
+      const k = n(/[\p{sc=Hiragana}\p{sc=Katakana}ー]/gu) - n(/[ぁぃぅぇぉゃゅょゎァィゥェォャュョヮ]/gu) + n(/\p{sc=Hangul}/gu);
+      return han || k ? k + han * (script === "ja" ? 1.6 : 1) : 0;
+    };
+    const weightOf = x => { const c = WIDE.test(x) && cjkSylOf(x); WIDE.lastIndex = 0; if (c) return 2 + 2.8 * c; const s = syllablesOf(x); return s ? 2 + (x.length + 4 * s) / 2 : x.length + 2; };
     function paceOf(song, toks) {
       const lines = song.lines, k = `${song.title}\0${song.artist}\0${lines.length}\0${lines[0].t}`;
       if (k === paceKey) return pace;
@@ -1853,7 +1999,11 @@
       return pace;
     }
 
-    const fontOf = (px, fam, weight) => `${weight ? weight + " " : ""}${px}px ${fam}`;
+    // The song's script (scriptOf), and the fonts for its letters after the style's own (which have none of them):
+    // Windows' own, so Japanese kanji get Japanese shapes, not Chinese ones.
+    let script = null, cjkTail = "";
+    const GENERIC = /,\s*(sans-serif|serif|monospace|cursive|fantasy|system-ui)\s*$/;
+    const fontOf = (px, fam, weight) => `${weight ? weight + " " : ""}${px}px ${cjkTail ? (GENERIC.test(fam) ? fam.replace(GENERIC, `, ${cjkTail}$&`) : `${fam}, ${cjkTail}`) : fam}`;
     // The song's plan, worked out once: its words (toksOf, with repeats and the hook marked), its blocks and a style
     // for each block.
     // Blocks: a line, or a run of short lines (each on screen under MIN_SHOW ms, together at most MOST_WORDS words), so
@@ -1875,7 +2025,7 @@
       if (song.lines !== keyLines) { keyLines = song.lines; songKey = soundKeyOf(song); }
       return songKey;
     };
-    const suits = (name, cu) => { const S = styles[name]; return (!S.most || cu.n <= S.most) && (!S.slow || cu.dur / Math.max(1, cu.n) >= S.slow); };
+    const suits = (name, cu) => { const S = styles[name]; return (!S.cjk || cu.cjk) && (!S.most || cu.n <= S.most) && (!S.slow || cu.dur / Math.max(1, cu.n) >= S.slow); };
     // How each part of a song plays: [beat (times the area's Beat), held words (times Held words)]. The verse holds
     // back, the chorus lifts, the bridge stands apart, the last chorus is the peak and the outro winds down. (Not the
     // size: most blocks fill the area, and the fit takes a bigger one back down to it.)
@@ -1912,6 +2062,7 @@
         const off = Math.abs(ENERGIES.indexOf(S.energy) - aim[role]);
         let s = 2 - 1.5 * off;
         if (th && th.styles.includes(name)) s += off ? 0.4 : 1.2; // the theme leans within the energy, barely across it
+        if (S.cjk) s += 2.5; // a style made for the song's script gets a part of the song
         s += 1.2 * (lean[name] || 0); // the sound's family
         if (S.kind === "word") s += n <= 5 && per >= 300 ? 0.8 : n >= 8 ? -3 : -0.5;
         else if (n >= 7) s += 0.5;
@@ -1968,10 +2119,14 @@
       if (k === planKey) return plan;
       planKey = k;
       const toks = lines.map(l => toksOf(l.w));
+      script = scriptOf(lines); cjkTail = script ? CJK_FONTS[script] : "";
+      const vert = script === "ja" || script === "zh";
+      use = vert ? useAll : useAll.filter(n => !styles[n].cjk);
+      if (!use.length) use = useAll;
       markRepeats(toks);
       const hook = markHook(toks, song.title);
       const chunks = [], chunkOf = [];
-      const letters = k => toks[k].reduce((a, t) => a + t.w.length + 1, 0), keyAt = k => toks[k].map(t => norm(t.w)).join(" ");
+      const letters = k => toks[k].reduce((a, t) => a + wideLen(t.w) + 1, 0), keyAt = k => toks[k].map(t => norm(t.w)).join(" ");
       const seen = new Set();
       for (let i = 0; i < lines.length;) {
         let j = i + 1, n = toks[i].length, chars = letters(i);
@@ -1995,6 +2150,8 @@
         cu.dur = (c + 1 < chunks.length ? chunks[c + 1].t : lines[cu.to - 1].t + 5000) - cu.t;
         const ts = toks.slice(cu.from, cu.to).flat();
         cu.bang = ts.some(t => t.bang); cu.hook = ts.some(t => t.hook);
+        // mostly Japanese or Chinese letters: a block a `cjk` style suits
+        const all = ts.map(t => t.w).join(""); cu.cjk = vert && (all.match(CJK_ALL) || []).length >= 0.5 * lettersIn(all).length;
       });
       const keyOf = i => toks[i].map(t => norm(t.w)).join(" ");
       chunks.forEach(cu => {
@@ -2229,6 +2386,7 @@
       const aside = [120, 150, 180, -150, -120].map(d => hueTurn(accent, d)).reduce((x, y) => (lum(y) < lum(x) ? y : x));
       const L = {
         words, marks: toks, t0, t1, end, times, W, H, base: o.size * 3.4, rnd, pick, width, family: fam,
+        lines: segs.map(([a, b]) => [a, b]), // each line's words [from, past the last]
         ownFont: !!(o.family && o.family()) && !S.keepFont, // the area has a font set: styles keep to it
         // Rows of words [from, to): at most `most` words or `letters` letters (a longer word gets a row of its own); a
         // row ends where a phrase does (a comma, a full stop, the end of a line...).
@@ -2240,7 +2398,7 @@
           const rows = [];
           for (let k = from; k < to; k++) {
             const r = rows[rows.length - 1];
-            if (r && r.to - r.from < most && !toks[k - 1].brk && words.slice(r.from, k + 1).join(" ").length <= letters) r.to = k + 1;
+            if (r && r.to - r.from < most && !toks[k - 1].brk && wideLen(words.slice(r.from, k + 1).join(" ")) <= letters) r.to = k + 1;
             else rows.push({ from: k, to: k + 1 });
           }
           return rows;
