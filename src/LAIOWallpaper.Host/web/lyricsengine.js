@@ -795,7 +795,7 @@
   // behind it; words pop onto the band as they are sung, and the whole thing drifts slowly sideways.
   const lum = c => { const m = /^#([0-9a-f]{6})$/i.exec(c); if (!m) return 0.5; const v = parseInt(m[1], 16); return (0.299 * (v >> 16) + 0.587 * ((v >> 8) & 255) + 0.114 * (v & 255)) / 255; };
   styles.ribbon = {
-    ownShadow: true, // its paint sets its own shadow: a glow is drawn under it (lettersOnly)
+    // (a glow drawn under the paint would be under the band: ribbon puts it on its letters itself, look.glowShadow)
     beatHollow: false, // text on a band or tape: the beat only kicks it
     most: 14,
     font: UI, weight: "900",
@@ -831,10 +831,23 @@
         ctx.restore();
       }
       if (look.hide) return;
-      ctx.shadowColor = "transparent";
-      // A pale keyword colour on the white band darkens, so it still reads.
-      const light = lum(bandCol) > 0.6;
-      ctx.fillStyle = !look.plain ? (light && isHex(color) && lum(color) > 0.6 ? mixHex(color, "#000000", 0.45) : color) : light ? "#111111" : "#FFFFFF";
+      // A glow (a keyword's, "!", a held word): on a pale band a glow round the letters hardly shows, so the word's
+      // stretch of band lights up in the glow's colour, like a highlighter, glowing a little past the band's edges.
+      const gs = look.glowShadow;
+      if (gs) {
+        const x0 = -it.w / 2, w = it.w; // (no wider than the word: neighbours' highlights don't overlap into darker seams)
+        ctx.save();
+        ctx.shadowColor = gs.full; ctx.shadowBlur = gs.blur * 0.8; ctx.shadowOffsetX = 0; ctx.shadowOffsetY = 0;
+        ctx.globalAlpha *= 0.55; ctx.fillStyle = gs.full;
+        ctx.fillRect(x0, -it.px * 0.62, w, it.px * 1.2); // the glow spills out past the band's edges
+        ctx.restore();
+        ctx.shadowColor = "transparent";
+      } else ctx.shadowColor = "transparent";
+      // A pale keyword colour on the white band darkens, so it still reads. On a highlight the colour is the highlight:
+      // the letters are dark or white, whichever reads on it.
+      const under = gs && isHex(bandCol) && isHex(gs.full) ? mixHex(bandCol, gs.full, 0.55) : bandCol, light = lum(under) > 0.6;
+      ctx.fillStyle = gs ? (lum(under) > 0.45 ? "#111111" : "#FFFFFF")
+        : !look.plain ? (light && isHex(color) && lum(color) > 0.6 ? mixHex(color, "#000000", 0.45) : color) : light ? "#111111" : "#FFFFFF";
       heavy(ctx, look, ctx.fillStyle, it.text);
       ctx.fillText(it.text, 0, 0);
     },
@@ -2253,6 +2266,7 @@
         const k = a.hGlow || 1, al = Math.min(0.85, 0.5 * Math.sqrt(k));
         ctx.shadowColor = m ? `rgba(${parseInt(m[1].slice(0, 2), 16)},${parseInt(m[1].slice(2, 4), 16)},${parseInt(m[1].slice(4), 16)},${al.toFixed(2)})` : g;
         ctx.shadowBlur = it.px * 0.2 * k; ctx.shadowOffsetY = 0;
+        a.glowShadow = { full: m ? `#${m[1]}` : g, blur: ctx.shadowBlur }; // for a style that draws the glow itself
       }
       // A glow in a style that sets its own shadow (typewriter, ribbon, sticker, western, tracking, wide): drawn
       // first, the letters in the glow's shadow, and the style paints over them.

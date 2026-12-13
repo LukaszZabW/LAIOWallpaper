@@ -183,7 +183,7 @@ the PC plays, not only Spotify, and the full mix: it can't tell when a word is s
 | `cinema` | the line as a tiny, widely spaced caption fading up word by word, with its strongest word (a keyword, or the longest) slammed in huge above it |
 | `echo` | one big condensed word at a time, with outline copies stacked above and below that ripple out after it lands |
 | `stacked` | a small italic serif lead-in over one huge heavy word (a keyword early in the line, or the longest), the rest small in a heavy sans |
-| `ribbon` | the line on a slanted coloured band that wipes in, a thinner band of another colour behind it; words pop onto it and it drifts sideways |
+| `ribbon` | the line on a slanted coloured band that wipes in, a thinner band of another colour behind it; words pop onto it and it drifts sideways; a glowing word lights up its stretch of the band like a highlighter |
 | `orbit` | the line wrapped round a circle (an arch when short; two or three rings turning opposite ways when long), letters bent along it, spinning into place. Its rings shrink whole to fit, so where an area leaves its words under 36 px (or under 35% of what classic gets there) the block takes classic instead (or another of the area's styles); a full-screen area keeps it, an 800 x 300 one doesn't |
 | `western` | big slab-serif words (Rockwell), one or two at a time, in white, cream or the song's tint, printed with a hard shadow |
 | `sticker` | the CapCut caption: one chunky rounded lowercase word at a time, white with a thick black outline, bouncing in |
