@@ -245,15 +245,52 @@
     return a;
   }
 
-  // A held word swells slowly (to 1.12) while it is held, with a soft glow in the song's tint, and eases back
-  // over 400 ms after. Its colour: the tint through the hold, then white (draw()).
-  function holdLook(a, it, ms) {
-    const h = it.hold, e = ms < h.end ? easeOut((ms - h.t) / Math.max(1, h.end - h.t)) : 1 - easeOut((ms - h.end) / 400);
-    if (e <= 0) return a;
-    a.sc = (a.sc ?? 1) * (1 + 0.12 * e);
-    if (!a.glow) { a.glow = "tint"; a.halo = Math.max(a.halo || 0, it.px * 0.3); }
-    return a;
+  // A held word, while it is held (e: 0 to 1 through the hold, back to 0 over 400 ms after): it swells (up to 14%),
+  // its letters get heavier (hBold: a stroke in their own colour, drawn under them), lighter (hLight: toward white)
+  // and its glow in the song's tint wider (hGlow). How much: `s`, by how long it is held (0.3 under half a second,
+  // all of it from 3 s), 75% for a guessed hold, times the area's "Held words" (lvl: 1, or 1.6 for big). As the hold
+  // ends the word snaps back with a flash (hRelease), and on a loud style throws a ring of sparks (hSpark). Loud styles
+  // (and headline) shake a little through the last third. A style can show it its own way too (S.hold). A word that
+  // leaves as the hold ends (one word at a time) lets go 300 ms before it leaves, so the flash shows.
+  // Its colour: the tint through the hold, then white (draw()).
+  function holdLook(a, it, ms, lvl, S) {
+    const h = it.hold, dur = Math.max(1, it.holdEnd - h.t), after = ms - it.holdEnd;
+    if (after >= 400) return a;
+    const p = clamp01((ms - h.t) / dur), e = after < 0 ? easeOut(p) : 1 - easeOut(after / 400);
+    const s = lvl * Math.min(1, (dur - 300) / 2700 + 0.3) * (h.est ? 0.75 : 1);
+    a.sc = (a.sc ?? 1) * (1 + 0.14 * s * e);
+    a.hBold = it.px * 0.028 * s * e;
+    a.hLight = Math.min(0.6, 0.4 * s) * e;
+    if (!a.glow) a.glow = "tint";
+    a.hGlow = 1 + 1.5 * s * e;
+    a.halo = Math.max(a.halo || 0, it.px * (0.3 + 0.3 * s * e));
+    a.held = e; a.heldS = s; a.heldP = after < 0 ? p : 1;
+    if ((S.energy === "loud" || S.heldShake) && after < 0 && p > 0.65) {
+      const k = it.px * 0.03 * s * (p - 0.65) / 0.35, seed = it.word || 0;
+      a.dx = (a.dx || 0) + k * noise(ms, 40, seed + 21); a.dy = (a.dy || 0) + k * noise(ms, 40, seed + 29);
+    }
+    if (after >= 0 && after < 350) {
+      const r = 1 - after / 350;
+      a.sc *= 1 + 0.08 * s * r * r;
+      a.hRelease = Math.min(1, s) * r * r;
+      if (S.energy === "loud") { a.hSpark = after / 350; a.pad = (a.pad || 0) + it.px * 0.45; }
+    }
+    return S.hold ? S.hold(a, it, ms) || a : a;
   }
+  // Heavier letters for a held word: a stroke in the letters' colour, drawn before them (a style's paint calls it).
+  const heavy = (ctx, look, color, text, x = 0) => {
+    if (!(look.hBold > 0.15)) return;
+    ctx.save(); ctx.lineJoin = "round"; ctx.lineWidth = look.hBold * 2; ctx.strokeStyle = color; ctx.strokeText(text, x, 0); ctx.restore();
+  };
+  // A word sung long, spelled long: "LOVE" with its last vowel said again n times ("LOOOVE", "STAAAY"); a y only
+  // where there is no other ("MYYY").
+  const stretchOf = (text, n) => {
+    if (!(n > 0)) return text;
+    const m = /[AEIOUaeiouÀ-ÖØ-öø-ÿĄĘąę](?=[^AEIOUaeiouÀ-ÖØ-öø-ÿĄĘąę]*$)/.exec(text) || /[Yy](?=[^Yy]*$)/.exec(text);
+    return m ? text.slice(0, m.index + 1) + m[0].repeat(n) + text.slice(m.index + 1) : text;
+  };
+  // Spelled long in the lyrics: "sooo", "ohhh", "o-o-oh", "y-y-yeah" (a letter three times, dashes or not).
+  const stretched = w => /(\p{L})(?:-?\1){2,}/iu.test(w);
 
   // Line-timed lyrics: the line playing at `ms` (the last one that has started), or -1 before the first.
   function lineAt(lines, ms) {
@@ -360,6 +397,17 @@
       const e = clamp01(age / 240);
       return { dy: -it.px * 0.2 * Math.sin(Math.PI * e), sc: 1 + 0.12 * (1 - e), color: age < 380 ? "accent" : "main" };
     },
+    // Held: the tint sweeps through the word from the left for as long as it is held.
+    hold(a) { if (a.heldP < 1) a.hSweep = a.heldP; return a; },
+    paint(ctx, it, look, color) {
+      heavy(ctx, look, color, it.text);
+      if (look.hSweep == null) { ctx.fillStyle = color; ctx.fillText(it.text, 0, 0); return; }
+      ctx.fillStyle = "rgba(255,255,255,0.55)"; ctx.fillText(it.text, 0, 0);
+      const [l, t, r, b] = it.ink;
+      ctx.save(); ctx.beginPath(); ctx.rect(l - it.px * 0.1, t - it.px * 0.3, (r - l + it.px * 0.2) * look.hSweep, b - t + it.px * 0.6); ctx.clip();
+      ctx.fillStyle = color; ctx.fillText(it.text, 0, 0);
+      ctx.restore();
+    },
   };
 
   // Words come in as outlines that fill from the left.
@@ -375,14 +423,23 @@
       const age = ms - it.t;
       if (age < 0) return null;
       const e = easeOut(age / 180);
-      return { dx: -(1 - e) * it.px * 0.35, alpha: Math.min(1, age / 120), fill: clamp01((age - 120) / 280), pad: it.px * 0.05 };
+      // A held word stays hollow while held and fills up from the bottom instead (hold).
+      const fill = it.hold ? (ms >= it.hold.end ? 1 : 0) : clamp01((age - 120) / 280);
+      return { dx: -(1 - e) * it.px * 0.35, alpha: Math.min(1, age / 120), fill, pad: it.px * 0.05 };
     },
+    hold(a) { if (a.heldP < 1) a.fillUp = a.heldP; return a; },
     paint(ctx, it, look, color) {
-      ctx.lineWidth = it.px * 0.045; ctx.lineJoin = "round"; ctx.strokeStyle = color;
+      ctx.lineWidth = it.px * 0.045 + (look.hBold || 0) * 0.6; ctx.lineJoin = "round"; ctx.strokeStyle = color;
       ctx.strokeText(it.text, 0, 0);
       if (look.fill > 0) {
         ctx.save();
         ctx.beginPath(); ctx.rect(-it.w / 2 - it.px * 0.1, -it.px, (it.w + it.px * 0.2) * look.fill, it.px * 2); ctx.clip();
+        ctx.fillStyle = color; ctx.fillText(it.text, 0, 0);
+        ctx.restore();
+      } else if (look.fillUp > 0) {
+        const [, t, , b] = it.ink, top = b - (b - t + it.px * 0.1) * look.fillUp;
+        ctx.save();
+        ctx.beginPath(); ctx.rect(-it.w / 2 - it.px * 0.2, top, it.w + it.px * 0.4, b - top + it.px * 0.2); ctx.clip();
         ctx.fillStyle = color; ctx.fillText(it.text, 0, 0);
         ctx.restore();
       }
@@ -407,6 +464,13 @@
       return { split: it.px * 0.12 * k, dx: (r() - 0.5) * it.px * 0.25 * k, alpha: Math.min(1, age / 60),
         color: age < 200 ? "flash" : it.color, pad: it.px * 0.14 };
     },
+    // Held: the split and the jitter grow through the hold.
+    hold(a, it, ms) {
+      const k = a.held * a.heldS;
+      a.split = Math.max(a.split || 0, it.px * 0.11 * k * (0.55 + 0.45 * Math.abs(noise(ms, 60, it.seed % 97))));
+      a.dx = (a.dx || 0) + it.px * 0.05 * k * noise(ms, 50, (it.seed % 89) + 3);
+      return a;
+    },
     paint(ctx, it, look, color) {
       if (look.split > 0.5) {
         ctx.save();
@@ -415,6 +479,7 @@
         ctx.fillStyle = "#05D9E8"; ctx.fillText(it.text, look.split, 0);
         ctx.restore();
       }
+      heavy(ctx, look, color, it.text);
       ctx.fillStyle = color; ctx.fillText(it.text, 0, 0);
     },
   };
@@ -430,6 +495,7 @@
         it.color = "main";
         it.dur = Math.max(60, (k + 1 < items.length ? L.times[k + 1] : L.end) - L.times[k]);
         it.last = k === items.length - 1;
+        it.rowEnd = k + 1 >= items.length || items[k + 1].row !== it.row;
       });
       return { items, tilt: (L.rnd() - 0.5) * 3 * DEG, zoom: 0.02 };
     },
@@ -437,10 +503,14 @@
       const age = ms - it.t;
       if (age < 0) return null;
       const shown = Math.min(it.text.length, Math.floor(it.text.length * age / Math.min(it.dur * 0.9, it.text.length * 55)) + 1);
-      return { shown, cursor: it.last && Math.floor(ms / 400) % 2 === 0, pad: it.px * 0.6 };
+      // Held at a row's end: its last vowel is typed again, up to 4 more times, through the hold ("LOOOVE"); it stays.
+      const most = it.hold && it.rowEnd ? Math.min(4, 1 + Math.floor((it.hold.end - it.hold.t) / 700)) : 0;
+      const more = most && ms >= it.hold.t ? Math.round(most * clamp01((ms - it.hold.t) / Math.max(1, it.hold.end - it.hold.t))) : 0;
+      return { shown, more, cursor: it.last && Math.floor(ms / 400) % 2 === 0, pad: it.px * 0.6, padX: most * it.w / Math.max(1, it.text.length) };
     },
     paint(ctx, it, look, color, st) {
-      const text = it.text.slice(0, look.shown), w = st.width(text, it.px, it.font);
+      const full = look.more ? stretchOf(it.text, look.more) : it.text;
+      const text = full.slice(0, look.shown + (look.more || 0)), w = st.width(text, it.px, it.font);
       const x = -it.w / 2;
       ctx.fillStyle = color;
       ctx.fillRect(x - it.px * 0.07, -it.px * 0.58, w + it.px * 0.14, it.px * 1.12);
@@ -505,18 +575,21 @@
       const on = age < 322 ? [1, 0.1, 1, 0.25, 1, 0.6, 1][Math.floor(age / 46)] : (age + it.seed % 2300) % 2300 < 70 ? 0.4 : 1;
       return { alpha: on, pad: it.px * 0.45 };
     },
+    // Held: the tube stops flickering and burns brighter (thicker, a wider halo: hBold and hGlow).
+    hold(a, it, ms) { if (ms >= it.t + 322 && a.held > 0.05) a.alpha = 1; return a; },
     paint(ctx, it, look, color, st) {
       // The halo (and a tube's glass) in the song's tint, the letters settling to white.
       const glow = look.plain ? st.colors.accent : color;
       ctx.shadowOffsetY = 0; ctx.shadowColor = glow;
       if (it.tube) {
-        ctx.lineJoin = "round"; ctx.strokeStyle = look.plain ? mixHex(glow, color, 0.6) : glow; ctx.lineWidth = it.px * 0.07;
-        ctx.shadowBlur = it.px * 0.6; ctx.strokeText(it.text, 0, 0);
+        ctx.lineJoin = "round"; ctx.strokeStyle = look.plain ? mixHex(glow, color, 0.6) : glow; ctx.lineWidth = it.px * 0.07 + (look.hBold || 0) * 1.6;
+        ctx.shadowBlur = it.px * 0.6 * (look.hGlow || 1); ctx.strokeText(it.text, 0, 0);
         ctx.shadowBlur = it.px * 0.18; ctx.strokeText(it.text, 0, 0);
         ctx.shadowBlur = 0; ctx.lineWidth = it.px * 0.024; ctx.strokeStyle = "rgba(255,255,255,0.92)"; ctx.strokeText(it.text, 0, 0);
       } else {
+        heavy(ctx, look, color, it.text);
         ctx.fillStyle = color;
-        ctx.shadowBlur = it.px * 0.7; ctx.fillText(it.text, 0, 0);
+        ctx.shadowBlur = it.px * 0.7 * (look.hGlow || 1); ctx.fillText(it.text, 0, 0);
         ctx.shadowBlur = it.px * 0.22; ctx.fillText(it.text, 0, 0);
         ctx.shadowBlur = 0; ctx.fillStyle = "rgba(255,255,255,0.6)"; ctx.fillText(it.text, 0, 0);
       }
@@ -587,8 +660,16 @@
       if (it.echo) return { alpha: e * (Math.abs(it.echo) === 1 ? 0.7 : 0.35), sc: 1 + 0.1 * (1 - e), pad: it.px * 0.04 };
       return { sc: 1 + 0.3 * Math.pow(1 - e, 3), alpha: Math.min(1, age / 50) };
     },
+    // Held: the copies spread further out and come up brighter, as if the word rings on.
+    hold(a, it) {
+      if (!it.echo) return a;
+      const k = a.held * a.heldS;
+      a.dy = (a.dy || 0) + it.echo * it.px * 0.22 * k; a.alpha = Math.min(1, (a.alpha ?? 1) * (1 + 0.8 * a.held));
+      a.hBold = 0; a.glow = null;
+      return a;
+    },
     paint(ctx, it, look, color) {
-      if (!it.echo) { ctx.fillStyle = color; ctx.fillText(it.text, 0, 0); return; }
+      if (!it.echo) { heavy(ctx, look, color, it.text); ctx.fillStyle = color; ctx.fillText(it.text, 0, 0); return; }
       ctx.shadowColor = "transparent"; ctx.lineJoin = "round";
       ctx.lineWidth = it.px * 0.028; ctx.strokeStyle = color; ctx.strokeText(it.text, 0, 0);
     },
@@ -683,6 +764,7 @@
       // A pale keyword colour on the white band darkens, so it still reads.
       const light = lum(bandCol) > 0.6;
       ctx.fillStyle = !look.plain ? (light && isHex(color) && lum(color) > 0.6 ? mixHex(color, "#000000", 0.45) : color) : light ? "#111111" : "#FFFFFF";
+      heavy(ctx, look, ctx.fillStyle, it.text);
       ctx.fillText(it.text, 0, 0);
     },
     block: (prog, ms, st) => ({ dx: (prog - 0.5) * st.base * 0.5 * (st.extra.drift || 1), shake: st.base * 0.25 }),
@@ -771,6 +853,7 @@
     },
     paint(ctx, it, look, color) {
       ctx.shadowColor = "rgba(0,0,0,0.6)"; ctx.shadowBlur = it.px * 0.02; ctx.shadowOffsetX = it.px * 0.035; ctx.shadowOffsetY = it.px * 0.045;
+      heavy(ctx, look, color, it.text);
       ctx.fillStyle = color; ctx.fillText(it.text, 0, 0);
     },
   };
@@ -793,11 +876,17 @@
     animate(it, ms) {
       const age = ms - it.t;
       if (age < 0 || ms >= it.end) return null;
-      return { sc: 0.55 + 0.45 * easeBack(age / 200), alpha: Math.min(1, age / 40), pad: it.px * 0.14 };
+      // Held: its last vowel said again, up to 4 more times, through the hold ("looove"), squeezed to stay within a
+      // third wider; it stays.
+      const most = it.hold ? Math.min(4, 1 + Math.floor((it.hold.end - it.hold.t) / 700)) : 0;
+      const more = most && ms >= it.hold.t ? Math.round(most * clamp01((ms - it.hold.t) / Math.max(1, it.hold.end - it.hold.t))) : 0;
+      return { sc: 0.55 + 0.45 * easeBack(age / 200), alpha: Math.min(1, age / 40), pad: it.px * 0.14, more, padX: most ? it.w * 0.17 : 0 };
     },
     paint(ctx, it, look, color) {
-      ctx.lineJoin = "round"; ctx.lineWidth = it.px * 0.2; ctx.strokeStyle = "#0B0B0B"; ctx.strokeText(it.text, 0, 0);
-      ctx.shadowColor = "transparent"; ctx.fillStyle = color; ctx.fillText(it.text, 0, 0);
+      const text = look.more ? stretchOf(it.text, look.more) : it.text;
+      if (text !== it.text) { const k = Math.min(1, it.w * 1.33 / Math.max(1, ctx.measureText(text).width)); ctx.scale(k, 1); }
+      ctx.lineJoin = "round"; ctx.lineWidth = it.px * 0.2 + (look.hBold || 0) * 2; ctx.strokeStyle = "#0B0B0B"; ctx.strokeText(text, 0, 0);
+      ctx.shadowColor = "transparent"; heavy(ctx, look, color, text); ctx.fillStyle = color; ctx.fillText(text, 0, 0);
     },
   };
 
@@ -819,6 +908,12 @@
       const age = ms - it.t;
       if (age < 0 || ms >= it.end) return null;
       return { spread: 0.2 + 0.8 * easeOut(age / Math.max(700, it.end - it.t)), alpha: Math.min(1, age / 220, (it.end - ms) / 120) };
+    },
+    // Held: the letters drift further apart (up to most of a space more), lighter and glowing; no heavier.
+    hold(a, it) {
+      const k = 0.7 * a.held * a.heldS;
+      a.spread = (a.spread ?? 1) + k; a.padX = (a.padX || 0) + k * it.px * 0.28 * ([...it.tight].length - 1) / 2; a.hBold = 0;
+      return a;
     },
     paint(ctx, it, look, color) {
       const chars = [...it.tight], ws = chars.map(ch => ctx.measureText(ch).width), gap = ctx.measureText(" ").width * look.spread;
@@ -851,7 +946,8 @@
     },
     paint(ctx, it, look, color, st) {
       const glow = look.plain ? st.colors.accent : color;
-      ctx.shadowColor = glow; ctx.shadowBlur = it.px * 0.35; ctx.shadowOffsetY = 0; ctx.fillStyle = color;
+      ctx.shadowColor = glow; ctx.shadowBlur = it.px * 0.35 * (look.hGlow || 1); ctx.shadowOffsetY = 0; ctx.fillStyle = color;
+      heavy(ctx, look, color, it.text);
       ctx.fillText(it.text, 0, 0);
       const [l, , r, b] = it.ink;
       ctx.shadowBlur = it.px * 0.15;
@@ -894,7 +990,7 @@
       ctx.save();
       if (look.reveal < 1) { ctx.beginPath(); ctx.rect(l - it.px, -it.px * 2, (r - l + it.px) * look.reveal + it.px * 0.1, it.px * 4); ctx.clip(); }
       ctx.shadowColor = glow; ctx.shadowOffsetY = 0;
-      ctx.fillStyle = color; ctx.strokeStyle = color; ctx.lineWidth = it.px * 0.03; ctx.lineJoin = "round";
+      ctx.fillStyle = color; ctx.strokeStyle = color; ctx.lineWidth = it.px * 0.03 + (look.hBold || 0) * 2; ctx.lineJoin = "round";
       ctx.shadowBlur = it.px * 0.5; ctx.fillText(it.text, 0, 0);
       ctx.shadowBlur = it.px * 0.15; ctx.fillText(it.text, 0, 0); ctx.strokeText(it.text, 0, 0);
       ctx.restore();
@@ -932,7 +1028,7 @@
     },
     paint(ctx, it, look, color, st) {
       ctx.shadowColor = look.plain ? st.colors.accent : color; ctx.shadowBlur = it.px * 0.25; ctx.shadowOffsetY = 0; ctx.fillStyle = color;
-      if (look.burst < 0.01) { ctx.fillText(it.text, 0, 0); return; }
+      if (look.burst < 0.01) { heavy(ctx, look, color, it.text); ctx.fillText(it.text, 0, 0); return; }
       const [l, t, r, b] = it.ink, x0 = l - it.px * 0.08, w = r - l + it.px * 0.16, y0 = t - it.px * 0.1, mid = (t + b) / 2, d = look.burst;
       for (const s of it.shards) {
         const sx = x0 + w * s.i / s.cols, sw = w / s.cols, sy = s.j ? mid : y0, sh = s.j ? b + it.px * 0.1 - mid : mid - y0;
@@ -984,14 +1080,28 @@
       const e = easeOut(age / 420);
       return { alpha: e, blur: it.px * 0.12 * (1 - e), split: it.px * 0.05 * Math.max(0, 1 - age / 300), sc: 1.04 - 0.04 * e, pad: it.px * 0.2 };
     },
+    // Held: the letters spread further apart (most of a letter more), so the word really gets wider; no heavier.
+    hold(a, it) {
+      a.hTrack = a.held * a.heldS; a.hBold = 0;
+      a.padX = (a.padX || 0) + a.hTrack * it.px * 0.3 * ([...it.key].length - 1) / 2;
+      return a;
+    },
     paint(ctx, it, look, color) {
       if (look.blur > 0.4) ctx.filter = `blur(${look.blur.toFixed(1)}px)`;
-      ctx.shadowColor = "rgba(255,255,255,0.28)"; ctx.shadowBlur = it.px * 0.35; ctx.shadowOffsetY = 0;
+      ctx.shadowColor = "rgba(255,255,255,0.28)"; ctx.shadowBlur = it.px * 0.35 * (look.hGlow || 1); ctx.shadowOffsetY = 0;
+      const put = dx => {
+        if (!(look.hTrack > 0.01)) { ctx.fillText(it.text, dx, 0); return; }
+        const ch = [...it.key], ws = ch.map(c => ctx.measureText(c).width), gap = ctx.measureText("\u2009\u200A").width + it.px * 0.3 * look.hTrack;
+        let x = dx - (ws.reduce((a, w) => a + w, 0) + gap * (ch.length - 1)) / 2;
+        const al = ctx.textAlign; ctx.textAlign = "left";
+        ch.forEach((c, i) => { ctx.fillText(c, x, 0); x += ws[i] + gap; });
+        ctx.textAlign = al;
+      };
       if (look.split > 0.4) {
         const g = ctx.globalAlpha;
         ctx.globalAlpha = g * 0.6;
-        ctx.fillStyle = "#FF3B5C"; ctx.fillText(it.text, -look.split, 0);
-        ctx.fillStyle = "#3BD8FF"; ctx.fillText(it.text, look.split, 0);
+        ctx.fillStyle = "#FF3B5C"; put(-look.split);
+        ctx.fillStyle = "#3BD8FF"; put(look.split);
         ctx.globalAlpha = g;
       }
       // White at the top shading to silver (the plain colour, or a keyword's), like brushed metal.
@@ -1000,7 +1110,7 @@
         gr.addColorStop(0, mixHex(color, WHITE, 0.6)); gr.addColorStop(0.55, color); gr.addColorStop(1, mixHex(color, "#8C93A0", 0.55));
         ctx.fillStyle = gr;
       } else ctx.fillStyle = color;
-      ctx.fillText(it.text, 0, 0);
+      put(0);
     },
   };
 
@@ -1037,6 +1147,7 @@
     },
     paint(ctx, it, look, color) {
       if (look.blur > 0.4) ctx.filter = `blur(${look.blur.toFixed(1)}px)`;
+      heavy(ctx, look, color, it.text);
       ctx.fillStyle = color; ctx.fillText(it.text, 0, 0);
     },
     block: (prog, ms, st) => landShake(st.items, ms, null, st.base * 0.05),
@@ -1046,7 +1157,7 @@
   // the next one or two small beside it, lined up at the top ("HOW long / HAVE you / BEEN doing").
   const HEAVY = `"Arial Black", "Segoe UI Black", Impact, sans-serif`;
   styles.headline = {
-    most: 10,
+    most: 10, heldShake: true,
     layout(L) {
       const font = L.ownFont ? L.family : HEAVY, wBig = L.ownFont ? "italic 900" : "italic", wSmall = wBig;
       // Rows of a big word and the next one or two (up to 14 letters), across commas too: "hey, hey, hey" would
@@ -1121,25 +1232,99 @@
   // headphone volume peaks near 0.15), so it is relative to the song itself: the loudness of the last ~1.5 s (all bands)
   // against the loudest of the last ~45 s, 0 below three quarters of it, rising (squared) to 1 at it. It comes in over
   // the first 8 s of sound, and is 0 in silence. It moves slowly on purpose: no beat, no pulsing.
+  // { beat }: the kick drum's beat, 1 on each beat fading in ~110 ms. An onset is the bass (bands 1-6, about 45-160 Hz)
+  // jumping up more than it usually does (its rise over the mean rise plus 1.5 deviations, 200 ms apart at least).
+  // The onsets of the last 8 s suggest a tempo: the period (320-1000 ms, so 60-187 BPM) that most gaps between them are
+  // whole multiples of (a gap of n periods counts 1/n), leaning to 80-150 BPM, and where its beats fall (fit: the share
+  // of the last 6 s' onset strength within 50 ms of that grid, with 6 onsets or more); twice as slow when that fits
+  // nearly as well (the onsets between were other bass notes). The beat locks onto a suggestion
+  // that fits 75% or more (8 onsets in the window) and came 3 onsets running, then follows it: an onset within 45 ms of a beat pulls the grid a
+  // third of the way to it and raises the lock's trust (c), one off the grid lowers it (each by its strength against
+  // the usual onset), a suggestion half as fast (see above) or a much better fitting one replaces it; under 0.3 trust it lets go. Locked with trust 0.5 or
+  // more, 55% of the last 6 s' onset strength on its grid, and a beat heard in the last 2 s (or 3 beats), it pulses on every beat of the grid (a steady song keeps its
+  // beat through a soft bar), fully from 0.7, 70 ms early to make up for the sound reaching the page late. No lock (no
+  // steady drum, a break, silence): 0. { bpm, conf } for tests.
   const listeners = new WeakMap();
   function listenerOf(get) {
     if (typeof get !== "function") return null;
     if (listeners.has(get)) return listeners.get(get);
-    let last = -1, slow = 0, top = 0, heard = 0, out = { loud: 0 };
+    let last = -1, slow = 0, top = 0, heard = 0, out = { loud: 0, beat: 0 };
+    let sig = -1, bass0 = 0, fm = 0, fv = 0, lastOn = -1e9, ons = [], sAvg = 0, lock = null, seen = null, again = 0;
+    const fitOf = (per, ph0, now) => {
+      let on = 0, all = 0, n = 0;
+      for (const x of ons) if (now - x.t < 6000) { const y = ((x.t - ph0) % per + per) % per; n++; all += x.s; if (Math.min(y, per - y) < 50) on += x.s; }
+      return n >= 6 ? on / Math.max(1e-6, all) : 0;
+    };
+    const suggest = now => {
+      let best = 0, per = 0;
+      for (let P = 320; P <= 1000; P += 5) {
+        let sc = 0;
+        for (let i = 0; i < ons.length; i++) for (let j = i + 1; j < ons.length && ons[j].t - ons[i].t < 4200; j++) {
+          const d = ons[j].t - ons[i].t, n = Math.round(d / P);
+          if (n < 1 || n > 8) continue;
+          const e = d - n * P; sc += Math.exp(-e * e / 1250) / n;
+        }
+        sc *= Math.exp(-Math.pow(Math.log2(P / 520), 2) / 0.5);
+        if (sc > best) { best = sc; per = P; }
+      }
+      if (!per) return null;
+      let cx = 0, cy = 0;
+      for (const x of ons) { const a = 2 * Math.PI * (x.t % per) / per, w = x.s * (1 - (now - x.t) / 10000); cx += Math.cos(a) * w; cy += Math.sin(a) * w; }
+      const ph0 = ((Math.atan2(cy, cx) / (2 * Math.PI)) * per + per) % per, fit = fitOf(per, ph0, now);
+      // Twice as slow fits nearly as well (within 0.12): the onsets between were other notes; take the slow one.
+      if (per * 2 <= 1000) {
+        const a = fitOf(per * 2, ph0, now), b = fitOf(per * 2, ph0 + per, now);
+        if (Math.max(a, b) >= fit - 0.12) return { per: per * 2, ph0: a >= b ? ph0 : ph0 + per, fit: Math.max(a, b) };
+      }
+      return { per, ph0, fit };
+    };
+    const onset = (now, s) => {
+      ons.push({ t: now, s }); ons = ons.filter(x => now - x.t < 8000);
+      sAvg = sAvg ? sAvg + (s - sAvg) * 0.1 : s;
+      const w = Math.min(1.5, s / sAvg);
+      if (lock) {
+        const y = ((now - lock.ph0) % lock.per + lock.per) % lock.per, err = y > lock.per / 2 ? y - lock.per : y;
+        if (Math.abs(err) < 45) { lock.c += (1 - lock.c) * 0.2 * Math.min(1, w); lock.ph0 += err / 3; lock.onAt = now; }
+        else lock.c -= lock.c * 0.15 * w;
+        if (lock.c < 0.3) lock = null;
+        else lock.fit = fitOf(lock.per, lock.ph0, now);
+      }
+      if (ons.filter(x => now - x.t < 6000).length < 8) return;
+      const c = suggest(now);
+      if (!c) return;
+      again = seen && Math.abs(c.per - seen) <= seen * 0.02 ? again + 1 : 0; seen = c.per; // the same tempo suggested again
+      if (lock && Math.abs(c.per - lock.per) <= lock.per * 0.02) lock.per += (c.per - lock.per) * 0.2; // the same tempo, a little finer
+      else if (lock && Math.abs(c.per - 2 * lock.per) <= lock.per * 0.04) lock = { ...lock, per: c.per, ph0: c.ph0, fit: c.fit }; // half as fast fits as well
+      else if (lock && c.fit >= 0.75 && c.fit > fitOf(lock.per, lock.ph0, now) + 0.25) lock = null; // a much better one
+      if (!lock && c.fit >= 0.75 && again >= 2) lock = { per: c.per, ph0: c.ph0, c: c.fit, fit: c.fit, onAt: now };
+    };
     const at = now => {
       if (now - last < 12) return out;
       const sp = get(), dt = last < 0 ? 33 : Math.min(250, now - last); last = now;
-      if (!sp || !sp.left || !sp.right) return (out = { loud: 0 });
-      let all = 0;
+      if (!sp || !sp.left || !sp.right) return (out = { loud: 0, beat: 0 });
+      let all = 0, bass = 0;
       for (let i = 0; i < 64; i++) all += sp.left[i] + sp.right[i];
-      all /= 128;
+      for (let i = 1; i <= 6; i++) bass += sp.left[i] + sp.right[i];
+      all /= 128; bass /= 12;
       slow += (all - slow) * (1 - Math.exp(-dt / 1500));
       top = Math.max(slow, top * Math.exp(-dt / 45000));
       heard = slow < 0.004 ? 0 : heard + dt;
       const x = slow < 0.004 ? 0 : clamp01((slow - 0.75 * top) / (0.25 * top));
-      return (out = { loud: x * x * clamp01(heard / 8000) });
+      if (all !== sig) { // new bands from the host (it sends ~32 a second; frames between repeat them)
+        sig = all;
+        const flux = Math.max(0, bass - bass0); bass0 = bass;
+        if (flux > fm + 1.5 * Math.sqrt(fv) + 0.02 && now - lastOn > 200 && bass > 0.08) { lastOn = now; onset(now, flux); }
+        fm += (flux - fm) * 0.08; fv += ((flux - fm) ** 2 - fv) * 0.08;
+      }
+      let beat = 0;
+      const on = lock && lock.c >= 0.5 && lock.fit >= 0.55 && now - lock.onAt < Math.max(2000, 3 * lock.per) && slow >= 0.004;
+      if (on) {
+        const y = ((now + 70 - lock.ph0) % lock.per + lock.per) % lock.per;
+        beat = Math.exp(-y / 110) * clamp01((lock.c - 0.45) / 0.25);
+      }
+      return (out = { loud: x * x * clamp01(heard / 8000), beat, bpm: on ? Math.round(60000 / lock.per) : 0, conf: lock ? lock.c : 0 });
     };
-    const L = { at, debug: () => ({ slow, top }) };
+    const L = { at, debug: () => ({ slow, top, lock: lock && { ...lock }, onsets: ons.length }) };
     listeners.set(get, L);
     return L;
   }
@@ -1156,6 +1341,13 @@
     const given = (o.colors || []).map(c => String(c).toUpperCase()).join() === OLD_COLORS ? [] : o.colors || [];
     const own = given.filter(c => isHex(c) && !whitish(c)), tints = own.length ? own : TINTS;
     const ear = listenerOf(o.audio);
+    // "Held words": off, normal (1) or big (1.6). "Beat": off, subtle (1) or strong (2); none without the sound.
+    const HELD = o.held === "off" ? 0 : o.held === "big" ? 1.6 : 1;
+    const BEAT = !ear || o.beat === "off" ? 0 : o.beat === "strong" ? 2 : 1;
+    // On a beat a word kicks by this much at most (a held word most), by the style's energy: loud ones harder, calm
+    // ones barely (they mostly glow).
+    const beatOf = S => BEAT * (S.energy === "loud" ? 1.3 : S.energy === "calm" ? 0.45 : 1);
+    const beatMost = S => (BEAT ? Math.min(0.08, 0.03 * beatOf(S) * 2.5) : 0);
     const names = (o.styles || []).filter(n => styles[n]);
     const use = names.length ? names : Object.keys(styles);
     const meas = document.createElement("canvas").getContext("2d");
@@ -1341,8 +1533,8 @@
           d.forEach((x, j) => {
             const at = Math.max(0, Math.min(+x || 0, gap - 150)), e = +lines[k].e || 0;
             const to = j + 1 < d.length ? +d[j + 1] : e && e <= next - 150 ? e : NaN, dur = to - x;
-            holds[times.length] = med && dur >= Math.max(650, 2.4 * med) && dur <= 6000 && dur >= (syllablesOf(ws[j]) || 1) * med * 1.5
-              ? { t: s0 + at, end: s0 + Math.min(to, gap) } : null;
+            const long = med && dur >= Math.max(650, 2.4 * med) && dur <= 6000 && dur >= (syllablesOf(ws[j]) || 1) * med * 1.5;
+            holds[times.length] = long || (stretched(ws[j]) && dur >= 450 && dur <= 6000) ? { t: s0 + at, end: s0 + Math.min(to, gap) } : null;
             times.push(s0 + at);
           });
           end = s0 + Math.min(gap, Math.max(d[d.length - 1] + 300, +lines[k].e || 0));
@@ -1351,8 +1543,24 @@
         const all = ws.reduce((a, x) => a + weightOf(x), 0) || 1, room = Math.max(gap * 0.5, Math.min(gap * 0.9, gap - 350));
         const span = Math.max(Math.min(300, room), Math.min(all * paceOf(song, P.toks), room));
         let done = 0;
+        const i0 = times.length;
         for (const x of ws) { times.push(s0 + span * done / all); done += weightOf(x); }
         end = s0 + span;
+        // Held words without word times, guessed (est: shown a little less): a word spelled long ("sooo", "o-o-oh")
+        // until the next word, 700 ms at least (it is sung longer than its letters say); and a short line's last word (6 words at most) when the line lasts much longer than
+        // its words take (900 ms or more, and 2.5 words' time, to spare) and a line with words follows: that time is
+        // mostly the word held, up to 3 s of it.
+        const stop = s0 + gap - 200;
+        ws.forEach((x, j) => {
+          const t = times[i0 + j], to = j + 1 < ws.length ? times[i0 + j + 1] : stop;
+          const e2 = Math.min(stop, t + 4000, Math.max(to, t + 700));
+          if (stretched(x) && e2 - t >= 400) holds[i0 + j] = { t, end: e2, est: true };
+        });
+        const last = i0 + ws.length - 1;
+        if (!holds[last] && k + 1 < lines.length && P.toks[k + 1].length && ws.length <= 6 && gap - span >= Math.max(900, 2.5 * span / ws.length)) {
+          const t = times[last], to = Math.min(stop, t + 3000);
+          if (to - t >= 700) holds[last] = { t, end: to, est: true };
+        }
       }
       // Words in brackets (backing vocals, ad-libs) go after their line's main words, on a row of their own, and come
       // in after them: "(oh) I love you (love you)" shows I LOVE YOU, then OH LOVE YOU below. A line all in brackets
@@ -1489,7 +1697,10 @@
           else if (tk.ask && !tk.quote && !it.sized) it.weight = "300"; // lighter letters are narrower: it still fits
         }
         it.t ??= times[it.word] ?? t0; it.rot ??= 0; it.font ??= fam;
-        if (holds[it.word] && one && it.t === holds[it.word].t) it.hold = holds[it.word];
+        if (HELD && holds[it.word] && one && it.t === holds[it.word].t) {
+          const h = it.hold = holds[it.word];
+          it.holdEnd = it.end != null && it.end - h.end < 350 ? Math.max(h.t + (h.end - h.t) * 0.6, Math.min(h.end, it.end - 300)) : h.end;
+        }
         // key: the word as sung, when the text is spaced out or recased
         it.kw = keywordOf(it.key ?? it.text) || (one && tk.hook ? HOOK : null);
         it.w = width(it.text, it.px, it.font, it.weight);
@@ -1502,11 +1713,13 @@
         .filter((w, k, all) => all.findIndex(x => x.item.word === w.item.word) === k); // a word drawn as several items washes once
       // The ink of every word through its animation (sampled), shadow included; then of the block as it moves.
       let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      const beatRoom = 1 + beatMost(S);
       for (const it of st.items) {
-        for (const ms of [t0, ...[0, 20, 45, 80, 120, 160, 220, 300, 450, 700, 1200].map(a => it.t + a), t1 - 1]) {
+        const hold = it.hold ? [it.holdEnd - 1, it.holdEnd + 40, it.holdEnd + 150] : [];
+        for (const ms of [t0, ...[0, 20, 45, 80, 120, 160, 220, 300, 450, 700, 1200].map(a => it.t + a), ...hold, t1 - 1]) {
           const a = look(st, it, ms);
           if (!a) continue;
-          const sc = a.sc ?? 1, pad = (a.pad || 0) + (a.halo || 0) + Math.abs(a.ghost || 0) + it.px * 0.16 + Math.abs(a.split || 0), r = it.rot + (a.rot || 0);
+          const sc = (a.sc ?? 1) * beatRoom, pad = (a.pad || 0) + (a.halo || 0) + Math.abs(a.ghost || 0) + it.px * 0.16 + Math.abs(a.split || 0) + (BEAT ? it.px * 0.2 : 0), r = it.rot + (a.rot || 0); // the beat: room for its glow too
           const [l, t, rr, b] = it.ink, c = Math.cos(r), s = Math.sin(r), px = pad + (a.padX || 0); // padX: sideways only
           const pb = pad + (a.rain != null ? it.px : 0); // a keyword's rain falls about a word's height below it
           for (const [u, v] of [[l - px, t - pad], [rr + px, t - pad], [l - px, b + pb], [rr + px, b + pb]]) {
@@ -1570,7 +1783,7 @@
       if (st.washes && st.washes.length && !it.kw) a = washLook(st, it, ms, a);
       if (it.kw) a = keywordLook({ ...a }, it, ms);
       if (it.mk) a = markLook(it.kw ? a : { ...a }, it, ms);
-      if (it.hold && ms >= it.t) a = holdLook(it.kw || it.mk ? a : { ...a }, it, ms);
+      if (it.hold && ms >= it.t) a = holdLook(it.kw || it.mk ? a : { ...a }, it, ms, HELD, st.S);
       return a;
     }
     function colorOf(st, role, ms) {
@@ -1594,19 +1807,26 @@
 
     // Draws the line playing into ctx (W x H). Returns whether anything was drawn.
     function draw(ctx, W, H, msOverride) {
+      // The sound: in loud parts words lean to the tint and glow in it; the beat. Heard on every frame, words or not,
+      // so the beat is already found when the words come in.
+      const snd = ear ? ear.at(performance.now()) : { loud: 0 };
       const st = current(W, H);
       if (!st) return false;
       const ms = msOverride ?? nowMs();
       const b = blockAt(st, (ms - st.t0) / Math.max(1, st.t1 - st.t0), ms);
-      // The sound: in loud parts words lean to the tint and glow in it.
-      const snd = ear ? ear.at(performance.now()) : { loud: 0 };
       ctx.save();
       ctx.translate(W / 2 + st.jx + b.dx, H / 2 + st.jy + b.dy); ctx.rotate(st.tilt + b.rot);
       ctx.scale(b.zoom * st.fit, b.zoom * st.fit);
       ctx.translate(-st.cx, -st.cy);
+      const bk = beatOf(st.S);
       for (const it of st.items) {
         const a = look(st, it, ms);
         if (!a) continue;
+        // On the beat: words that have landed kick a little and flash a glow in the tint; a held word most.
+        if (bk && snd.beat > 0.02 && ms >= it.t + 120) {
+          const k = snd.beat * bk * (1 + 1.5 * (a.held || 0));
+          a.sc = (a.sc ?? 1) * (1 + Math.min(0.08, 0.03 * k)); a.beatGlow = Math.min(1, 0.6 * k);
+        }
         const sc = a.sc ?? 1;
         ctx.save();
         ctx.globalAlpha = clamp01(a.alpha ?? 1);
@@ -1634,10 +1854,19 @@
           }
         }
         if (a.wash && isHex(color)) color = mixHex(color, a.wash.color, a.wash.k); // a keyword switching: its colour on the line
-        if (a.glow) { // soft: the colour at half strength, close to the letters
+        // Held: lighter while held, a white flash as it lets go.
+        if (a.hLight && isHex(color)) color = mixHex(color, WHITE, a.hLight);
+        if (a.hRelease && isHex(color)) color = mixHex(color, WHITE, 0.7 * a.hRelease);
+        if (a.glow) { // soft: the colour at half strength, close to the letters (wider and stronger for a held word)
           const g = a.glow === true ? color : a.glow === "tint" ? st.colors.accent : a.glow, m = /^#([0-9a-f]{6})$/i.exec(g);
-          ctx.shadowColor = m ? `rgba(${parseInt(m[1].slice(0, 2), 16)},${parseInt(m[1].slice(2, 4), 16)},${parseInt(m[1].slice(4), 16)},0.5)` : g;
-          ctx.shadowBlur = it.px * 0.2; ctx.shadowOffsetY = 0;
+          const k = a.hGlow || 1, al = Math.min(0.85, 0.5 * Math.sqrt(k));
+          ctx.shadowColor = m ? `rgba(${parseInt(m[1].slice(0, 2), 16)},${parseInt(m[1].slice(2, 4), 16)},${parseInt(m[1].slice(4), 16)},${al.toFixed(2)})` : g;
+          ctx.shadowBlur = it.px * 0.2 * k; ctx.shadowOffsetY = 0;
+        }
+        if (a.beatGlow > 0.02) { // the beat: the shadow turns to a glow of the tint for a moment
+          const m = a.beatGlow, [r, g, bl] = rgbOf(st.colors.accent).map(v => Math.round(v * m));
+          ctx.shadowColor = `rgba(${r},${g},${bl},${(0.45 + 0.35 * m).toFixed(2)})`;
+          ctx.shadowBlur = Math.max(ctx.shadowBlur, it.px * (0.12 + 0.3 * m)); ctx.shadowOffsetY *= 1 - m;
         }
         if (a.ghost) { // a keyword's glitch: cyan and magenta copies either side
           const g = ctx.globalAlpha;
@@ -1647,7 +1876,16 @@
           ctx.globalAlpha = g;
         }
         if (st.S.paint) st.S.paint(ctx, it, a, color, st);
-        else { ctx.fillStyle = color; ctx.fillText(it.text, 0, 0); }
+        else { heavy(ctx, a, color, it.text); ctx.fillStyle = color; ctx.fillText(it.text, 0, 0); }
+        if (a.hSpark != null) { // a loud style's held word letting go: a ring of sparks flying out from it
+          const [l, t, r, b] = it.ink, d = easeOut(a.hSpark), n = 12, cx = (l + r) / 2, cy = (t + b) / 2;
+          ctx.shadowColor = "transparent"; ctx.fillStyle = color;
+          ctx.globalAlpha = clamp01(a.alpha ?? 1) * (1 - a.hSpark);
+          for (let i = 0; i < n; i++) {
+            const ang = (i + 0.5 * (i % 2)) / n * Math.PI * 2 + (it.word || 0) * 0.7, rx = (r - l) / 2 + it.px * 0.4 * d, ry = (b - t) / 2 + it.px * 0.4 * d;
+            ctx.beginPath(); ctx.arc(cx + Math.cos(ang) * rx, cy + Math.sin(ang) * ry, it.px * 0.045 * (1 - 0.6 * d), 0, Math.PI * 2); ctx.fill();
+          }
+        }
         if (a.rain != null) { // a keyword's rain: thin drops falling from under the letters, each on its own beat
           const [l, , r, b] = it.ink, n = Math.max(3, Math.round((r - l) / (it.px * 0.28)));
           ctx.shadowColor = "transparent"; ctx.fillStyle = color;

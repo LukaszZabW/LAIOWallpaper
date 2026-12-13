@@ -12,7 +12,9 @@
 //     align: "left", "center", "right"; upper: capitals; shadow: true/false
 //   backdrop: "halo" (a dark glow around the letters) or "cloud" (a soft dark cloud behind them), to read text on
 //     bright parts of the wallpaper; backdropStrength: its darkness, 10-100 (70)
-//   lyrics: styles, mix, colors, lead, as for "lyricsPop" (lyricsengine.js); sound: false turns off the loudness
+//   lyrics: styles, mix, colors, lead, as for "lyricsPop" (lyricsengine.js); held: "off" or "big" (held words,
+//     normal by default); beat: "off" or "strong" (words kick on the drum beat, subtle by default; needs sound);
+//     sound: false turns off the loudness
 //     glow (on by default: the sound the host sends the scene, lyricsengine.js listenerOf). With several lyrics zones each line
 //     picks one (by a seed from the song and line), so lines move around the scene.
 //
@@ -47,6 +49,8 @@
       colors: (Array.isArray(z.colors) ? z.colors : []).filter(c => typeof c === "string" && COLOR_RE.test(c)).slice(0, 8),
       lead: num(z.lead, 250, -2000, 2000),
       sound: z.sound !== false,
+      held: ["off", "big"].includes(z.held) ? z.held : null,
+      beat: ["off", "strong"].includes(z.beat) ? z.beat : null,
       backdrop: ["halo", "cloud"].includes(z.backdrop) ? z.backdrop : null,
       backdropStrength: num(z.backdropStrength, 70, 10, 100),
     }));
@@ -160,11 +164,11 @@
         const missing = g < 0;
         if (missing) g = 0; // no layer at that depth until the scene loads again: shown on the first one meanwhile
         const prev = old[i];
-        const same = prev && prev.z.show === z.show && JSON.stringify([prev.z.font, prev.z.size, prev.z.styles, prev.z.mix, prev.z.colors, prev.z.sound])
-          === JSON.stringify([z.font, z.size, z.styles, z.mix, z.colors, z.sound]);
+        const same = prev && prev.z.show === z.show && JSON.stringify([prev.z.font, prev.z.size, prev.z.styles, prev.z.mix, prev.z.colors, prev.z.sound, prev.z.held, prev.z.beat])
+          === JSON.stringify([z.font, z.size, z.styles, z.mix, z.colors, z.sound, z.held, z.beat]);
         const st = { z, g, missing, shown: prev?.shown ?? "", from: prev?.from ?? "", at: prev?.at ?? 0 };
         if (z.show === "lyrics") st.r = same && prev.r ? prev.r : window.LaioLyrics.renderer(
-          { size: z.size, family: () => family(z.font), colors: z.colors, styles: z.styles, mix: z.mix, audio: z.sound ? hear : null }, cur, () => pos(z));
+          { size: z.size, family: () => family(z.font), colors: z.colors, styles: z.styles, mix: z.mix, audio: z.sound ? hear : null, held: z.held, beat: z.beat }, cur, () => pos(z));
         return st;
       });
       dirty = true;
@@ -343,7 +347,8 @@
         if (cmd === "info") return { ...info(), capture: await capture() };
         return null;
       },
-      state: () => ({ zones: zones.length, groups: scene.groups.length, playing: !!song?.playing, demo: !!demo, editing }),
+      state: () => ({ zones: zones.length, groups: scene.groups.length, playing: !!song?.playing, demo: !!demo, editing,
+        lyrics: zones.filter(z => z.show === "lyrics").map(z => ({ held: z.held || "normal", beat: z.sound ? z.beat || "subtle" : "off" })) }),
     };
   }
 

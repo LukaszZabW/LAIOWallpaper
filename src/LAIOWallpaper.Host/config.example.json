@@ -108,7 +108,9 @@
   //   effectsFrom and font files apply to scenes only):
   //   { "widget": "zone", "show": "lyrics" | "title" | "artist" | "song", "x", "y" (centre), "w", "h" (0-1 of the scene),
   //     "angle", "behind", "effectsFrom", "font", "size", and "color", "align", "upper", "shadow" (text) or "styles",
-  //     "mix", "colors", "lead", "sound" (lyrics; false: no loudness glow), and "backdrop": "halo" | "cloud" with
+  //     "mix", "colors", "lead", "sound" (lyrics; false: no loudness glow and no beat), "held": "off" | "big" (held
+  //     words; normal when left out), "beat": "off" | "strong" (words kick on the drum beat; subtle when left out),
+  //     and "backdrop": "halo" | "cloud" with
   //     "backdropStrength" 10-100 (a dark glow or cloud behind the text, for bright wallpapers) }. See docs/lyrics-styles.md.
   // "lyricKeywords": words with their own colour and effect in moving lyrics, set in the text areas editor (Keywords):
   //   [{ "words": "fire, burn*", "color": "#FF6A1A", "effect": "glow" | "flicker" | "pulse" | "big" | "shake" | "rise" |

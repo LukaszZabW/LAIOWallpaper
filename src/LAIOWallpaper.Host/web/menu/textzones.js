@@ -241,9 +241,17 @@ const TextZones = (() => {
       body.append(cols);
       body.append(sliderRow("Show early", z.lead ?? 250, { min: -500, max: 1500, step: 50, format: x => `${x} ms`, hint: "Raise it if the lyrics come late, lower it if early." },
         x => set("lead", x === 250 ? null : x, false)));
-      const snd = switchRow("Move with the music", z.sound !== false, v => set("sound", v ? null : false, false));
+      const held = selectRow("Held words", [["off", "Off"], ["", "Normal"], ["big", "Big"]], z.held || "", v => set("held", v || null, false));
+      held.title = "A word the singer holds grows, gets heavier and lighter, and glows, each style in its own way; it lets go with a flash.";
+      body.append(held);
+      const snd = switchRow("Move with the music", z.sound !== false, v => set("sound", v ? null : false, true));
       snd.title = "In the loud parts of a song the words lean to the tint and glow in it.";
       body.append(snd);
+      if (z.sound !== false) {
+        const beat = selectRow("Beat", [["off", "Off"], ["", "Subtle"], ["strong", "Strong"]], z.beat || "", v => set("beat", v || null, false));
+        beat.title = "Words kick a little and glow on the drum beat, once the song has a steady one.";
+        body.append(beat);
+      }
     } else {
       body.append(el("div", "dr-sec", "Text"));
       const cr = el("div", "row");

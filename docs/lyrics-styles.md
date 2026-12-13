@@ -76,9 +76,26 @@ Where the host has word times (LRCLIB), the time from a word to the next one in 
 sung, so a word that takes much longer than the song's usual word is held: at least 2.4 times the median gap inside
 lines, at least 650 ms, at least 1.5 times that median per syllable (long words take longer anyway), at most 6 s. A
 line's last word counts only when the line has a real end (150 ms or more before the next line). That marks about 3 to
-12% of a song's words: every "halo" in Halo, "bittersweet" and "yesterday" in Someone Like You. A held word keeps the
-song's tint for as long as it is held, swells slowly to 1.12 with a soft glow in the tint, then settles to white like
-the line's main word. Songs with estimated word times have no held words.
+12% of a song's words: every "halo" in Halo, "bittersweet" and "yesterday" in Someone Like You. A word spelled long
+("sooo", "ohhh", "o-o-oh", "y-y-yeah": a letter three times, dashes or not) is held when it takes 450 ms or more.
+
+Without word times the engine guesses (`est`), and shows a guess at 75%: a word spelled long is held until the next
+word (700 ms at least); a short line's last word (6 words at most) is held when the line lasts much longer than its
+words take to sing (900 ms or more, and 2.5 words' time, to spare) and a line with words follows, for up to 3 s.
+
+How a held word shows (`holdLook`), all growing with the hold and by how long it is (from 0.3 under half a second to
+all of it from 3 s), times the text area's **Held words** setting (Off, Normal, Big = 1.6; `"held": "off"|"big"`):
+
+- it swells up to 14%, its letters get heavier (a stroke in their own colour under them, `hBold`), lighter (toward
+  white, `hLight`), and its glow in the song's tint wider and stronger (`hGlow`); it keeps the tint until it ends;
+- as it ends it snaps back with a white flash (`hRelease`), and a loud style throws a ring of sparks (`hSpark`);
+- loud styles and `headline` shake a little through the last third.
+
+Styles show it their own way too (a style's `hold(look, item, ms)`): `wide` and `tracking` spread the letters further
+apart (the word really gets wider), `outline` stays hollow and fills up from the bottom, `karaoke` sweeps the tint
+through the word over the hold, `neon` stops flickering and burns brighter, `glitch` glitches harder, `echo` spreads
+its copies out, and `typewriter` (at a row's end) and `sticker` say the last vowel again as it goes on ("looove", up
+to 4 more, kept when it ends; `sticker` squeezes it to a third wider at most).
 
 ## Moving with the music
 
@@ -89,10 +106,27 @@ against the loudest of the last ~45 s. Below three quarters of it nothing change
 leans up to 30% into the song's tint and the drop shadow turns into a glow of the tint. It comes in over the first 8 s
 of sound and is off in silence.
 
-A beat kick (the line growing 3% on each bass hit) was tried and taken out: the text pulsing on every beat was too
-much. The glow follows the loudness over seconds, so it never pulses.
+The glow follows the loudness over seconds, so it never pulses. The beat is separate:
 
-It's on by default; a text area's "Move with the music" switch (`"sound": false`) turns it off. The sound is everything
+- **Finding it** (`listenerOf`): an onset is the bass (bands 1-6, about 45-160 Hz) jumping up more than it usually
+  does. The onsets of the last 8 s suggest a tempo (60-187 BPM, leaning to 80-150) and where its beats fall; the beat
+  locks onto a suggestion that fits 75% of the onsets' strength and came three onsets running, then follows it,
+  nudged by every onset on its grid and trusted less for every one off it. It pulses on each beat of the grid (70 ms
+  early, as the sound reaches the page late) only while locked and trusted, with a beat heard in the last 2 s: random
+  bumps, a break or silence give nothing, and a steady song keeps its beat through a soft bar. When twice as slow
+  fits the drums nearly as well, it takes the slow one (other bass notes between beats don't double it). Tried only
+  on made-up drums (`tools/lyrics-preview.html?audio=fake`, and a Node run over 20 random patterns): steady kicks at
+  75-170 BPM lock within 4-8 s and pulse within ~20 ms of the beat; with loud random bass notes mixed in it sometimes
+  pulses every other beat or, for a slow song, also between beats; random bumps alone now and then lock for a few
+  seconds. Real songs are the test.
+- **Showing it**: words that have landed kick a little (up to 8%) and flash a glow in the tint, loud styles most,
+  calm ones barely; a held word rides it hardest. A text area's **Beat** setting: Off, Subtle (default) or Strong
+  (`"beat": "off"|"strong"`); the fit leaves room for the biggest kick.
+
+An earlier beat kick (the whole line growing 3% on every bass hit) was taken out as too much; this one follows the
+tempo instead of every hit, is subtle by default, and can be turned off on its own.
+
+It's on by default; a text area's "Move with the music" switch (`"sound": false`) turns it off, the beat with it. The sound is everything
 the PC plays, not only Spotify, and the full mix: it can't tell when a word is sung.
 
 ## Styles
@@ -171,7 +205,11 @@ The style supplies:
   `padX` extra px to the sides only (for an effect wider than its word). Without
   it, words pop in using `st.entrance`.
 - `paint(ctx, item, look, color, st)`, optional: draws the word at the origin (centred, middle baseline) with
-  whatever `animate` returned. Without it, the text is filled in `color`.
+  whatever `animate` returned. Without it, the text is filled in `color`. A paint that fills the word's text should
+  call `heavy(ctx, look, color, text)` first, so a held word gets heavier.
+- `hold(look, item, ms)`, optional: a held word's look in this style, after the usual one (see Held words): it reads
+  `look.held` (0-1 through the hold and back), `look.heldS` (how much), `look.heldP` (how far through, 1 after) and
+  can change anything, `hBold` included (0: no heavier letters). `heldShake: true` shakes like a loud style.
 - `block(prog, ms, st)`, optional → `{ zoom, dx, dy, rot, shake }` for the whole line. `shake` is the most px the
   block moves sideways, so the fit leaves room for it.
 - `font`, `keepFont`, `weight`, optional: the style's font (used when the widget sets none), whether it wins over

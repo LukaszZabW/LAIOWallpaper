@@ -3,7 +3,9 @@
        python -m http.server 8765 --bind 127.0.0.1   ->   http://127.0.0.1:8765/tools/lyrics-preview.html
      ?w=&h= sets the layer size in px (default: the Spider-Verse scene's lyrics layer), ?size= the base point size.
      In the console: check() draws every line of every style frame by frame and counts frames whose ink comes within
-     3% of the layer's edge (the engine keeps 6% clear); sheet(ms) draws every style at `ms` into a line. -->
+     3% of the layer's edge (the engine keeps 6% clear); sheet(ms) draws every style at `ms` into a line.
+     ?held=off|big and ?beat=off|strong set those two; ?audio=fake feeds a made-up 120 BPM kick drum as the sound
+     (no sound is played); ?long: lines with words spelled long ("sooo") and short lines held long. -->
 <html><head><meta charset="utf-8"><title>Lyrics preview</title>
 <style>
   body { margin: 0; background: #111; color: #ddd; font: 13px "Segoe UI", sans-serif; }
@@ -47,6 +49,18 @@ const MARKS = [
   "and i do not know if i can keep on running, running from the shadows (of the city lights) tonight!",
 ];
 if (new URLSearchParams(location.search).has("marks")) TEXT.splice(0, TEXT.length, ...MARKS);
+const LONG = [
+  "i'm sooo in love", "o-o-oh", "baby-y-y come back to me", "yeahhh", "stay", "we light the city up tonight",
+  "hold me now", "forever", "and i keep on running from the shadows", "ohhh", "never let me go", "turn it up",
+];
+if (new URLSearchParams(location.search).has("long")) TEXT.splice(0, TEXT.length, ...LONG);
+// ?audio=fake: bands like the host's, a kick drum every 500 ms (bands 1-6) over a steady bed with a little noise.
+const FAKE = q => { const sp = { left: new Float32Array(64), right: new Float32Array(64) }; return () => {
+  const t = performance.now(), ph = (t % 500) / 500, kick = Math.exp(-ph * 9);
+  for (let i = 0; i < 64; i++) { const v = 0.35 + 0.1 * Math.random() + (i >= 1 && i <= 6 ? 0.5 * kick : 0); sp.left[i] = sp.right[i] = Math.min(1, v); }
+  return sp; }; };
+const AUDIO = new URLSearchParams(location.search).get("audio") === "fake" ? FAKE() : null;
+const OPTS = { held: new URLSearchParams(location.search).get("held"), beat: new URLSearchParams(location.search).get("beat"), audio: AUDIO };
 // ?fast: a rap-speed song (a line every 0.5 to 1.1 s), to see short lines joined.
 const FAST = new URLSearchParams(location.search).has("fast");
 const lines = []; let t = 1000;
@@ -67,7 +81,7 @@ const song = { playing: true, title: "Preview Song", artist: "The Placeholders",
 let pos = 0, playing = true, last = performance.now(), r;
 const make = () => {
   const style = document.getElementById("style").value, font = document.getElementById("font").value.trim();
-  r = LaioLyrics.renderer({ size: SIZE, family: () => (font ? `"${font}"` : null), styles: style ? [style] : [] }, () => song, () => pos);
+  r = LaioLyrics.renderer({ ...OPTS, size: SIZE, family: () => (font ? `"${font}"` : null), styles: style ? [style] : [] }, () => song, () => pos);
 };
 for (const n of Object.keys(LaioLyrics.styles)) document.getElementById("style").add(new Option(n, n));
 document.getElementById("style").onchange = document.getElementById("font").onchange = make;
@@ -90,7 +104,9 @@ function frame(now) {
   ctx.setTransform(SCALE, 0, 0, SCALE, 0, 0);
   r.draw(ctx, W, H);
   const i = r.info(W, H);
-  document.getElementById("now").textContent = i ? `line ${LaioLyrics.lineAt(lines, pos) + 1}: ${i.style}, fit ${i.fit.toFixed(2)}` : "";
+  const snd = r.sound();
+  document.getElementById("now").textContent = (i ? `line ${LaioLyrics.lineAt(lines, pos) + 1}: ${i.style}, fit ${i.fit.toFixed(2)}${i.held.length ? `, held ${i.held.map(h => h[0] + " " + h[1] + " ms").join(", ")}` : ""}` : "")
+    + (snd ? `, beat ${snd.bpm || "-"} BPM` : "");
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
@@ -104,7 +120,7 @@ window.check = (names = Object.keys(LaioLyrics.styles), edge = 0.03) => {
   const report = {};
   for (const name of names) {
     let p = 0;
-    const rr = LaioLyrics.renderer({ size: SIZE, styles: [name] }, () => song, () => p);
+    const rr = LaioLyrics.renderer({ ...OPTS, size: SIZE, styles: [name] }, () => song, () => p);
     const res = { frames: 0, hits: 0, lines: [], minFit: 1 };
     lines.forEach((ln, li) => {
       const end = li + 1 < lines.length ? lines[li + 1].t : ln.t + 5000;
@@ -135,7 +151,7 @@ window.sheet = (li = 4, into = 1500) => {
   const x = sc.getContext("2d");
   names.forEach((n, i) => {
     let p = lines[li].t + into;
-    const rr = LaioLyrics.renderer({ size: SIZE, styles: [n] }, () => song, () => p);
+    const rr = LaioLyrics.renderer({ ...OPTS, size: SIZE, styles: [n] }, () => song, () => p);
     const ox = (i % 2) * W * k, oy = Math.floor(i / 2) * H * k;
     x.setTransform(1, 0, 0, 1, 0, 0);
     x.fillStyle = i % 3 ? "#2a3350" : "#3b2c45"; x.fillRect(ox, oy, W * k, H * k);
