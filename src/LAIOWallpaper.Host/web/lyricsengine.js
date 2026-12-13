@@ -133,7 +133,7 @@
   // Japanese and Chinese marks count as their Latin twins: 、。 end a phrase, ！？ are ! and ?, （） brackets, 「」『』 quotes.
   const LEAD = /^[^\p{L}\p{N}$#@&]+/u, TRAIL = /[^\p{L}\p{N}%'’*&]+$/u;
   const OPENS = /[(\[{（【〈《]/g, CLOSES = /[)\]}）】〉》]/g, QUOTES = /["“”„«»「」『』]/, ENDS = /[,.;:!?…–—\-)\]}"”»、。，．！？：；）】〉》」』]/;
-  const BANG = /[!！]/, ASK = /[?？]/;
+  const IS_BANG = /[!！]/, IS_ASK = /[?？]/;
   const count = (s, re) => (s.match(re) || []).length;
 
   // Japanese and Chinese: written without spaces between words, so a run of them is split into phrases here, each
@@ -205,7 +205,7 @@
       const lead = (piece.match(LEAD) || [""])[0], rest = piece.slice(lead.length);
       const trail = (rest.match(TRAIL) || [""])[0], w = rest.slice(0, rest.length - trail.length), prev = out[out.length - 1];
       if (!w) { // punctuation on its own ("-", "!", "(" ...): it marks the word before, or opens for the words after
-        if (prev && ENDS.test(lead)) { prev.brk = true; prev.bang ||= BANG.test(lead); prev.ask ||= ASK.test(lead); }
+        if (prev && ENDS.test(lead)) { prev.brk = true; prev.bang ||= IS_BANG.test(lead); prev.ask ||= IS_ASK.test(lead); }
         aside = Math.max(0, aside + count(lead, OPENS) - count(lead, CLOSES));
         if (QUOTES.test(lead)) quote = !quote;
         continue;
@@ -214,7 +214,7 @@
       if (QUOTES.test(lead)) quote = true;
       const t = { w, aside: aside > 0, quote };
       if (trail) {
-        t.brk = ENDS.test(trail); t.bang = BANG.test(trail); t.ask = ASK.test(trail);
+        t.brk = ENDS.test(trail); t.bang = IS_BANG.test(trail); t.ask = IS_ASK.test(trail);
         aside = Math.max(0, aside - count(trail, CLOSES));
         if (QUOTES.test(trail)) quote = false;
       }
@@ -295,8 +295,9 @@
     const keys = toks.map(ts => ts.map(t => norm(t.w)));
     const find = (ks, g) => { const at = []; for (let p = 0; p + g.length <= ks.length; p++) if (g.every((w, x) => ks[p + x] === w)) at.push(p); return at; };
     const clean = String(title || "").replace(/\(.*?\)|\[.*?\]/g, " ").replace(/\s[-–—]\s.*$/, "").replace(/\b(feat|ft)\b.*$/i, "");
-    let hook = clean.split(/\s+/).map(norm).filter(Boolean);
-    if (!(hook.length && hook.join("").length >= 4 && keys.filter(ks => find(ks, hook).length).length >= 2)) {
+    // (a Japanese or Chinese title split into phrases, as its lines are)
+    let hook = (CJK.test(clean) ? toksOf(clean).map(t => t.w) : clean.split(/\s+/)).map(norm).filter(Boolean);
+    if (!(hook.length && wideLen(hook.join("")) >= 4 && keys.filter(ks => find(ks, hook).length).length >= 2)) {
       const lines = new Map();
       for (const ks of keys) {
         const seen = new Set();
@@ -2003,6 +2004,7 @@
     // Windows' own, so Japanese kanji get Japanese shapes, not Chinese ones.
     let script = null, cjkTail = "";
     const GENERIC = /,\s*(sans-serif|serif|monospace|cursive|fantasy|system-ui)\s*$/;
+    const HEAVY_SELF = /^["']?(Impact|Arial Black|Segoe UI Black|Rockwell Extra Bold|Arial Rounded MT Bold)\b/, CJK_KO = /[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Hangul}]/u;
     const fontOf = (px, fam, weight) => `${weight ? weight + " " : ""}${px}px ${cjkTail ? (GENERIC.test(fam) ? fam.replace(GENERIC, `, ${cjkTail}$&`) : `${fam}, ${cjkTail}`) : fam}`;
     // The song's plan, worked out once: its words (toksOf, with repeats and the hook marked), its blocks and a style
     // for each block.
@@ -2493,6 +2495,10 @@
         }
         // key: the word as sung, when the text is spaced out or recased
         it.kw = keywordOf(it.key ?? it.text) || (one && tk.hook ? HOOK : null);
+        // Japanese, Chinese or Korean letters in a face that is heavy by itself (Impact, Arial Black...: no weight given)
+        // come from a font without that heaviness (fontOf): drawn bold, so they keep the style's weight.
+        const wt = it.weight ?? weight;
+        if (cjkTail && !/bold|\d/.test(wt) && HEAVY_SELF.test(it.font) && CJK_KO.test(it.text)) it.weight = `${wt} bold`.trim();
         it.w = width(it.text, it.px, it.font, it.weight);
         meas.font = fontOf(it.px, it.font, it.weight ?? weight);
         const m = meas.measureText(it.text);

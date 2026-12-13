@@ -149,7 +149,10 @@ Japanese and Chinese marks count as their Latin twins: `、。` end a phrase, `�
 - **Fonts.** The styles' fonts have none of these letters, so after each style's own come Windows' fonts for the
   song's script (`scriptOf`: any kana is Japanese, Chinese characters without kana Chinese, Korean letters Korean,
   when they are a fifth or more of the song's letters): Yu Gothic UI for Japanese (so kanji get Japanese shapes, not
-  Chinese ones), Microsoft YaHei for Chinese, Malgun Gothic for Korean. Latin letters keep the style's font.
+  Chinese ones), Microsoft YaHei for Chinese, Malgun Gothic for Korean. Latin letters keep the style's font. A style
+  whose face is heavy by itself (Impact, Arial Black, Rockwell Extra Bold, Arial Rounded MT Bold, no weight given)
+  draws these letters bold, so they keep its weight.
+- **The hook.** A Japanese or Chinese title is split into phrases as its lines are, so it is found in them.
 - **Timing.** These go by syllables too: a kana, a Korean block or a Chinese character is one, a Japanese kanji about
   1.6, a small kana (ゃ ゅ ょ...) none.
 - **Room.** Rows and chains count such a character as two Latin letters, as it is about that wide.
