@@ -28,14 +28,14 @@ gets the one that suits it best (the first dealt among equals), by what kind of 
 
 | kind | styles | suits |
 |---|---|---|
-| a word at a time | `oneword`, `giant`, `echo`, `western`, `sticker`, `tracking` | 4 words or fewer, with at least 0.3 s a word; never a block of 8 words or more |
+| a word at a time | `oneword`, `giant`, `echo`, `western`, `sticker`, `tracking`, `spread` | 4 words or fewer, with at least 0.3 s a word; never a block of 8 words or more |
 | the line at once | the rest | long blocks (8+ words) and fast ones (under 0.26 s a word) |
 
 | energy | styles | suits |
 |---|---|---|
-| loud | `oneword`, `giant`, `echo`, `western`, `sticker`, `glitch`, `drip`, `shatter` | a line with `!` or the hook; less a slow line (0.6 s a word or more) |
-| calm | `karaoke`, `outline`, `typewriter`, `cinema`, `orbit`, `tracking`, `marker` | a slow line (0.5 s a word or more) without `!` |
-| mid | `classic`, `side`, `neon`, `stacked`, `ribbon` | anything |
+| loud | `oneword`, `giant`, `echo`, `western`, `sticker`, `glitch`, `drip`, `shatter`, `spread` | a line with `!` or the hook; less a slow line (0.6 s a word or more) |
+| calm | `karaoke`, `outline`, `typewriter`, `cinema`, `orbit`, `tracking`, `marker`, `wide` | a slow line (0.5 s a word or more) without `!` |
+| mid | `classic`, `side`, `neon`, `stacked`, `ribbon`, `headline` | anything |
 
 `most` and `slow` (see Writing a style) still rule a style out altogether.
 
@@ -114,6 +114,9 @@ the PC plays, not only Spotify, and the full mix: it can't tell when a word is s
 | `drip` | graffiti words in a glowing colour (hot pink when the line's is white) at odd angles and sizes, paint dripping from them |
 | `marker` | brush-marker capitals (Ink Free) in a soft glow, written on from the left, the line split above and below the middle |
 | `shatter` | heavy glowing words that fly together from shards as they come in and burst into pieces and sparks as the line leaves |
+| `wide` | the sci-fi film caption: thin capitals spaced far apart, centred in calm rows; each word comes into focus as it is sung (a blur clearing, a faint red/cyan fringe settling), white shading down to silver |
+| `spread` | a few heavy rounded lowercase words punched in across the area ("safe   to   say"), each with a zoom that blurs as it lands; longer lines in rows with plain spacing |
+| `headline` | heavy italic capitals cut in hard, word by word, as a tight left-aligned block: each row a big word with the next one or two small beside it, lined up at the top |
 | `oneword` | one big word at a time, slammed in with a shake; each word replaces the last |
 | `karaoke` | the whole line shows dim; each word lights up and hops as it is sung |
 | `outline` | words come in as outlines that fill from the left |

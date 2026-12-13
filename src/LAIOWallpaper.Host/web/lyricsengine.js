@@ -950,6 +950,144 @@
     },
   };
 
+  // Wide: the sci-fi film caption. Thin capitals spaced far apart (a thin space between letters), centred in one or
+  // two calm rows; each word comes into focus as it is sung (a blur clearing, with a faint red/cyan fringe that
+  // settles), in white shading down to silver.
+  styles.wide = {
+    most: 12,
+    font: UI, weight: "300",
+    layout(L) {
+      const font = L.ownFont ? L.family : UI, weight = L.ownFont ? "" : "300", spaced = w => [...w].join("\u2009\u200A");
+      const px0 = L.base * 0.8, gapK = 1.1;
+      const all = L.words.map((w, k) => ({ word: k, key: w, text: spaced(w), font, weight, rot: 0, color: "main" }));
+      for (const it of all) it.w1 = L.width(it.text, 1, font, weight);
+      // Rows of up to ~20 letters, broken where a phrase ends.
+      const rows = [];
+      for (const it of all) {
+        const r = rows[rows.length - 1], len = L.words[it.word].length;
+        if (r && r.len + len <= 20 && !L.marks[it.word - 1]?.brk) { r.items.push(it); r.len += len; } else rows.push({ items: [it], len });
+      }
+      const widest = Math.max(...rows.map(r => r.items.reduce((a, it) => a + it.w1, 0) + gapK * (r.items.length - 1)));
+      const px = Math.min(px0, L.W * 0.9 / Math.max(1, widest), L.H * 0.9 / (rows.length * 1.7));
+      const items = []; let y = -(rows.length - 1) * px * 0.85;
+      for (const r of rows) {
+        const total = r.items.reduce((a, it) => a + it.w1 * px, 0) + gapK * px * (r.items.length - 1);
+        let x = -total / 2;
+        for (const it of r.items) { it.px = px; it.cx = x + it.w1 * px / 2; it.cy = y; x += it.w1 * px + gapK * px; delete it.w1; items.push(it); }
+        y += px * 1.7;
+      }
+      return { items, tilt: 0, zoom: 0.025 };
+    },
+    animate(it, ms) {
+      const age = ms - it.t;
+      if (age < 0) return null;
+      const e = easeOut(age / 420);
+      return { alpha: e, blur: it.px * 0.12 * (1 - e), split: it.px * 0.05 * Math.max(0, 1 - age / 300), sc: 1.04 - 0.04 * e, pad: it.px * 0.2 };
+    },
+    paint(ctx, it, look, color) {
+      if (look.blur > 0.4) ctx.filter = `blur(${look.blur.toFixed(1)}px)`;
+      ctx.shadowColor = "rgba(255,255,255,0.28)"; ctx.shadowBlur = it.px * 0.35; ctx.shadowOffsetY = 0;
+      if (look.split > 0.4) {
+        const g = ctx.globalAlpha;
+        ctx.globalAlpha = g * 0.6;
+        ctx.fillStyle = "#FF3B5C"; ctx.fillText(it.text, -look.split, 0);
+        ctx.fillStyle = "#3BD8FF"; ctx.fillText(it.text, look.split, 0);
+        ctx.globalAlpha = g;
+      }
+      // White at the top shading to silver (the plain colour, or a keyword's), like brushed metal.
+      if (look.plain && isHex(color)) {
+        const gr = ctx.createLinearGradient(0, -it.px * 0.5, 0, it.px * 0.5);
+        gr.addColorStop(0, mixHex(color, WHITE, 0.6)); gr.addColorStop(0.55, color); gr.addColorStop(1, mixHex(color, "#8C93A0", 0.55));
+        ctx.fillStyle = gr;
+      } else ctx.fillStyle = color;
+      ctx.fillText(it.text, 0, 0);
+    },
+  };
+
+  // Spread: a few heavy lowercase words punched in across the area ("safe   to   say"), each on its beat with a zoom
+  // that blurs as it lands; longer lines in rows, each row spread across the width.
+  styles.spread = {
+    most: 9,
+    layout(L) {
+      const font = L.ownFont ? L.family : ROUND, weight = L.ownFont ? "900" : "";
+      const rows = L.rowsOf(0, L.words.length, 4, 22);
+      const px = Math.min(L.base * 1.45, L.H * 0.8 / (rows.length * 1.15));
+      const items = [];
+      rows.forEach((r, k) => {
+        const its = [];
+        for (let i = r.from; i < r.to; i++) {
+          const text = L.words[i].toLocaleLowerCase();
+          its.push({ word: i, key: L.words[i], text, font, weight, px, rot: 0, color: "main", w: L.width(text, px, font, weight) });
+        }
+        const sum = its.reduce((a, it) => a + it.w, 0), n = its.length;
+        // One row: as wide as the area, but words no more than three letter-heights apart. Several rows keep plain
+        // spacing (spread out, they would read down in columns).
+        const gap = n < 2 ? 0 : rows.length > 1 ? px * 0.35 : Math.max(px * 0.35, Math.min(px * 3, (L.W * 0.88 - sum) / (n - 1)));
+        let x = -(sum + gap * (n - 1)) / 2;
+        const y = (k - (rows.length - 1) / 2) * px * 1.15;
+        for (const it of its) { it.cx = x + it.w / 2; it.cy = y; x += it.w + gap; delete it.w; items.push(it); }
+      });
+      return { items, tilt: (L.rnd() - 0.5) * 3 * DEG, zoom: 0.03 };
+    },
+    animate(it, ms) {
+      const age = ms - it.t;
+      if (age < 0) return null;
+      const e = clamp01(age / 170);
+      return { sc: 1 + 0.9 * Math.pow(1 - e, 3), blur: it.px * 0.09 * Math.pow(1 - e, 2), alpha: Math.min(1, age / 45), pad: it.px * 0.1 };
+    },
+    paint(ctx, it, look, color) {
+      if (look.blur > 0.4) ctx.filter = `blur(${look.blur.toFixed(1)}px)`;
+      ctx.fillStyle = color; ctx.fillText(it.text, 0, 0);
+    },
+    block: (prog, ms, st) => landShake(st.items, ms, null, st.base * 0.05),
+  };
+
+  // Headline: heavy italic capitals cut in hard, word by word, as a tight left-aligned block; each row a big word with
+  // the next one or two small beside it, lined up at the top ("HOW long / HAVE you / BEEN doing").
+  const HEAVY = `"Arial Black", "Segoe UI Black", Impact, sans-serif`;
+  styles.headline = {
+    most: 10,
+    layout(L) {
+      const font = L.ownFont ? L.family : HEAVY, wBig = L.ownFont ? "italic 900" : "italic", wSmall = wBig;
+      // Rows of a big word and the next one or two (up to 14 letters), across commas too: "hey, hey, hey" would
+      // otherwise stack one word a row into a tall column.
+      const rows = [];
+      for (let i = 0; i < L.words.length; i++) {
+        const r = rows[rows.length - 1];
+        if (r && r.to - r.from < 2 && L.words.slice(r.from, i + 1).join(" ").length <= 14) r.to = i + 1;
+        else rows.push({ from: i, to: i + 1 });
+      }
+      const big = L.base * 1.15, small = big * 0.62, gap = big * 0.3; // slanted letters lean into the gap: a wide one
+      const lines = rows.map(r => {
+        const its = [];
+        for (let i = r.from; i < r.to; i++) {
+          const px = i === r.from ? big : small;
+          its.push({ word: i, text: L.words[i], font, weight: i === r.from ? wBig : wSmall, px, rot: 0, color: i === r.from ? "main" : "flash", w: L.width(L.words[i], px, font, i === r.from ? wBig : wSmall) });
+        }
+        return { its, w: its.reduce((a, it, k) => a + it.w + (k ? gap : 0), 0) };
+      });
+      const widest = Math.max(...lines.map(l => l.w)), items = [];
+      let y = -(lines.length - 1) * big * 0.94 / 2;
+      for (const l of lines) {
+        let x = -widest / 2;
+        l.its.forEach((it, k) => {
+          it.cx = x + it.w / 2 + (k ? gap : 0);
+          // Small words sit at the top of the big one's capitals.
+          it.cy = k ? y - (big - small) * 0.36 : y;
+          x += it.w + (k ? gap : 0);
+          delete it.w; items.push(it);
+        });
+        y += big * 0.94;
+      }
+      return { items, tilt: 0, zoom: 0.02 };
+    },
+    animate(it, ms) {
+      const age = ms - it.t;
+      if (age < 0) return null;
+      return { sc: age < 70 ? 1.06 : 1, alpha: 1 }; // a hard cut, one frame a touch big
+    },
+  };
+
   // What each style is, for picking it (planOf): kind "word" (a word or two at a time) or "line" (the line at once);
   // energy "loud", "mid" or "calm".
   for (const [n, kind, energy] of [
@@ -958,6 +1096,7 @@
     ["neon", "line", "mid"], ["cinema", "line", "calm"], ["echo", "word", "loud"], ["stacked", "line", "mid"],
     ["ribbon", "line", "mid"], ["orbit", "line", "calm"], ["western", "word", "loud"], ["sticker", "word", "loud"],
     ["tracking", "word", "calm"], ["drip", "line", "loud"], ["marker", "line", "calm"], ["shatter", "line", "loud"],
+    ["wide", "line", "calm"], ["spread", "word", "loud"], ["headline", "line", "mid"],
   ]) if (styles[n]) { styles[n].kind ??= kind; styles[n].energy ??= energy; }
 
   // How much a style leans towards a block (more is better; picking still deals every style in turn): a word at a time
