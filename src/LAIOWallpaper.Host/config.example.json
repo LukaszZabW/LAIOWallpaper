@@ -53,10 +53,14 @@
   // Time-of-day changes (Program settings, "Schedule"): at "at" (24 h) on "days" ("all", "weekdays", "weekends"),
   // a monitor starts a playlist, or with "off": true goes back to the Windows wallpaper (a web page: its own background). Each happens once at its
   // time; changes missed while the PC was off happen when the program starts.
+  // "at" can also be "sunrise" or "sunset", moved by minutes if you like ("sunset+30", "sunrise-15"), worked out for
+  // "location" (left out: Vienna).
   // "schedule": [
   //   { "at": "22:00", "monitor": "DISPLAY3", "playlist": "Evenings" },
-  //   { "at": "07:30", "days": "weekdays", "monitor": "DISPLAY3", "off": true }
+  //   { "at": "07:30", "days": "weekdays", "monitor": "DISPLAY3", "off": true },
+  //   { "at": "sunset", "monitor": "DISPLAY1", "playlist": "Night" }
   // ],
+  // "location": { "lat": 48.21, "lon": 16.37 },
   // While nobody uses the PC for "minutes": "keep" running, "dim" the wallpapers, or "pause" them (black).
   // "idle": { "minutes": 10, "action": "dim" },
   // OLED monitors ("match" values): black while you're away, and moved by a few pixels every few minutes.

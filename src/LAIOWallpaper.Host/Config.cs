@@ -145,7 +145,8 @@ internal sealed class AudioConfig
 /// to the Windows wallpaper. It happens once, at that time; what is changed by hand afterwards stays until the next one.</summary>
 internal sealed class ScheduleRule
 {
-    /// <summary>Local time, "HH:mm" (24 hours).</summary>
+    /// <summary>Local time, "HH:mm" (24 hours), or "sunrise" / "sunset", optionally moved by minutes ("sunset+30",
+    /// "sunrise-15"), at the config's "location".</summary>
     public string At { get; set; } = "08:00";
     /// <summary>"all" (default), "weekdays" (Monday to Friday) or "weekends".</summary>
     public string Days { get; set; } = "all";
@@ -156,7 +157,25 @@ internal sealed class ScheduleRule
     /// <summary>Instead of a playlist: show the Windows wallpaper (this program draws nothing there).</summary>
     public bool Off { get; set; }
 
-    [JsonIgnore] public TimeSpan Time => TimeSpan.TryParseExact(At, @"hh\:mm", System.Globalization.CultureInfo.InvariantCulture, out var t) ? t : TimeSpan.Zero;
+    static readonly System.Text.RegularExpressions.Regex SunAt = new(@"^(sunrise|sunset)\s*(?:([+-])\s*(\d{1,3}))?$",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+    /// <summary>"sunrise" or "sunset" with its offset in minutes; null for a clock time.</summary>
+    [JsonIgnore] public (bool Rise, int Minutes)? Sun =>
+        SunAt.Match(At ?? "") is { Success: true } m
+            ? (m.Groups[1].Value.Equals("sunrise", StringComparison.OrdinalIgnoreCase), m.Groups[3].Success ? int.Parse(m.Groups[3].Value) * (m.Groups[2].Value == "-" ? -1 : 1) : 0)
+            : null;
+
+    /// <summary>When the rule comes due on that day (local time), or null when it doesn't (no sunset there that day).</summary>
+    public DateTime? On(DateTime day, SunPlace place)
+    {
+        if (Sun is not { } s)
+            return TimeSpan.TryParseExact(At, @"hh\:mm", System.Globalization.CultureInfo.InvariantCulture, out var t) ? day.Date + t : day.Date;
+        return global::LAIOWallpaper.Host.Sun.On(day, s.Rise, place.Lat, place.Lon)?.AddMinutes(s.Minutes);
+    }
+
+    /// <summary>For the log: the setting, and for sunrise/sunset the clock time it came to.</summary>
+    public string Label(DateTime at) => Sun == null ? At : $"{At} {at:HH:mm}";
 
     public bool OnDay(DayOfWeek d) => Days switch
     {
@@ -169,7 +188,12 @@ internal sealed class ScheduleRule
     public bool Clean()
     {
         At = (At ?? "").Trim();
-        if (TimeSpan.TryParse(At, System.Globalization.CultureInfo.InvariantCulture, out var t) && t >= TimeSpan.Zero && t < TimeSpan.FromDays(1))
+        if (Sun is { } s)
+        {
+            var min = Math.Clamp(s.Minutes, -180, 180);
+            At = (s.Rise ? "sunrise" : "sunset") + (min == 0 ? "" : min > 0 ? $"+{min}" : $"{min}");
+        }
+        else if (TimeSpan.TryParse(At, System.Globalization.CultureInfo.InvariantCulture, out var t) && t >= TimeSpan.Zero && t < TimeSpan.FromDays(1))
             At = $"{t.Hours:00}:{t.Minutes:00}";
         else return false;
         Days = Days is "weekdays" or "weekends" ? Days : "all";
@@ -264,6 +288,10 @@ internal sealed class HostConfig
     /// <summary>Until when the schedule has been carried out (local time). A change that was due while the program
     /// wasn't running happens when it starts; one older than this never runs again.</summary>
     public DateTime? ScheduleDone { get; set; }
+    /// <summary>Where the schedule's "sunrise" and "sunset" are worked out: { "lat": 48.21, "lon": 16.37 } (degrees,
+    /// north and east positive). Left out = Vienna.</summary>
+    public SunPlace? Location { get; set; }
+    [JsonIgnore] public SunPlace SunPlace => Location ?? SunPlace.Vienna;
     /// <summary>What happens while nobody uses the PC. Left out = nothing (after 10 minutes, for OLED monitors).</summary>
     public IdleConfig? Idle { get; set; }
     /// <summary>OLED monitors, by "match" value (model id or DISPLAYn). Their wallpaper goes black while you're away
@@ -344,6 +372,7 @@ internal sealed class HostConfig
             cfg.Schedule.RemoveAll(r => r == null || !r.Clean());
             if (cfg.Schedule.Count == 0) cfg.Schedule = null;
         }
+        if (cfg.Location is { } loc && !loc.Clean()) cfg.Location = null;
         cfg.Idle = IdleConfig.Clean(cfg.Idle);
         if (cfg.Oled != null)
         {

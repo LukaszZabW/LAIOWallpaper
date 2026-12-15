@@ -173,7 +173,8 @@ const Program = (() => {
   function renderSchedule(body) {
     const { el } = Settings.ui;
     const sc = data.schedule || { rules: [], monitors: [], playlists: [] };
-    const rules = sc.rules.map(r => ({ ...r })).sort((a, b) => a.at.localeCompare(b.at));
+    // Sunrise/sunset rows sort by today's time for them.
+    const rules = sc.rules.map(r => ({ ...r })).sort((a, b) => (a.today || a.at).localeCompare(b.today || b.at));
     body.append(el("div", "dr-sec", "Schedule"));
     const monitors = sc.monitors;
     const pick = (options, value, onChange, label) => {
@@ -186,8 +187,26 @@ const Program = (() => {
     const whatOf = r => r.off ? "\u0000off" : r.playlist || "";
     rules.forEach((r, i) => {
       const row = el("div", "sched");
-      const time = el("input"); time.type = "time"; time.value = r.at; time.required = true; time.setAttribute("aria-label", "Time");
-      time.addEventListener("change", () => { if (time.value) { r.at = time.value; setSchedule(rules); } });
+      // "HH:mm", or "sunrise"/"sunset" with minutes before (-) or after (+).
+      const sun = /^(sunrise|sunset)([+-]\d+)?$/.exec(r.at);
+      const kind = pick([["time", "Time"], ["sunrise", "Sunrise"], ["sunset", "Sunset"]], sun ? sun[1] : "time", v => {
+        r.at = v === "time" ? (r.today || "22:00") : v + (sun?.[2] || "");
+        setSchedule(rules);
+      }, "When");
+      let time;
+      if (sun) {
+        const off = +(sun[2] || 0);
+        const offs = [-120, -90, -60, -45, -30, -15, 0, 15, 30, 45, 60, 90, 120];
+        if (!offs.includes(off)) offs.push(off), offs.sort((a, b) => a - b);
+        time = pick(offs.map(m => [String(m), m === 0 ? "on time" : `${Math.abs(m)} min ${m < 0 ? "before" : "after"}`]), String(off), v => {
+          r.at = sun[1] + (+v === 0 ? "" : +v > 0 ? `+${v}` : v);
+          setSchedule(rules);
+        }, "Minutes before or after");
+        time.title = r.today ? `Today: ${r.today}` : "No sunrise or sunset there today";
+      } else {
+        time = el("input"); time.type = "time"; time.value = r.at; time.required = true; time.setAttribute("aria-label", "Time");
+        time.addEventListener("change", () => { if (time.value) { r.at = time.value; setSchedule(rules); } });
+      }
       const days = pick(DAYS, r.days, v => { r.days = v; setSchedule(rules); }, "Days");
       const mon = pick(sc.monitors.map(m => [m.match, m.label]), r.monitor, v => { r.monitor = v; setSchedule(rules); }, "Monitor");
       const web = sc.monitors.find(m => m.match === r.monitor)?.web;
@@ -198,7 +217,9 @@ const Program = (() => {
       const rm = el("button", "btn", "Remove");
       rm.addEventListener("click", () => setSchedule(rules.filter((_, k) => k !== i)));
       const l1 = el("div", "sched-line"), l2 = el("div", "sched-line");
-      l1.append(el("span", "sched-w", "At"), time, days, rm);
+      l1.append(el("span", "sched-w", "At"), kind, time);
+      if (sun) l1.append(el("span", "sched-w", r.today ? `(${r.today} today)` : "(not today)"));
+      l1.append(days, rm);
       l2.append(mon, el("span", "sched-w", "shows"), what);
       row.append(l1, l2);
       body.append(row);
@@ -209,7 +230,8 @@ const Program = (() => {
     const actions = el("div", "row");
     actions.append(add, el("div", "hint", sc.playlists.length === 0
       ? "Make a playlist first (the Playlists filter), then choose when each monitor starts it. A playlist with one wallpaper just shows that one."
-      : "Each change happens once at its time; what you choose by hand afterwards stays until the next one. Changes missed while the PC was off happen when the program starts. A playlist with one wallpaper just shows that one."));
+      : "Each change happens once at its time; what you choose by hand afterwards stays until the next one. Changes missed while the PC was off happen when the program starts. A playlist with one wallpaper just shows that one. "
+        + `Sunrise and sunset are for ${sc.place || "Vienna"} ("location" in the config file).`));
     actions.firstChild.style.justifySelf = "start";
     body.append(actions);
   }

@@ -10,12 +10,11 @@ internal sealed partial class HostController
 {
     /// <summary>The latest time in (<paramref name="from"/>, <paramref name="to"/>] at which the rule comes due, if any.
     /// Looks back at most 8 days: after a longer gap, the last week decides.</summary>
-    static DateTime? LastDue(ScheduleRule r, DateTime from, DateTime to)
+    static DateTime? LastDue(ScheduleRule r, DateTime from, DateTime to, SunPlace place)
     {
         for (var day = to.Date; day >= from.Date && day > to.Date.AddDays(-8); day = day.AddDays(-1))
         {
-            var t = day + r.Time;
-            if (t > to) continue;
+            if (r.On(day, place) is not { } t || t > to) continue; // no sunset there that day, or not yet
             if (t <= from) return null;
             if (r.OnDay(day.DayOfWeek)) return t;
         }
@@ -34,7 +33,7 @@ internal sealed partial class HostController
         foreach (var r in config.Schedule)
         {
             var d = displays.FirstOrDefault(x => Displays.Matches(r.Monitor, x));
-            if (d == null || LastDue(r, done, now) is not { } t) continue;
+            if (d == null || LastDue(r, done, now, config.SunPlace) is not { } t) continue;
             if (!due.TryGetValue(d.DeviceName, out var cur) || t > cur.At) due[d.DeviceName] = (r, t, d);
         }
         config.ScheduleDone = now;
@@ -49,14 +48,14 @@ internal sealed partial class HostController
                 {
                     // A web monitor keeps its page and drops the background; any other goes back to the Windows wallpaper.
                     if (e == null || (e.Type == "web" && e.Background == null)) continue;
-                    Log.Write($"schedule: {d.Model} -> {(e.Type == "web" ? "the page's own background" : "Windows wallpaper")} ({r.At}{late})");
+                    Log.Write($"schedule: {d.Model} -> {(e.Type == "web" ? "the page's own background" : "Windows wallpaper")} ({r.Label(at)}{late})");
                     await ClearAsync(d.DeviceName, e.Type == "web" ? "background" : "monitor");
                 }
                 else if (e != null && string.Equals(e.Playlist, r.Playlist, StringComparison.OrdinalIgnoreCase))
-                    Log.Write($"schedule: {d.Model} already plays \"{r.Playlist}\" ({r.At}{late})");
+                    Log.Write($"schedule: {d.Model} already plays \"{r.Playlist}\" ({r.Label(at)}{late})");
                 else
                 {
-                    Log.Write($"schedule: {d.Model} -> playlist \"{r.Playlist}\" ({r.At}{late})");
+                    Log.Write($"schedule: {d.Model} -> playlist \"{r.Playlist}\" ({r.Label(at)}{late})");
                     await StepAsync(d, "schedule", r.Playlist);
                 }
             }
@@ -74,7 +73,8 @@ internal sealed partial class HostController
         var pairs = Displays.Assign(config.Monitors, displays, log: false);
         return new
         {
-            rules = (config.Schedule ?? new()).Select(r => new { at = r.At, days = r.Days, monitor = r.Monitor, playlist = r.Playlist, off = r.Off }),
+            rules = (config.Schedule ?? new()).Select(r => new { at = r.At, today = r.Sun == null ? null : r.On(DateTime.Today, config.SunPlace)?.ToString("HH:mm"), days = r.Days, monitor = r.Monitor, playlist = r.Playlist, off = r.Off }),
+            place = config.Location == null ? "Vienna" : string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{config.Location.Lat:0.##}, {config.Location.Lon:0.##}"),
             monitors = displays.Select(d => new
             {
                 match = Displays.MatchFor(d, displays), label = MonitorLabel(d),
@@ -94,7 +94,7 @@ internal sealed partial class HostController
         {
             string S(string n) => x.TryGetProperty(n, out var v) && v.ValueKind == System.Text.Json.JsonValueKind.String ? v.GetString() ?? "" : "";
             var r = new ScheduleRule { At = S("at"), Days = S("days"), Monitor = S("monitor"), Playlist = S("playlist"), Off = x.TryGetProperty("off", out var o) && o.ValueKind == System.Text.Json.JsonValueKind.True };
-            if (!r.Clean()) throw new InvalidOperationException("Each change needs a time, a monitor and a playlist (or Windows wallpaper).");
+            if (!r.Clean()) throw new InvalidOperationException("Each change needs a time (or sunrise or sunset), a monitor and a playlist (or Windows wallpaper).");
             if (!r.Off && config.FindPlaylist(r.Playlist) == null) throw new InvalidOperationException($"There's no playlist called \"{r.Playlist}\".");
             rules.Add(r);
         }
