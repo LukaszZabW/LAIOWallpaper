@@ -315,6 +315,11 @@ internal sealed class HostConfig
     /// <summary>Look lyrics up on LRCLIB (lrclib.net) by the song's title, artist and length: when each word is sung,
     /// and timed lines for songs whose Spotify lyrics have none. false = never (lines come in at the song's pace).</summary>
     public bool LyricsLookups { get; set; } = true;
+    public string LyricPersonality { get; set; } = "auto";
+    public int LyricInfluence { get; set; } = 70;
+    public bool LyricLearning { get; set; } = true;
+    public static string PersonalityMode(string? value) => value is "off" or "impact" or "electric" or "raw" or "cinematic"
+        or "dream" or "flow" or "playful" or "intimate" ? value : "auto";
     /// <summary>Lyrics keywords: [{ "words": "fire, burn*", "color": "#FF6A1A", "effect": "flicker" }, ...] (effects in
     /// web/lyricsengine.js). Set in the text areas editor. Left out = a starter set (LyricKeywords.cs); [] = none.</summary>
     public JsonElement? LyricKeywords { get; set; }
@@ -392,6 +397,8 @@ internal sealed class HostConfig
         if (cfg.LyricKeywords is { } lk && lk.ValueKind != JsonValueKind.Array) cfg.LyricKeywords = null;
         if (cfg.SongServer != null && !(Uri.TryCreate(cfg.SongServer, UriKind.Absolute, out var song) && song.Scheme is "http" or "https")) cfg.SongServer = null;
         if (cfg.SongPort is not (0 or (>= 1024 and <= 65535))) cfg.SongPort = 7651;
+        cfg.LyricPersonality = PersonalityMode(cfg.LyricPersonality);
+        cfg.LyricInfluence = Math.Clamp(cfg.LyricInfluence, 0, 100);
         cfg.DefaultFps = Math.Clamp(cfg.DefaultFps, 5, 240);
         cfg.Quality = QualityConfig.Clean(cfg.Quality);
         cfg.Audio = AudioConfig.Clean(cfg.Audio);

@@ -93,6 +93,7 @@
     window.chrome?.webview?.postMessage({ t: "song", cmd: "hello" }); // the host answers with the song playing now
   });
   async function editorMessage(d) {
+    if (d.cmd === "lyricprofile") return window.LaioLyrics.personalityStatus(lastSong, d.forget);
     await meta;
     if (!Z || !v.videoWidth) throw new Error("The video isn't playing.");
     if (d.t === "zones") {
@@ -108,7 +109,8 @@
     const d = e.data;
     if (!d) return;
     if (d.t === "settings") applySettings(d);
-    else if (d.t === "audio") { spectrum.left.set(d.l); spectrum.right.set(d.r); }
+    else if (d.t === "audio") { spectrum.left.set(d.l); spectrum.right.set(d.r); spectrum.src = d.s || null; }
+    else if (d.t === "personality") window.LaioLyrics?.setPersonality(d.settings);
     else if (d.t === "song") { lastSong = d; zones?.update(d); }
     else if (d.t === "keywords") window.LaioLyrics?.setKeywords(d.list);
     else if (d.t === "zones" || d.t === "editor") editorMessage(d).then(r => window.chrome?.webview?.postMessage({ t: "editor", id: d.id, ...r }),

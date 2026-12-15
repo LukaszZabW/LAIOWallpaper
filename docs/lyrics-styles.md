@@ -101,6 +101,52 @@ recordings of their own: they need checking on real songs at a low, a normal and
 dynamics). `node tools/lyrics-sound-check.mjs` plays made-up sound into the listener (a driving 120 BPM kick; a
 sparse one that swells) and checks what is remembered and how the second play's cast changes.
 
+### Visual personality
+
+In Program settings, just below Spotify and lyrics, choose Automatic, Off or a named personality.
+The default is Automatic at 70% influence with learning on. Off and 0% keep the existing sound-based
+style selection and live movement. The learning switch separately stops new measurements and discards
+the unfinished play. The controls apply to all lyric areas with sound and Beat enabled. A named choice
+works from the first line. Follow the song can change its cast, while fixed styles keep their typography.
+
+| Choice | Favours |
+|---|---|
+| Impact | Heavy type, compression, blackouts and strong landings |
+| Electric | Neon and geometric type, quick accents and outline stops |
+| Raw | Rough lettering, extra weight and hard exits |
+| Cinematic | Spacious captions, restrained beats and a larger contrast at the chorus |
+| Dream | Drifting words, soft tints and quiet transitions |
+| Flow | Compact phrases with room for rapid vocal changes |
+| Playful | Bouncing words and a wider range of the cover tint |
+| Intimate | Handwritten and serif styles with very little beat movement |
+
+The listener adds a versioned `visual` record to the existing sound entry. Older frozen entries keep their
+original measurements and can learn this part on their next qualifying play. The usual minimums apply
+(45 measured seconds, 60% of the song and fewer than three seeks). The record contains numbers for
+low and high hits, drive, hit density, relative onset sharpness, contrast, sustained sound, returns after
+cut-outs, on-grid precision and offbeat hits. The timing window is 65 ms either side of the nearest grid
+point. These are estimates of musical behaviour. Raw audio, lyric text and event times are never saved
+in the profile. The existing limit is 500 songs per wallpaper storage origin. Scene and video pages use
+different origins. The menu shows one active page and sends a forget request to all loaded lyric pages,
+guarded by the displayed song's hash. Forget removes both the original sound and the visual measurements.
+
+Two samples within 0.22 on every 0–1 trait confirm the profile. If they differ, two consecutive matching
+new samples can replace the first. The displayed play count covers samples used to learn the profile.
+The engine stops collecting once both records are confirmed. It derives vocal pace, repeated phrases and
+long phrases from the timed lines when planning, so a later word lookup cannot change the cast.
+
+`personalityOf` scores the eight choices. A best score at or below 0.52 keeps the ordinary look.
+Above that, the runner-up can contribute up to 40% when its score is close. An unconfirmed profile
+uses 82% of its normal influence. `motionOf` computes the movement limits once per block. Verses,
+bridges and outros hold back, while a final chorus gets the full allowance. Busy styles and passages
+under 245 ms a word get less movement and longer gaps between accents. Quiet blocks take at most every
+eighth beat. No personality adds a new event or bypasses the existing 8% kick limit.
+
+`tools/lyrics-sound-check.mjs` covers frozen entries upgrading in place, two monitors hearing one play,
+confirmation, conflicting samples, paused learning, manual choices, no sound, Beat off, zero influence
+and forgetting the right song. The personality scores are tuned on synthetic inputs and need listening
+tests on actual tracks.
+
 ## Picking a style
 
 With `mix: "line"`, every style is dealt once (in an order shuffled per song) before any comes again. Of the styles still to deal, a block

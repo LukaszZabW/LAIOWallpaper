@@ -5,9 +5,9 @@ It can also show the song Spotify plays and its lyrics, as moving text placed on
 
 - **Wallpapers:** scenes and videos from Wallpaper Engine's Workshop and your own projects, a different one on each
   monitor, with playlists, a schedule, and each wallpaper's own settings.
-- **Lyrics on the wallpaper:** text areas you place on a scene or video show the song title, the artist, or the lyrics, in 23
-  moving styles that change with the song. A word the singer holds grows and glows as it's held, and on the drum beat
-  the newest word kicks and turns to an outline for a moment. When the singing pauses and the music plays on, the words leave on strong beats and come back in
+- **Lyrics on the wallpaper:** text areas you place on a scene or video show the song title, the artist, or the lyrics, in 30
+  moving styles that change with the song. A word the singer holds grows and glows as it's held, and each style
+  reacts to the beat in its own way. When the singing pauses and the music plays on, the words leave on strong beats and come back in
   their places as others leave, until the singer is back. Words such as colours, fire, rain or love light up in their own colour
   and effect, and you can add your own.
 - **Lighter on the PC:** it pauses behind fullscreen apps and games, can dim or pause while you're away, and has
@@ -54,6 +54,11 @@ The gear at the top right holds the program settings.
 
 The extension only talks to LAIOWallpaper on this PC (`http://127.0.0.1:7651`) and to Spotify for the lyrics.
 **Program settings → Spotify and lyrics** shows whether Spotify is sending, and can switch songs off.
+
+Under **Visual personality**, try **Impact** or **Dream** to see a change right away. **Automatic** learns
+from a full play and applies the profile the next time the song plays. Use a lyric area with sound and Beat on.
+**Follow the song** also lets the profile influence the choice of styles. The measurements stay on your PC.
+You can pause learning, forget the current song, or turn the personality effect off independently.
 
 To take the extension out again, run `extension\install-extension.cmd -Remove` in a terminal.
 

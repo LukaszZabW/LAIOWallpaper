@@ -332,4 +332,48 @@ for (const slot of [0, 1, 2, 3, -1]) {
     assert.ok(widths[0] === 0 && widths[1] > 0 && widths[2] > widths[1], "the returning chorus builds to the peak");
   } finally { delete classic.paint; performance.now = realNow; }
 }
+// Learned personalities are separate from the original frozen sound. A version upgrade must keep
+// the old steps, allow new measurements, and never write on a play with learning disabled.
+{
+  const { setPersonality, personalityStatus } = window.LaioLyrics;
+  assert.equal(first.personality, null);
+  assert.ok(soundOf(soundKeyOf(a)).visual.confirmed);
+  assert.equal(soundOf(soundKeyOf(two)).visual.plays, 1);
+  assert.ok(soundOf(soundKeyOf(c)).visual.density < 0.3);
+  const active = s => plan(s, () => null).profile.personality;
+  assert.ok(active(a).names.length <= 2);
+  assert.notDeepEqual(active(a).names, active(b).names);
+  const legacy = songOf("Legacy fixture"), key = soundKeyOf(legacy);
+  const prior = { frozen: true, plays: 2, density: 0, pulse: 1, steady: 0, dynamics: 2, weight: -1 };
+  mem.set("laio.sound." + key, JSON.stringify(prior));
+  assert.equal(active(legacy), null, "older entries still use their original look");
+  const upgraded = play(legacy, driving);
+  for (const [k, v] of Object.entries(prior)) assert.equal(upgraded[k], v);
+  assert.equal(upgraded.visual.v, 1);
+  assert.ok(active(legacy));
+  setPersonality({ mode: "auto", learning: false });
+  assert.equal(play(songOf("Learning paused"), driving), null);
+  assert.ok(active(legacy), "learning off still uses existing memory");
+  setPersonality({ mode: "off" });
+  assert.equal(active(a), null);
+  const off = plan(a, () => null).chunks;
+  setPersonality({ mode: "impact", influence: 0 });
+  assert.deepEqual(plan(a, () => null).chunks, off);
+  const test = renderer({ size: 56, audio: () => null }, () => a, () => 0);
+  const casts = new Set();
+  for (const mode of ["impact", "electric", "raw", "cinematic", "dream", "flow", "playful", "intimate"]) {
+    setPersonality({ mode, influence: 100 });
+    const p = test.plan().profile;
+    assert.deepEqual(p.personality.names, [mode], "live setting changes invalidate the old plan");
+    assert.ok(p.personality.beat <= 1 && p.personality.major <= 1);
+    casts.add(JSON.stringify(p.cast));
+    assert.equal(plan(a).profile.personality, null, "a silent area stays unchanged");
+    assert.equal(renderer({ size: 56, audio: () => null, beat: "off" }, () => a, () => 0).plan().profile.personality, null);
+  }
+  assert.ok(casts.size >= 5, "distinct preferences influence the cast");
+  assert.equal(personalityStatus(legacy, soundKeyOf(a)).plays, 1, "a stale forget request does nothing");
+  assert.equal(personalityStatus(legacy, key).plays, 0);
+  assert.equal(soundOf(key), null);
+  setPersonality({ mode: "auto" });
+}
 console.log("all checks passed");

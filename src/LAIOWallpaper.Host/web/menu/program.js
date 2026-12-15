@@ -25,7 +25,7 @@ const Program = (() => {
     const c = queued; queued = null; inflight = true;
     try {
       const d = await host.call("setprogram", c);
-      if (open_) { data = d; status(); }
+      if (open_) { data = d; status(); if (c.personality) refreshProfile(); }
     } catch (e) {
       host.toast(e.message || String(e), true);
       if (open_) await open(true); // show what is really set
@@ -125,6 +125,7 @@ const Program = (() => {
     status();
 
     renderSong(body);
+    renderPersonality(body);
     renderPages(body);
 
     body.append(el("div", "dr-sec", "Wallpaper folders"));
@@ -274,6 +275,90 @@ const Program = (() => {
       "Only if you run a server that sends the song too (Trakt Revampt's /api/spotify/stream). Empty it to stop."));
   }
 
+  const modes = { auto: "Automatic", off: "Off", impact: "Impact", electric: "Electric", raw: "Raw",
+    cinematic: "Cinematic", dream: "Dream", flow: "Flow", playful: "Playful", intimate: "Intimate" };
+  const traits = { bass: "Bass hits", bright: "Bright hits", drive: "Drive", precision: "Beat precision",
+    vocal: "Vocal pace", contrast: "Contrast", sharp: "Sharpness", density: "Hit density",
+    syncopation: "Offbeat hits", sustain: "Sustain", cuts: "Cut-outs", repeat: "Repetition", held: "Long phrases" };
+  let profileRequest = 0;
+  function renderPersonality(body) {
+    const { el, selectRow, sliderRow, switchRow } = Settings.ui;
+    const p = data.song.personality;
+    const panel = el("section", "ly-profile");
+    panel.id = "prProfile";
+    const strength = sliderRow("Influence", p.influence, { min: 0, max: 100, step: 5, format: x => x + "%" }, () => {});
+    // Apply once on release so dragging doesn't recompose the same line dozens of times.
+    strength.querySelector("input").addEventListener("change", e => send({ personality: { influence: +e.target.value } }));
+    strength.hidden = p.mode === "off";
+    body.append(el("div", "dr-sec", "Visual personality"),
+      selectRow("Lyric style and motion", Object.entries(modes), p.mode, mode => {
+        strength.hidden = mode === "off";
+        send({ personality: { mode } });
+      }, "Automatic blends up to two personalities after a full play. Pick a name to use it now. Applies to lyric areas with sound and Beat on."),
+      strength,
+      switchRow("Learn from playback", p.learning, learning => send({ personality: { learning } }),
+        "Keeps measurements on this PC for up to 500 songs. Turn off to keep existing profiles without learning new ones."),
+      panel);
+    refreshProfile();
+  }
+
+  async function refreshProfile(forget) {
+    const panel = $("prProfile"), seq = ++profileRequest;
+    if (!panel) return;
+    const { el } = Settings.ui;
+    try {
+      const r = await host.call("lyricprofile", { forget: forget || "" });
+      if (seq !== profileRequest || !panel.isConnected) return;
+      if (forget) host.toast(r?.key !== forget ? "The song changed. Check the current profile." :
+        r.plays ? "The profile is still in use." : "Forgot this song's measurements.");
+      const p = data.song.personality;
+      const heading = !r ? "Waiting for a lyric wallpaper" : !r.key ? "Waiting for lyrics"
+        : p.mode === "off" || !p.influence ? "Personality off" : !r.listening ? "Waiting for an active lyric area"
+        : r.names.length ? r.names.map(n => modes[n]).join(" + ") : r.plays ? "Balanced" : "First play";
+      const card = el("div", "ly-card");
+      const head = el("div", "ly-head");
+      head.append(el("strong", null, heading), el("span", "pill", p.mode === "auto" || p.mode === "off" ? modes[p.mode] : "Manual"));
+      card.append(head);
+      const hint = !r ? "Show a scene or video with a lyric area." : !r.storage ? "Local storage is unavailable."
+        : !r.key ? "Play a song with timed lyrics." : !r.playing ? "Playback paused."
+        : !r.listening ? "Check that the lyric area has sound and Beat enabled."
+        : r.confirmed ? "Confirmed over " + r.plays + " plays."
+        : !p.learning ? "Learning paused." : r.plays ? "Provisional · " + r.plays + (r.plays === 1 ? " play" : " plays")
+        : "Learning · " + r.progress + " s measured. Automatic applies on the next play.";
+      card.append(el("div", "dr-note", hint));
+      if (r?.values) {
+        const more = el("details");
+        more.open = !!panel.querySelector("details[open]");
+        more.append(el("summary", null, "More measurements"));
+        let i = 0;
+        for (const [k, label] of Object.entries(traits)) {
+          const value = Math.round(r.values[k] * 100), row = el("div", "ly-trait"), bar = el("progress");
+          bar.max = 100; bar.value = value; bar.setAttribute("aria-label", label);
+          row.append(el("span", null, label), bar, el("span", null, value + "%"));
+          (i++ < 5 ? card : more).append(row);
+        }
+        card.append(more);
+      }
+      if (r?.storage) {
+        const foot = el("div", "ly-head");
+        foot.append(el("span", "dr-note", r.count + (r.count === 1 ? " saved song" : " saved songs")));
+        if (r.key && r.plays) {
+          const button = el("button", "btn", "Forget this song");
+          button.addEventListener("click", () => {
+            if (!button.dataset.confirm) {
+              button.dataset.confirm = "yes"; button.textContent = "Confirm forget";
+              button.classList.add("danger");
+              setTimeout(() => { if (button.isConnected) refreshProfile(); }, 6000);
+            } else { button.disabled = true; refreshProfile(r.key); }
+          });
+          foot.append(button);
+        }
+        card.append(foot);
+      }
+      panel.replaceChildren(card);
+    } catch (e) { if (panel.isConnected) panel.textContent = e.message || String(e); }
+  }
+
   function songStatus() {
     const n = $("prSong"), s = data && data.song;
     if (!n || !s) return;
@@ -396,6 +481,7 @@ const Program = (() => {
     // Keep the "playing" and "muted now" lines current while the panel is open.
     setInterval(async () => {
       if (!open_ || inflight || queued) return;
+      if (!$("prProfile")?.querySelector("[data-confirm]")) refreshProfile();
       try { const d = await host.call("program", {}); if (open_) { data.playing = d.playing; data.otherSound = d.otherSound; data.otherSoundWatching = d.otherSoundWatching; data.song = d.song; status(); songStatus(); } } catch { }
     }, 3000);
   }

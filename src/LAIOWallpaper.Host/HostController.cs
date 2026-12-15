@@ -145,6 +145,7 @@ internal sealed partial class HostController : Form
         w.MediaRequest += OnMediaRequest;
         w.SongRequest += w =>
         {
+            w.Post(PersonalityMessage());
             w.Post(LyricKeywords.Message(editorKeywords.TryGetValue(w, out var ek) ? ek : LyricKeywords.For(config)));
             songFeed.SendTo(w);
             // A scene loaded with the text editor's draft is up: it gets the editor's last state (outlines, preview).
@@ -416,6 +417,7 @@ internal sealed partial class HostController : Form
             case "textzonessave": return await TextZonesSaveAsync(Arg("device"), args);
             case "textzonesclose": return await TextZonesCloseAsync(Arg("device"));
             case "program": return ProgramDto();
+            case "lyricprofile": return await LyricProfileAsync(Arg("forget"));
             case "setpage": return await SetPageAsync(Arg("device"), Arg("url"));
             case "setprogram": return await SetProgramAsync(args);
             default: throw new InvalidOperationException($"unknown command {cmd}");
@@ -812,8 +814,27 @@ internal sealed partial class HostController : Form
         songFeed.Configure(config.SongServer, config.SongPort);
     }
 
+    object PersonalityDto() => new { mode = config.LyricPersonality, influence = config.LyricInfluence, learning = config.LyricLearning };
+    string PersonalityMessage() => JsonSerializer.Serialize(new { t = "personality", settings = PersonalityDto() });
+
+    // Only the wallpaper knows the song's local memory. Ask while the drawer is open, using the
+    // same request and reply path as the text editor. No song title or lyrics need to travel back.
+    async Task<JsonNode?> LyricProfileAsync(string forget)
+    {
+        var targets = walls.Where(w => w.HasSceneWidgets && w.Config.Type is "scene" or "video").ToArray();
+        var replies = await Task.WhenAll(targets.Select(async wall =>
+        {
+            var message = new JsonObject { ["t"] = "editor", ["cmd"] = "lyricprofile", ["forget"] = forget };
+            try { return Answer(await wall.EditorAsync(message, 1500)); }
+            catch (Exception ex) when (ex is TimeoutException or InvalidOperationException) { return null; }
+        }));
+        return replies.FirstOrDefault(r => r?["listening"]?.GetValue<bool>() == true)
+            ?? replies.FirstOrDefault(r => r?["key"] != null) ?? replies.FirstOrDefault(r => r != null);
+    }
+
     object SongDto() => new
     {
+        personality = PersonalityDto(),
         on = config.SongPort > 0, port = config.SongPort, listening = songFeed.Listening > 0,
         heardSecondsAgo = songFeed.LastHeard is { } t ? (int?)Math.Max(0, (DateTime.UtcNow - t).TotalSeconds) : null,
         lookups = config.LyricsLookups, server = config.SongServer,
@@ -1042,6 +1063,17 @@ internal sealed partial class HostController : Form
                 UpdateApi();
                 changes.Add($"api {(config.Api.Enabled ? "on" : "off")}");
             }
+        }
+        if (a.TryGetProperty("personality", out var visual) && visual.ValueKind == JsonValueKind.Object)
+        {
+            if (visual.TryGetProperty("mode", out var mode) && mode.ValueKind == JsonValueKind.String)
+                config.LyricPersonality = HostConfig.PersonalityMode(mode.GetString());
+            if (visual.TryGetProperty("influence", out var strength) && strength.ValueKind == JsonValueKind.Number && strength.TryGetInt32(out int percent))
+                config.LyricInfluence = Math.Clamp(percent, 0, 100);
+            if (visual.TryGetProperty("learning", out var learning) && learning.ValueKind is JsonValueKind.True or JsonValueKind.False)
+                config.LyricLearning = learning.GetBoolean();
+            var message = PersonalityMessage();
+            foreach (var wall in walls) if (wall.HasSceneWidgets) wall.Post(message);
         }
         if (a.TryGetProperty("song", out var sg) && sg.ValueKind == JsonValueKind.Object)
         {

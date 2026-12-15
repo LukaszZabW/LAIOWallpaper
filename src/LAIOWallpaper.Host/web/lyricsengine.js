@@ -1804,6 +1804,118 @@
     return s;
   }
   const STEPS = ["density", "dynamics", "pulse", "steady"];
+  // These preferences choose between movements that already have a reason to happen. The first
+  // two numbers are ceilings for ordinary beats and major moments. The third adjusts held words.
+  const PERSONALITIES = {
+    impact:    [1, 1, 1.05, "slam", 0, "giant afterburn oneword split headline kinetic western"],
+    electric:  [0.87, 0.9, 0.96, "snap", 2, "neon mosaic split wide negative glitch vertical"],
+    raw:       [0.82, 0.96, 1.04, "press", 2, "shatter drip glitch western headline marker"],
+    cinematic: [0.42, 0.94, 1.08, "fade", 1, "cinema wide stacked magnet tracking negative giant"],
+    dream:     [0.32, 0.48, 0.94, "drift", 1, "orbit tracking wide magnet neon cinema outline"],
+    flow:      [0.7, 0.8, 0.9, "snap", 1, "kinetic headline classic karaoke mosaic spread side typewriter"],
+    playful:   [0.88, 0.86, 1, "bounce", 2, "sticker ribbon mosaic echo spread kinetic vertical"],
+    intimate:  [0.22, 0.38, 1.06, "fade", 1, "marker typewriter tracking karaoke cinema outline classic"],
+  };
+  let preferences = { mode: "auto", learning: true, influence: 70 }, visualVersion = 0, learningVersion = 0;
+  let currentVisual = null, recording = null;
+  // Scene pages sharing a storage origin can hear the same song. Refresh their caches between
+  // plays and honour a forget request even when one page was suspended at the time.
+  window.addEventListener?.("storage", e => {
+    if (!e.key?.startsWith(SOUND) || e.key === SOUND_INDEX) return;
+    const key = e.key.slice(SOUND.length);
+    soundCache.delete(key);
+    if (e.newValue == null && recording?.key === key) { recording.saved = true; visualVersion++; }
+  });
+  function setPersonality(p) {
+    const mode = p.mode === "off" || Object.hasOwn(PERSONALITIES, p.mode) ? p.mode : "auto";
+    const influence = Number.isFinite(p.influence) ? Math.round(100 * clamp01(p.influence / 100)) : 70;
+    if (preferences.mode !== mode || preferences.influence !== influence) visualVersion++;
+    if (preferences.learning !== (p.learning !== false)) learningVersion++;
+    preferences = { mode, influence, learning: p.learning !== false };
+  }
+  // Derive vocal traits from the lines that are already available at planning time. Using line
+  // lengths keeps a late arrival of word times from changing the cast in the middle of a song.
+  function vocalTraits(lines, toks) {
+    let words = 0, time = 0, long = 0, repeated = 0;
+    const seen = new Set();
+    for (let i = 0; i < lines.length; i++) {
+      const ts = toks[i], n = ts.length;
+      if (!n) continue;
+      const gap = Math.min(6500, Math.max(250, (lines[i + 1]?.t ?? lines[i].t + 3000) - lines[i].t));
+      const key = ts.map(t => norm(t.w)).join(" ");
+      if (seen.has(key)) repeated += n;
+      else repeated += ts.filter(t => t.echo).length;
+      seen.add(key);
+      if (gap / n > 700 || ts.some(t => stretched(t.w))) long += n;
+      words += n; time += gap;
+    }
+    return { vocal: clamp01((words * 1000 / Math.max(1, time) - 1.2) / 3), repeat: clamp01(repeated / Math.max(1, words) * 2), held: long / Math.max(1, words) };
+  }
+  function personalityOf(audio, vocals) {
+    if (preferences.mode === "off" || !preferences.influence) return null;
+    let names = [preferences.mode], share = 0, confidence = 1;
+    if (preferences.mode === "auto") {
+      if (!audio || audio.v !== 1) return null;
+      const { bass, bright, drive, precision, sharp, density, contrast, sustain, syncopation, cuts } = audio;
+      const { vocal, repeat, held } = vocals;
+      const scores = {
+        impact: 0.42 * bass + 0.28 * drive + 0.2 * sharp + 0.1 * cuts,
+        electric: 0.32 * precision + 0.27 * drive + 0.26 * bright + 0.15 * sharp,
+        raw: 0.35 * density + 0.28 * sharp + 0.2 * (1 - contrast) + 0.17 * syncopation,
+        cinematic: 0.45 * contrast + 0.2 * held + 0.2 * (1 - vocal) + 0.15 * cuts,
+        dream: 0.34 * sustain + 0.25 * (1 - sharp) + 0.25 * (1 - drive) + 0.16 * bright,
+        flow: 0.52 * vocal + 0.18 * syncopation + 0.18 * density + 0.12 * repeat,
+        playful: 0.34 * bright + 0.27 * repeat + 0.22 * drive + 0.17 * syncopation,
+        intimate: 0.35 * (1 - density) + 0.25 * (1 - drive) + 0.22 * held + 0.18 * (1 - vocal),
+      };
+      names = Object.keys(scores).sort((a, b) => scores[b] - scores[a]);
+      const best = scores[names[0]], gap = best - scores[names[1]];
+      if (!(best > 0.52)) return null;
+      share = 0.4 * clamp01(1 - gap / 0.22);
+      confidence = clamp01((best - 0.52) / 0.23) * (audio.confirmed ? 1 : 0.82);
+      names.length = share > 0.08 ? 2 : 1;
+      if (names.length === 1) share = 0;
+    }
+    const amount = confidence * preferences.influence / 100;
+    const a = PERSONALITIES[names[0]], b = PERSONALITIES[names[1]] || a;
+    const mix = i => a[i] + share * (b[i] - a[i]), lean = {};
+    for (const [family, weight] of [[a, 1 - share], [b, share]]) {
+      for (const style of family[5].split(" ")) lean[style] = (lean[style] || 0) + weight * amount;
+    }
+    return { names, share, amount, lean, beat: mix(0), major: mix(1), hold: mix(2), treatment: a[3], stop: a[4] };
+  }
+  function motionOf(p, cu, name, tag) {
+    if (!p) return null;
+    const role = cu.role || "verse", busy = ["kinetic", "afterburn", "shatter", "glitch", "drip"].includes(name);
+    const section = { verse: 0.88, chorus: 0.97, peak: 1, bridge: 0.72, outro: 0.58 }[role] ?? 1;
+    const dense = cu.dur < 245 * cu.n;
+    const blend = v => 1 + (v - 1) * p.amount;
+    const beat = blend(p.beat * section * (busy ? 0.72 : dense ? 0.68 : 1));
+    const chosen = hash(`${tag}\0${cu.seed}\0${name}\0personality`) / 4294967296 < p.amount;
+    return { beat, major: blend(p.major * section), held: blend(p.hold), amount: p.amount,
+      treatment: chosen ? p.treatment : null, stop: chosen ? p.stop : null,
+      gap: Math.round(1000 * p.amount * (busy || dense ? 2.4 : 1.6)), quiet: beat < 0.58 };
+  }
+
+  // A forget request names the song the menu displayed. Never forget a different song if it
+  // changed while the drawer was open. Discard its unfinished play on every listening page.
+  function personalityStatus(song, forget) {
+    const key = song?.lines?.length ? soundKeyOf(song) : null;
+    if (forget && key === forget && store) {
+      store.removeItem(SOUND + key);
+      writeJson(SOUND_INDEX, soundIndex().filter(e => e[0] !== key));
+      soundCache.delete(key);
+      if (recording?.key === key) recording.saved = true;
+      currentVisual = null; visualVersion++;
+    }
+    const audio = key && readJson(SOUND + key)?.visual;
+    const stats = audio?.v === 1 ? audio : null;
+    const active = currentVisual?.key === key && currentVisual.version === visualVersion ? currentVisual : null;
+    return { key, count: soundIndex().length, storage: !!store, playing: !!song?.playing,
+      names: active?.names || [], listening: !!active, plays: stats?.plays || 0, confirmed: !!stats?.confirmed,
+      progress: recording?.key === key && !recording.saved ? Math.floor(recording.ticks / 2) : 0,
+      values: stats ? { ...stats, ...(active?.vocals ?? vocalTraits(song.lines, song.lines.map(l => toksOf(l.w)))) } : null };
+  }
   // A remembered song started again: it moves to the end of the index (so the 500 kept are the ones last played).
   function soundTouch(key) {
     if (!store || !soundOf(key)) return;
@@ -1821,13 +1933,27 @@
     if (!store || !key) return;
     soundCache.delete(key);
     const prev = soundOf(key), same = (x, y) => !!x && !!y && STEPS.every(k => x[k] === y[k]);
-    if (prev && (prev.frozen || Math.abs((prev.lastPlay ?? -9) - playId) <= 1)) return;
+    if (prev && (prev.frozen && prev.visual?.confirmed && prev.visual.v === 1 || Math.abs((prev.lastPlay ?? -9) - playId) <= 1)) return;
+    // Older frozen entries keep their sound. Confirm the new measurements independently so an
+    // interrupted upgrade or a single unusual play never replaces a settled profile.
+    const sample = c.visual, old = prev?.visual?.v === 1 ? prev.visual : null;
+    delete c.visual;
+    const close = a => a && Object.keys(sample).every(k => Math.abs(a[k] - sample[k]) <= 0.22);
+    let visual = old;
+    if (!old) visual = { ...sample, plays: 1 };
+    else if (!old.confirmed) {
+      const plays = old.plays + 1;
+      if (close(old)) visual = { ...old, plays, confirmed: true, next: undefined };
+      else if (close(old.next)) visual = { ...sample, plays, confirmed: true };
+      else visual = { ...old, plays, next: sample };
+    }
     let s;
-    if (!prev) s = { ...c, weight: null, plays: 1, frozen: false };
+    if (prev?.frozen) s = { ...prev };
+    else if (!prev) s = { ...c, weight: null, plays: 1, frozen: false };
     else if (same(prev, c)) s = { ...prev, plays: (prev.plays || 1) + 1, frozen: true, next: undefined };
     else if (same(prev.next, c)) s = { ...c, weight: null, plays: (prev.plays || 1) + 1, frozen: true };
     else s = { ...prev, plays: (prev.plays || 1) + 1, next: { ...c } };
-    s.lastPlay = playId;
+    s.lastPlay = playId; s.visual = visual;
     if (!writeJson(SOUND + key, s)) return;
     const idx = soundIndex().filter(e => e[0] !== key);
     idx.push([key, typeof s.tilt === "number" ? +s.tilt.toFixed(3) : null, Date.now()]);
@@ -1862,7 +1988,16 @@
     const pct = (a, p) => { const v = [...a].sort((x, y) => x - y); return v.length ? v[Math.min(v.length - 1, Math.floor(p * v.length))] : 0; };
     const rate = med(r.rate), drive = med(r.drive), steadyShare = r.locked / Math.max(1, r.ticks);
     const dyn = pct(r.loud, 0.1) / Math.max(1e-6, pct(r.loud, 0.9));
+    const q = x => Math.round(clamp01(x) * 100) / 100;
+    const hits = Math.max(1, r.hits), aligned = r.gridHits ? r.aligned / r.gridHits : 0;
+    const visual = {
+      v: 1, bass: q(r.lowHits / hits), bright: q(r.highHits / hits), drive: q(drive),
+      precision: q(aligned * steadyShare), syncopation: q((1 - aligned) * r.gridHits / hits),
+      density: q(rate / 1.8), sharp: q(r.sharp / hits), contrast: q((0.82 - dyn) / 0.5),
+      sustain: q(r.sustained / Math.max(1, r.frames)), cuts: q(r.stops * 20 / secs),
+    };
     return {
+      visual,
       tilt: r.tiltN >= 200 ? r.tiltS / r.tiltN : null,
       density: rate < 0.5 ? 0 : rate > 1.1 ? 2 : 1,
       dynamics: dyn >= 0.7 ? 0 : dyn <= 0.4 ? 2 : 1,
@@ -2039,7 +2174,7 @@
       // (the sound memory measures only while a renderer says its song plays: not in a pause, nor a track without words;
       // and not the output's sound when the host was asked to hear Spotify alone (sp.src "mixed": Spotify is quiet
       // here, so the song plays elsewhere, or Windows is too old))
-      const live = rec && !rec.saved && now - rec.at < 1000 && now >= rec.quiet && sp.src !== "mixed"; // (nor 5 s after a seek)
+      const live = rec && !rec.saved && preferences.learning && rec.version === learningVersion && now - rec.at < 1000 && now >= rec.quiet && sp.src !== "mixed"; // (nor 5 s after a seek)
       if (live && slow >= 0.004) rec.music += dt;
       const x = slow < 0.004 ? 0 : clamp01((slow - 0.75 * top) / (0.25 * top));
       if (all !== sig) { // new bands from the host (frames between repeat them)
@@ -2071,7 +2206,24 @@
         if (prevB) env.push([now, f / 64, tone]);
         prevB = b;
         while (env.length && now - env[0][0] >= WIN) env.shift();
+        const before = hitN, wasBack = backAt;
         moments(now, b);
+        if (live && slow >= 0.004 && heard >= 8000) {
+          rec.frames++;
+          if (all >= slow * 0.88) rec.sustained++;
+          if (backAt !== wasBack) rec.stops++;
+          if (hitN !== before) {
+            rec.hits++;
+            if (tone === "low") rec.lowHits++;
+            if (tone === "high") rec.highHits++;
+            rec.sharp += clamp01((prevR - 3) / 9);
+            if (lock && lock.c >= 0.5) {
+              const step = lock.per / (feel >= 0.75 ? 2 : 1);
+              rec.gridHits++;
+              if (Math.abs(now - lock.ph - Math.round((now - lock.ph) / step) * step) <= 65) rec.aligned++;
+            }
+          }
+        }
       }
       if (now - lastEst >= 500) {
         lastEst = now; track(now); drive += (driveNow(now) - drive) * 0.12;
@@ -2162,13 +2314,22 @@
     // characterOf), as it is once it plays 3 s past its last line. Seeks (the position off by 3 s or more) are
     // counted, and the 5 s after one aren't measured. Returns which play this is (a count), for the renderers to plan a
     // song again when it starts again.
-    const finish = () => { if (rec && !rec.saved) { rec.saved = true; const c = characterOf(rec, rec.end); if (c) soundSave(rec.key, c, rec.play); } };
+    const finish = () => {
+      if (!rec || rec.saved || !preferences.learning || rec.version !== learningVersion) return;
+      rec.saved = true;
+      const c = characterOf(rec, rec.end);
+      if (c) soundSave(rec.key, c, rec.play);
+    };
     // wall: Date.now() (for tests), for the play's id.
     const song = (key, pos, end, now, wall = Date.now()) => {
-      if (!key) { finish(); rec = null; return play; }
-      if (!rec || rec.key !== key || (pos < 15000 && rec.pos >= 20000 && pos < rec.pos - 5000)) {
+      if (!key) { finish(); if (recording === rec) recording = null; rec = null; return play; }
+      if (!rec || rec.version !== learningVersion || rec.key !== key || (pos < 15000 && rec.pos >= 20000 && pos < rec.pos - 5000)) {
         finish(); resetAccent();
         rec = { key, end, pos, at: now, music: 0, ticks: 0, loud: [], rate: [], drive: [], locked: 0, tiltS: 0, tiltN: 0, seeks: 0, saved: false, quiet: 0, play: Math.round((wall - pos) / 10000) };
+        Object.assign(rec, { version: learningVersion, frames: 0, sustained: 0, hits: 0, lowHits: 0, highHits: 0, sharp: 0, gridHits: 0, aligned: 0, stops: 0 });
+        recording = rec;
+        const prior = soundOf(key);
+        if (!preferences.learning || prior?.frozen && prior.visual?.v === 1 && prior.visual.confirmed) rec.saved = true;
         play++;
         return play;
       }
@@ -2349,6 +2510,7 @@
         if (th && th.styles.includes(name)) s += off ? 0.4 : 1.2; // the theme leans within the energy, barely across it
         if (S.cjk) s += 2.5; // a style made for the song's script gets a part of the song
         s += 1.2 * (lean[name] || 0); // the sound's family
+        s += 1.65 * (P.personality?.lean[name] || 0);
         if (S.kind === "word") s += n <= 5 && per >= 300 ? 0.8 : n >= 8 ? -3 : -0.5;
         else if (n >= 7) s += 0.5;
         return s + 3 * (ok - 1) + 1.5 * rnd();
@@ -2400,7 +2562,7 @@
       // (and the tints: a cover's colours arrive a moment after the song; the line on screen keeps its colours, the next
       // takes the new tint)
       const pal = tintsOf(song);
-      const k = `${song.title}\0${song.artist}\0${lines.length}\0${lines[0].t}\0${lines[lines.length - 1].t}\0${planWords}\0${playNo}\0${pal.join()}`;
+      const k = `${song.title}\0${song.artist}\0${lines.length}\0${lines[0].t}\0${lines[lines.length - 1].t}\0${planWords}\0${playNo}\0${pal.join()}\0${visualVersion}`;
       if (k === planKey) return plan;
       planKey = k;
       const toks = lines.map(l => toksOf(l.w));
@@ -2452,10 +2614,13 @@
       });
       const tag = `${song.title}\0${song.artist}`;
       let profile = null, tint = pal[hash(`${tag}\0tint`) % pal.length];
+      const mem = ear ? soundOf(songKeyOf(song)) : null;
+      const vocals = BEAT ? vocalTraits(lines, toks) : null;
+      const personality = BEAT ? personalityOf(mem?.visual, vocals) : null;
       if (SHAPE) {
         profile = shapeOf(lines, toks);
+        profile.personality = personality;
         // From a song's second play: what it sounded like (soundOf), when the area hears the sound.
-        const mem = ear ? soundOf(songKeyOf(song)) : null;
         if (mem) soundTouch(songKeyOf(song));
         profile.sound = mem && { weight: mem.weight ?? 0, density: mem.density, dynamics: mem.dynamics, pulse: mem.pulse, steady: mem.steady, frozen: !!mem.frozen };
         const th = THEMES.find(x => x.name === profile.theme);
@@ -2492,11 +2657,13 @@
         });
       }
       // A fixed style and the per-line mix can also recognise a returning chorus without changing their cast.
-      if (BEAT && !SHAPE && chunks.some(c => c.ref != null)) {
+      if (BEAT && !SHAPE && (personality || chunks.some(c => c.ref != null))) {
         const { roles } = shapeOf(lines, toks);
         for (const cu of chunks) cu.role = roles[cu.from];
       }
-      plan = { toks, chunks, hook, profile, tint };
+      if (personality) for (const cu of chunks) cu.motion = motionOf(personality, cu, cu.style, tag);
+      plan = { toks, chunks, hook, profile, tint, personality,
+        visual: { key: songKey, names: personality?.names || [], vocals, version: visualVersion } };
       return plan;
     }
 
@@ -2669,7 +2836,9 @@
       rnd(); // (was the line's colour pick: kept so each line's layout stays as it was)
       // White text; the song's tint, its hue drifting up to 25° either way through the song; flash: the tint, lighter.
       const tag = `${song.title}\0${song.artist}`, songEnd = Math.max(60000, lines[lines.length - 1].t);
-      const accent = hueTurn(P.tint, 25 * Math.sin(2 * Math.PI * t0 / songEnd + hash(tag) % 7));
+      const motion = cu.motion, treatment = motion?.treatment;
+      const arc = treatment === "bounce" ? 36 : treatment === "fade" || treatment === "drift" ? 12 : 25;
+      const accent = hueTurn(P.tint, arc * Math.sin(2 * Math.PI * t0 / songEnd + hash(tag) % 7));
       const main = WHITE, flash = mixHex(accent, WHITE, 0.45);
       // Words in brackets: the tint's hue turned a third of the way round or more, the deepest of those (a pale one
       // would read as white): blue gives coral, pink periwinkle, violet peach, mint purple, amber indigo.
@@ -2760,10 +2929,11 @@
       };
       const out = S.layout(L);
       const st = {
-        name, S, family: fam, weight, items: out.items, t0, t1, base: L.base, width, beatK: cu.beatK ?? 1, heldK: cu.heldK ?? 1,
+        name, S, family: fam, weight, items: out.items, t0, t1, base: L.base, width, motion,
+        beatK: cu.beatK ?? 1, heldK: (cu.heldK ?? 1) * (motion?.held ?? 1),
         role: cu.role, reprise: cu.ref == null || part === "side" || part === "hook" ? 0 : cu.role === "peak" ? 2 : cu.role === "chorus" ? 1 : 0,
         colors: { main, accent, flash, aside }, extra: out, mask,
-        entrance: out.entrance,
+        entrance: out.entrance && treatment ? (treatment === "drift" || treatment === "fade" ? "slide" : treatment === "slam" ? "zoom" : "pop") : out.entrance,
       };
       // (was the draw for swapping the line's colours halfway, taken out: kept so each line's tilt and place stay as they were)
       if (name !== "ribbon" && t1 - t0 > 3500) rnd();
@@ -2909,7 +3079,7 @@
       let cj = ci;
       if (BRK) while (cj > 0 && !ch[cj].n) cj--;
       curGap = cj !== ci;
-      const k = `${song.title}\0${song.artist}\0${cj}\0${ch[cj].t}\0${W | 0}x${H | 0}\0${kwVersion}\0${song.words || ""}\0${part || ""}`;
+      const k = `${song.title}\0${song.artist}\0${cj}\0${ch[cj].t}\0${W | 0}x${H | 0}\0${kwVersion}\0${song.words || ""}\0${part || ""}\0${visualVersion}\0${playNo}`;
       if (k !== key) { key = k; cur = layout(song, cj, W, H, part); if (cur) Object.assign(cur, { ci: cj, W, H, part }); }
       return cur;
     }
@@ -3033,7 +3203,9 @@
       if (!snd.per || !nb || !nb.n || st.brk) return null; // (an empty line next: a music break, or the block's end)
       const step = stepOf(snd), pNext = nowP + (nb.t - ms), tb = snd.ph + Math.floor((pNext - 90 - snd.ph) / step) * step;
       if (pNext - tb > 520 || tb <= nowP + (Math.max(st.t0 + 400, sungOf(st)) - ms)) return null;
-      const r = hash(`${st.t0}\0exit`) % 3, kind = soft || st.S.energy === "calm" || (motionStyles.has(st.name) && st.name !== "kinetic") ? "zoom" : ["whip", "slam", "zoom"][r];
+      const r = hash(`${st.t0}\0exit`) % 3, treatment = st.motion?.treatment;
+      const kind = soft || st.S.energy === "calm" || (motionStyles.has(st.name) && st.name !== "kinetic") || st.motion?.quiet ? "zoom"
+        : treatment === "slam" || treatment === "press" ? "slam" : treatment ? "zoom" : ["whip", "slam", "zoom"][r];
       return { t: ms + (tb - nowP), d: Math.min(pNext - tb, 260), kind, dir: r === 1 ? 1 : -1 };
     }
     // { hide, zoom, dx, alpha, flash, leave: Map(item -> drawn time it leaves), kind } for block st at ms.
@@ -3041,7 +3213,7 @@
       const mv = { hide: false, zoom: 1, dx: 0, alpha: 1, flash: false, leave: null, kind: null }, nowP = performance.now();
       // as the beat look: softer in calm music, and but for cut-outs none in a ballad; kicks within the room the fit
       // leaves for the beat
-      const d = driveOf(snd), soft = d < 0.5, room = beatMost(st.S, st.beatK) * (soft ? 0.5 : 1);
+      const d = driveOf(snd), soft = d < 0.5, room = beatMost(st.S, st.beatK) * (soft ? 0.5 : 1) * (st.motion?.major ?? 1);
       // cut-outs (even in a ballad: a steady sound stopping dead is clear in any song) and lifts
       if (snd.cut) {
         const age = nowP - snd.cut;
@@ -3051,7 +3223,7 @@
         if (st.cutAt !== snd.cut) {
           st.cutAt = snd.cut; st.still = ms - age;
           st.stop = inBreak || mv.leave || st.exit && ms >= st.exit.t || st.still < st.t0 ? 0
-            : soft || st.S.energy === "calm" ? 1 : hash(`${st.t0}\0${st.name}\0stop`) % 3;
+            : soft || st.S.energy === "calm" ? 1 : st.motion?.stop ?? hash(`${st.t0}\0${st.name}\0stop`) % 3;
         }
         if (age < 900) {
           if (!st.stop) mv.hide = true;
@@ -3066,14 +3238,14 @@
         return mv;
       }
       const back = nowP - snd.back;
-      if (back >= 0 && back < 260) { mv.zoom += room * Math.pow(1 - back / 260, 3); mv.flash = !soft && back < 110; }
+      if (back >= 0 && back < 260) { mv.zoom += room * Math.pow(1 - back / 260, 3); mv.flash = !soft && !st.motion?.quiet && back < 110; }
       const backZoom = mv.zoom; // (the return's slam, kept while words leave)
       if (d < 0.15) return mv;
       // Only a driving chorus gets the heavier landing. The word shapes compress on impact and
       // settle in place. A verse gets the ordinary kick. Neither adds to a return or an exit.
       const age = nowP - snd.lift;
       if (!inBreak && mv.zoom === 1 && age >= 0 && age < 550 && age <= ms - st.t0) {
-        if (snd.drive >= 0.55 && (st.role === "chorus" || st.role === "peak") && (!st.part || st.part === "main") && st.S.energy !== "calm") {
+        if (snd.drive >= 0.55 && (st.role === "chorus" || st.role === "peak") && (!st.part || st.part === "main") && st.S.energy !== "calm" && (st.motion?.major ?? 1) >= 0.65) {
           const force = (st.role === "peak" ? 1 : 0.78) * room;
           mv.press = force * Math.pow(clamp01(1 - age / 220), 2);
           mv.zoom += force * Math.pow(clamp01(1 - age / 360), 2);
@@ -3148,6 +3320,7 @@
       }
       const st = current(W, H, part);
       if (!st) return false;
+      if (live && BEAT) currentVisual = plan.visual;
       let ms = msOverride ?? nowMs();
       // A music break: the words leave on strong beats, and come back in their places as others leave (B.ev). In an
       // empty line there is nothing to draw but one.
@@ -3194,27 +3367,31 @@
     const byWord = items => { const m = new Map(); for (const it of items) { const k = it.word ?? it; (m.get(k) || m.set(k, []).get(k)).push(it); } return [...m.values()]; };
     // Choose once at the grid time. A late frame must pick the same word, and the next beat mustn't
     // cut a recovery short. Each area owns its pulse because its visible words can be different.
+    let accentAt = -Infinity;
     function beatAt(st, ms, snd, busy) {
       const d = driveOf(snd), now = performance.now();
       if (busy || !snd.per || d < 0.15) { st.pulse = null; return null; }
       let p = st.pulse;
       if (p && (now - p.at >= 740 || Math.abs(ms - p.ms - (now - p.at)) > 180)) p = st.pulse = null;
       if (!p) {
-        const every = d < 0.5 ? 8 : BEAT === 2 && d >= 0.7 ? 2 : 4;
-        const ahead = d >= 0.5 && snd.conf >= 0.8 && st.S.energy !== "calm" ? 110 : 0;
+        const every = d < 0.5 || st.motion?.quiet ? 8 : BEAT === 2 && d >= 0.7 ? 2 : 4;
+        const ahead = d >= 0.5 && snd.conf >= 0.8 && st.S.energy !== "calm" && !st.motion?.quiet ? 110 : 0;
         const n = Math.floor((now + ahead - snd.ph) / snd.per);
         const at = snd.ph + n * snd.per, t = ms + at - now;
         // Moving the accent mustn't squeeze two pulses together when the preferred place changes.
         if ((n - (snd.down ?? 0)) % every || now - at > 100 || t < st.t0 || t >= st.t1 ||
           (st.lastBeat != null && Math.abs(at - st.lastBeat) < 0.8 * every * snd.per)) return null;
+        if (st.motion && (at - accentAt < st.motion.gap || at - Math.max(snd.lift, snd.back) < 850)) return null;
         let word = null, latest = -Infinity;
         for (const it of st.items) {
           if (it.t > t - 120 || it.t < latest || it.end <= t || !look(st, it, t)) continue;
           word = it.word; latest = it.t;
         }
         st.lastBeat = at;
-        if (word == null) return null;
-        const strength = beatOf(st.S, st.beatK) * (0.45 + 0.55 * clamp01((d - 0.15) / 0.6));
+        if (word == null || st.motion && (t - latest < 220 && st.S.energy === "loud" ||
+          st.name === "kinetic" && st.extra.steps.some(s => s.t <= t && t - s.t < 210))) return null;
+        accentAt = at;
+        const strength = beatOf(st.S, st.beatK) * (0.45 + 0.55 * clamp01((d - 0.15) / 0.6)) * (st.motion?.beat ?? 1);
         p = st.pulse = { at, ms: t, word, strength, tone: null, age: 0, sampled: false };
       }
       p.age = now - p.at;
@@ -3255,7 +3432,16 @@
         case "orbit": a.dx += it.spin * it.px * 0.055 * k; break;
         case "typewriter": case "headline": a.dy = (a.dy || 0) + it.px * 0.045 * impact * power; break;
         case "marker": case "karaoke": case "vertical": a.shine = Math.max(a.shine || 0, k); break;
-        default: if (!squash && st.S.beatHollow !== false) a.beatHollow = 0.62 * k;
+        default:
+          if (squash || st.S.beatHollow === false) break;
+          switch (st.motion?.treatment) {
+            case "fade": case "drift": a.shine = k; break;
+            case "bounce": a.dy = (a.dy || 0) - it.px * 0.055 * k; break;
+            case "press": a.hBold = Math.max(a.hBold || 0, it.px * 0.014 * k); break;
+            case "slam": a.beatY = 1 - kick * impact; break;
+            case "snap": a.beatHollow = 0.55 * k * clamp01(1 - age / 325); break;
+            default: a.beatHollow = 0.62 * k;
+          }
       }
       // A returning chorus trades the hollow for a short rule. At the peak it opens from the centre
       // to the full word. Painted backgrounds and curved text keep their own geometry.
@@ -3498,5 +3684,5 @@
     };
   }
 
-  window.LaioLyrics = { renderer, styles, lineAt, SAFE, setKeywords, keywordOf, EFFECTS, toksOf, listenerOf, shapeOf, THEMES, soundOf, soundLean, soundKeyOf };
+  window.LaioLyrics = { renderer, styles, lineAt, SAFE, setKeywords, keywordOf, EFFECTS, toksOf, listenerOf, shapeOf, THEMES, soundOf, soundLean, soundKeyOf, setPersonality, personalityStatus };
 })();

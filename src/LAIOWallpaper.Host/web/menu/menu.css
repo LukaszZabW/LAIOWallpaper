@@ -148,6 +148,17 @@ select {
 .dr-sec { margin: 16px 0 4px; font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--faint); }
 .dr-group { margin: 14px 0 2px; font-size: 13.5px; font-weight: 600; color: var(--text); }
 .dr-note { color: var(--muted); font-size: 12.5px; margin: 6px 0; }
+.ly-profile { margin: 10px 0 16px; }
+.ly-card { background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
+.ly-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.ly-head strong { font-size: 15px; }
+.ly-head .pill { color: var(--accent); background: var(--accent-soft); }
+.ly-head .btn { font-size: 12px; padding: 4px 8px; }
+.ly-trait { display: grid; grid-template-columns: 102px 1fr 40px; align-items: center; gap: 8px; margin: 6px 0; font-size: 12px; }
+.ly-trait progress { width: 100%; height: 7px; accent-color: var(--accent); }
+.ly-trait span:last-child { color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
+.ly-card details { border-bottom: 1px solid var(--line); padding: 6px 0 10px; margin-bottom: 8px; }
+.ly-card summary { cursor: pointer; color: var(--muted); font-size: 12px; }
 .row { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 6px 12px; padding: 7px 0; border-bottom: 1px solid #1f262f; }
 .row[hidden] { display: none; }
 .row > label, .row > .lbl { min-width: 0; overflow-wrap: anywhere; }
