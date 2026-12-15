@@ -393,6 +393,31 @@ words come back where they were. `tools/lyrics-preview.html?gaps&audio=fake` has
 It's on by default; a text area's "Move with the music" switch (`"sound": false`) turns it off, the beat with it. The sound is everything
 the PC plays, not only Spotify, and the full mix: it can't tell when a word is sung.
 
+## Attack on Titan theme pack
+
+Open **Program settings → Theme packs → Attack on Titan**. Scenes and videos can show
+the atmosphere without any text areas. Add a lyrics area for moving type. Automatic
+recognition checks normalized title aliases with artist or album evidence, then uses
+series soundtrack metadata for other score tracks. Assign a direction or exclude a
+song under **This song**. Assignments use a hash of the normalized title and artist.
+**Always** also applies the pack to unrelated tracks. **Preview** uses sample text.
+
+The pack registers seven faces in `web/themes/walls.js` outside the ordinary style
+deck. A matched direction selects a small set for the song. Section roles, personality,
+word timing, keywords and the normal zone layout still apply. Hand-picked styles take
+priority unless **Replace hand-picked zone styles** is on. The brief instrumental
+title yields to an existing title or song area.
+
+Cinematic allows two major events per play, at least 27 seconds apart. Epic allows
+three, at least 16 seconds apart. Subtle disables them. The painter uses at most two
+particle families and holds back lyric beat accents during a major event. Audio
+changes can trigger an event after the opening 6.5 seconds. The painter shares its
+event count across pauses and late lyric updates. Eco, Balanced and High cap the
+long side at 850, 1280 and 1920 pixels and the frame rate at 15, 24 and 30 fps.
+An optional local texture is resized and embedded in the configuration.
+
+Run `node tools/lyrics-theme-check.mjs` alongside the shape and sound checks.
+
 ## Styles
 
 | name | look |

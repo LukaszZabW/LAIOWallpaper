@@ -149,6 +149,13 @@ select {
 .dr-group { margin: 14px 0 2px; font-size: 13.5px; font-weight: 600; color: var(--text); }
 .dr-note { color: var(--muted); font-size: 12.5px; margin: 6px 0; }
 .ly-profile { margin: 10px 0 16px; }
+.theme-pack { margin-bottom: 16px; }
+.theme-pack summary { cursor: pointer; padding: 10px 0; font-weight: 600; }
+.theme-pack details { border-top: 1px solid var(--line); }
+.theme-pack canvas { width: 100%; margin-top: 10px; border-radius: 9px; }
+.theme-pack .btn { margin: 6px 6px 8px 0; }
+.theme-pack p { font-size: 12px; line-height: 1.5; opacity: .8; overflow-wrap: anywhere; }
+.theme-pack select { max-width: 55%; }
 .ly-card { background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
 .ly-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .ly-head strong { font-size: 15px; }

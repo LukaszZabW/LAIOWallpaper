@@ -126,6 +126,7 @@ const Program = (() => {
 
     renderSong(body);
     renderPersonality(body);
+    ThemeMenu.render(body, host, send, data.song.track);
     renderPages(body);
 
     body.append(el("div", "dr-sec", "Wallpaper folders"));
@@ -360,6 +361,7 @@ const Program = (() => {
   }
 
   function songStatus() {
+    ThemeMenu.track(data.song.track);
     const n = $("prSong"), s = data && data.song;
     if (!n || !s) return;
     n.textContent = !s.listening ? `Can't listen for Spotify on port ${s.port}: another program is using it. Change "songPort" in the config, and "laiowallpaper:url" in the extension to match.`

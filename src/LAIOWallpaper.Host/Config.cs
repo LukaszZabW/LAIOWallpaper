@@ -318,6 +318,9 @@ internal sealed class HostConfig
     public string LyricPersonality { get; set; } = "auto";
     public int LyricInfluence { get; set; } = 70;
     public bool LyricLearning { get; set; } = true;
+    public JsonElement? ThemePack { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool ThemeEnabled => !(ThemePack is { ValueKind: JsonValueKind.Object } pack && pack.TryGetProperty("mode", out var mode) && mode.ToString() == "off");
     public static string PersonalityMode(string? value) => value is "off" or "impact" or "electric" or "raw" or "cinematic"
         or "dream" or "flow" or "playful" or "intimate" ? value : "auto";
     /// <summary>Lyrics keywords: [{ "words": "fire, burn*", "color": "#FF6A1A", "effect": "flicker" }, ...] (effects in
