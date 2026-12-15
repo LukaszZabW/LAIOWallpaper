@@ -12,7 +12,7 @@ const TextZones = (() => {
   const svg = (tag, attrs = {}) => { const e = document.createElementNS(SVG, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); return e; };
   const SHOW = { lyrics: "Lyrics", title: "Song title", artist: "Artist", song: "Title · artist" };
   const FONTS = ["Impact", "Arial Black", "Bahnschrift", "Segoe UI Black", "Segoe UI", "Consolas", "Georgia", "Trebuchet MS", "Comic Sans MS"];
-  const STYLE_LABEL = { classic: "Classic", side: "Side word", oneword: "One word", karaoke: "Karaoke", outline: "Outline", glitch: "Glitch", typewriter: "Typewriter", giant: "Giant", neon: "Neon", cinema: "Cinema", echo: "Echo", stacked: "Stacked", ribbon: "Ribbon", orbit: "Orbit", western: "Western", sticker: "Sticker", tracking: "Tracking", drip: "Drip", marker: "Marker", shatter: "Shatter", wide: "Wide", spread: "Spread", headline: "Headline", vertical: "Vertical (Japanese, Chinese)" };
+  const STYLE_LABEL = { classic: "Classic", side: "Side word", oneword: "One word", karaoke: "Karaoke", outline: "Outline", glitch: "Glitch", typewriter: "Typewriter", giant: "Giant", neon: "Neon", cinema: "Cinema", echo: "Echo", stacked: "Stacked", ribbon: "Ribbon", orbit: "Orbit", western: "Western", sticker: "Sticker", tracking: "Tracking", drip: "Drip", marker: "Marker", shatter: "Shatter", wide: "Wide", spread: "Spread", headline: "Headline", kinetic: "Kinetic", vertical: "Vertical (Japanese, Chinese)" };
   let host = null;
   let ed = null; // { device, data, zones, sel, demo, root, img, svg, panel, iw, ih, note }
 
@@ -253,7 +253,7 @@ const TextZones = (() => {
       body.append(snd);
       if (z.sound !== false) {
         const beat = selectRow("Beat", [["off", "Off"], ["", "Subtle"], ["strong", "Strong"]], z.beat || "", v => set("beat", v || null, false));
-        beat.title = "Once a bar on the drum beat (every 2nd beat for Strong), the newest word kicks a little and fades to an outline for a moment, once the song has a steady beat. Slow and calm songs get it less often and softer, ballads not at all.";
+        beat.title = "Once the beat settles, one word moves with the music in the style's own way. Strong takes up to every second beat. Calm music gets gentler accents and ballads skip them.";
         body.append(beat);
         const brk = selectRow("Music breaks", [["off", "Off"], ["leave", "Leave on the beat"], ["", "Leave and come back"]], z.breaks || "", v => set("breaks", v || null, false));
         brk.title = "When the singing stops for a while and the music plays on: the line's words leave one by one on the music's strong beats, and come back in their places as others leave, until the singing is back.";

@@ -115,7 +115,7 @@ gets the one that suits it best (the first dealt among equals), by what kind of 
 |---|---|---|
 | loud | `oneword`, `giant`, `echo`, `western`, `sticker`, `glitch`, `drip`, `shatter`, `spread` | a line with `!` or the hook; less a slow line (0.6 s a word or more) |
 | calm | `karaoke`, `outline`, `typewriter`, `cinema`, `orbit`, `tracking`, `marker`, `wide` | a slow line (0.5 s a word or more) without `!` |
-| mid | `classic`, `side`, `neon`, `stacked`, `ribbon`, `headline`, `vertical` | anything |
+| mid | `classic`, `side`, `neon`, `stacked`, `ribbon`, `headline`, `vertical`, `kinetic` | anything |
 
 `most` and `slow` (see Writing a style) still rule a style out altogether. A style made for a script (`cjk`: `vertical`)
 is left out of other songs altogether, and in a song in that script leans hard to its blocks: it ranks high for a part
@@ -237,16 +237,30 @@ It follows the loudness over seconds, so it never pulses. The beat is separate:
   (`tools/lyrics-preview.html?audio=fake`, and Node runs over random patterns): 75-170 BPM, with jitter, missing hits
   or random bass notes, lock within 5-10 s and pulse within ~15-45 ms of the drum; plain noise gives nothing, random
   bumps alone now and then a few pulses; after the drums stop it keeps going for about 3 s.
-- **Showing it**: the newest word on screen (the last to land) kicks a little (up to 8%) and turns to an outline for a
-  moment: its fill (all the style draws) fades out over 90 ms and comes back over 650 ms while an outline in its
-  colour shows; every 4th beat (counted from when the beat was found, not lined up with the song's bars), every 2nd with a Strong beat on driving music; loud styles most,
-  calm ones barely, a held word hardest, the outline style and those with text on a band or tape (ribbon, typewriter) only kick (`beatHollow: false`). (A glow of the tint on
-  the beat was tried first and taken out.) A text area's **Beat** setting: Off, Subtle (default) or Strong
-  (`"beat": "off"|"strong"`); the fit leaves room for the biggest kick.
+- **Showing it.** Each area's **Beat** setting is Off, Subtle (default) or Strong (`"beat": "off"|"strong"`).
+  Subtle takes every fourth beat from lock. Strong takes every second at drive 0.7 or more. At the grid time the
+  newest visible word at least 120 ms old gets the accent. It stays with that word even as new words arrive.
+  At confidence 0.8 or more and drive 0.5 or more, a non-calm style can pull in by up to 2.2% over the preceding
+  110 ms. The kick lands on the beat and settles over 310 ms. A late frame can catch up within 100 ms.
+  The accompanying detail rises over 90 ms and eases back over 650 ms, even across a faster beat.
+- **One movement at a time.** Breaks, exits, cut-outs, returns, lifts and block kicks take priority over word
+  accents. Combined block kicks stay within the fitted room (at most 8%). A keyword wash or a hold releasing
+  also takes precedence on that word. Drawing a preview time skips live reactions.
+- **Style.** Classic and other plain styles trade up to 62% of the fill for an outline. Sticker, ribbon and
+  kinetic squash, neon brightens, tracking tightens, glitch and wide separate their colours, echo spreads its
+  copies, western shifts its shadow, drip lengthens its drops and orbit nudges the word along. Typewriter and
+  headline press down. Marker, karaoke and vertical take more of the tint.
+- **Sound.** The strongest onset 20–140 ms after the visible beat (allowing for the host delay) shapes the
+  recovery only when it reaches twice the usual onset. Compare the mean positive rise in bands 0–5, 6–45 and
+  46–63. If one exceeds both others by a factor of 1.5, it adds a little compression, weight or tint respectively
+  over 270 ms. An even rise leaves the style alone. These signals never trigger additional beats.
+- **Returning choruses.** On repeated chorus blocks the beat opens a short accent line under the word over
+  210 ms, growing to 55% of its width, then the full width in the final chorus. This replaces the outline.
+  Styles with their own paint and vertical writing use tint instead. Side vocals and hook echoes skip this layer.
 - **Slow and calm songs get less**: the listener rates how driving the music is (`drive`, 0-1): the tempo it feels
   like (the beat found, doubled when the half beats hit nearly as hard as the beats, since a 136 BPM song is found at
   68) from 75 BPM (0) to 120 (1), and how often it hits hard (3x the usual onset, over the last 6 s) from 0.3 a second
-  (0) to 1.5 (1), half each, eased over a few seconds (Strong counts 0.3 more). Under 0.15 (a ballad) there is no
+  (0) to 1.5 (1), half each, eased over a few seconds (Strong counts 0.3 more above the ballad cutoff). Under 0.15 (a ballad) there is no
   beat look and a music break keeps its line until the singing is near; under 0.5 the beat look comes every 8th beat
   and softer; under 0.45 a break moves every other bar and its words fade where they are. On the recorded songs: a
   calm 82 BPM stretch 0.14-0.28, a busier one 0.6-0.8, a 136 BPM song about 0.9.
@@ -340,6 +354,7 @@ the PC plays, not only Spotify, and the full mix: it can't tell when a word is s
 | `wide` | the sci-fi film caption: thin capitals spaced far apart, centred in calm rows; each word comes into focus as it is sung (a blur clearing, a faint red/cyan fringe settling), white shading down to silver |
 | `spread` | a few heavy rounded lowercase words punched in across the area ("safe   to   say"), each with a zoom that blurs as it lands; longer lines in rows with plain spacing |
 | `headline` | heavy italic capitals cut in hard, word by word, as a tight left-aligned block: each row a big word with the next one or two small beside it, lined up at the top |
+| `kinetic` | A poster builds one row at a time. Words enter over 180 ms. Earlier rows lift, shrink by 12% and dim by 16% over 210 ms. Rows starting within 240 ms move together. Up to four words with 300 ms each get individual rows. A hook, keyword or long word gets the largest type. Select it directly with or without sound. Automatic mixes include it when the area hears the sound and its Beat is on (not only once music is heard: a song's styles would change as it plays). |
 | `oneword` | one big word at a time, slammed in with a shake; each word replaces the last |
 | `karaoke` | the whole line shows dim; each word lights up and hops as it is sung |
 | `outline` | words come in as outlines that fill from the left |
@@ -422,6 +437,12 @@ Words reach a style as capitals with punctuation off (`L.words`); `L.marks[k]` h
 and repeats). The engine applies them to items showing one word, so a style needn't.
 
 ## Testing
+
+The sound checks exercise a 500 ms grid, late frames, word changes during recovery, weak locks, ballads,
+preview isolation, a lift, three frequency ranges and three choruses. The shape checks cover Kinetic's row
+movement and the fallback cast. In Chrome with synthetic drums and Strong, Kinetic stayed outside the 3% edge
+strip on the marked lines at 1100 × 580 and the held lines at 800 × 300. Its sideways exit travels 9% of the
+area width. The new effects have been checked on synthetic audio only.
 
 `tools/lyrics-preview.html` runs the engine on made-up lyrics. Serve the repo root
 (`python -m http.server 8765 --bind 127.0.0.1`) and open `http://127.0.0.1:8765/tools/lyrics-preview.html`.

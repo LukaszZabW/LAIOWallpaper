@@ -1131,7 +1131,7 @@
       return { dy: -(1 - easeOut(age / 90)) * it.px * 0.12, alpha: Math.min(1, age / 40), pad: it.px * 0.06 };
     },
     paint(ctx, it, look, color) {
-      ctx.shadowColor = "rgba(0,0,0,0.6)"; ctx.shadowBlur = it.px * 0.02; ctx.shadowOffsetX = it.px * 0.035; ctx.shadowOffsetY = it.px * 0.045;
+      ctx.shadowColor = "rgba(0,0,0,0.6)"; ctx.shadowBlur = it.px * 0.02; ctx.shadowOffsetX = it.px * (0.035 + (look.press || 0)); ctx.shadowOffsetY = it.px * 0.045;
       heavy(ctx, look, color, it.text);
       ctx.fillStyle = color; ctx.fillText(it.text, 0, 0);
     },
@@ -1235,7 +1235,7 @@
       for (const d of it.drips) {
         const grow = easeOut((look.age - d.at) / 1000);
         if (grow <= 0) continue;
-        const x = l + (r - l) * d.x, w = it.px * d.w, y = b - it.px * 0.15, h = it.px * 0.8 * d.len * grow;
+        const x = l + (r - l) * d.x, w = it.px * d.w, y = b - it.px * 0.15, h = it.px * 0.8 * d.len * grow * (look.drip ?? 1);
         ctx.beginPath(); ctx.roundRect(x - w / 2, y, w, h, w / 2); ctx.fill();
         ctx.beginPath(); ctx.arc(x, y + h, w * 0.68, 0, Math.PI * 2); ctx.fill(); // the drop at the end
       }
@@ -1552,6 +1552,46 @@
     },
   };
 
+  // The poster builds from the middle. Each new row lifts the rows already sung and takes their place
+  // in the foreground. Short phrases get a row per word. Fast passages move in groups to stay readable.
+  styles.kinetic = {
+    kind: "line", energy: "mid", leaveRows: true, leave: "fade",
+    layout(L) {
+      const n = L.words.length, short = n <= 4 && L.t1 - L.t0 >= n * 300;
+      const rows = short ? L.words.map((_, i) => ({ from: i, to: i + 1 })) : L.rowsOf(0, n, 3, 17);
+      let hero = 0;
+      const score = i => (L.marks[i].aside ? -100 : 0) + (L.marks[i].hook || keywordOf(L.words[i]) ? 50 : 0) + L.words[i].length;
+      for (let i = 1; i < n; i++) if (score(i) >= score(hero)) hero = i;
+      for (const r of rows) r.f = hero >= r.from && hero < r.to ? 1.4 : 0.88;
+      const items = L.placeRows(rows, L.base, "center");
+      const steps = [];
+      for (const r of rows) {
+        const it = items[r.from], t = L.times[r.from], last = steps[steps.length - 1];
+        if (last && t < last.t + 240) continue;
+        steps.push({ t, y: it.cy });
+      }
+      const last = steps[steps.length - 1];
+      for (const s of steps) s.dy = Math.min(1.25 * L.base, Math.max(0, (last.y - s.y) * 0.48));
+      for (const it of items) {
+        it.nextRow = steps.find(s => s.t > L.times[it.word])?.t ?? Infinity;
+        if (it.word === hero) it.color = "accent";
+      }
+      return { items, steps, tilt: 0, zoom: 0 };
+    },
+    animate(it, ms, st) {
+      if (ms < it.t) return null;
+      const steps = st.extra.steps;
+      let i = steps.length - 1;
+      while (i > 0 && steps[i].t > ms) i--;
+      const s = steps[i], lift = i ? (steps[i - 1].dy - s.dy) * (1 - easeOut((ms - s.t) / 210)) : 0;
+      const enter = easeOut((ms - it.t) / 180), back = easeOut((ms - it.nextRow) / 210);
+      const sc = 0.86 + 0.14 * enter - 0.12 * back;
+      return { sc, dx: it.cx * (sc - 1), dy: s.dy + lift + it.px * 0.14 * (1 - enter), alpha: enter * (1 - 0.16 * back) };
+    },
+    // The poster face is already heavy. Keep the counters open even on a long hold.
+    hold(a, it) { a.hBold = Math.min(a.hBold, it.px * 0.009); return a; },
+  };
+
   // What each style is, for picking it (planOf): kind "word" (a word or two at a time) or "line" (the line at once);
   // energy "loud", "mid" or "calm".
   for (const [n, kind, energy] of [
@@ -1834,8 +1874,15 @@
       if (all !== sig) { // new bands from the host (frames between repeat them)
         sig = all;
         const b = new Float32Array(64);
-        let f = 0;
-        for (let i = 0; i < 64; i++) { b[i] = (sp.left[i] + sp.right[i]) / 2; if (prevB) f += Math.max(0, b[i] - prevB[i]); }
+        let f = 0, low = 0, high = 0;
+        for (let i = 0; i < 64; i++) {
+          b[i] = (sp.left[i] + sp.right[i]) / 2;
+          if (!prevB) continue;
+          const rise = Math.max(0, b[i] - prevB[i]);
+          f += rise;
+          if (i < 6) low += rise;
+          else if (i >= 46) high += rise;
+        }
         // Its tilt, for the sound memory: the top (bands 46-63, ~5-14 kHz) against the low end (0-5, up to ~140 Hz),
         // only when both are off the floor (bands are dB, so a volume change moves both alike).
         if (live && slow >= 0.004) {
@@ -1845,7 +1892,12 @@
           lo /= 6; hi /= 18;
           if (lo > 0.05 && hi > 0.05) { rec.tiltS += hi - lo; rec.tiltN++; }
         }
-        if (prevB) env.push([now, f / 64]);
+        // Compare mean rises, so the 40 middle bands don't win just because there are more of them.
+        // Only a clear winner colours a beat. An evenly rising mix keeps the style's ordinary accent.
+        const mid = (f - low - high) / 40, bass = low / 6, treble = high / 18;
+        const tone = bass > 1.5 * Math.max(mid, treble) ? "low" : treble > 1.5 * Math.max(mid, bass) ? "high"
+          : mid > 1.5 * Math.max(bass, treble) ? "mid" : null;
+        if (prevB) env.push([now, f / 64, tone]);
         prevB = b;
         while (env.length && now - env[0][0] >= WIN) env.shift();
         moments(now, b);
@@ -1952,7 +2004,14 @@
       if (pos >= end + 3000) finish();
       return play;
     };
-    const L = { at, hit, song, debug: () => ({ slow, top, lock: lock && { ...lock }, est: last1 && { ...last1 }, rec: rec && { ...rec, loud: rec.loud.length } }) };
+    // The strongest clear onset near the grid arrives about 70 ms after the visible beat.
+    const toneAt = t => {
+      if (hit(t + 20, t + 140) < 2) return null;
+      let best = 0, tone = null;
+      for (const [at, f, band] of env) if (at >= t + 20 && at <= t + 140 && f > best) { best = f; tone = band; }
+      return tone;
+    };
+    const L = { at, hit, toneAt, song, debug: () => ({ slow, top, lock: lock && { ...lock }, est: last1 && { ...last1 }, rec: rec && { ...rec, loud: rec.loud.length } }) };
     listeners.set(get, L);
     return L;
   }
@@ -2001,7 +2060,10 @@
     const beatMost = (S, k) => (BEAT ? Math.min(0.08, 0.03 * beatOf(S, k) * 2.5) : 0);
     const names = (o.styles || []).filter(n => styles[n]);
     // (a style only for Japanese or Chinese, `cjk`, is left out of other songs: planOf)
-    const useAll = names.length ? names : Object.keys(styles);
+    // Keep the old seeded draws for areas without beat effects. Kinetic can still be selected there. (By the Beat
+    // setting alone, not by whether music is heard as the song is planned: a plan is made again as the cover's tints
+    // come, and two areas plan at different moments, so that would change a song's styles as it plays.)
+    const useAll = names.length ? names : Object.keys(styles).filter(n => BEAT || n !== "kinetic");
     let use = useAll;
     // "shape" (the default): the song decides (shapeOf, castOf); "line": a new style each line; "song": one per song.
     const SHAPE = useAll.length > 1 && o.mix !== "line" && o.mix !== "song";
@@ -2252,6 +2314,11 @@
           }
           cu.style = name; used[name] = (used[name] || 0) + 1; prev = name;
         });
+      }
+      // A fixed style and the per-line mix can also recognise a returning chorus without changing their cast.
+      if (BEAT && !SHAPE && chunks.some(c => c.ref != null)) {
+        const { roles } = shapeOf(lines, toks);
+        for (const cu of chunks) cu.role = roles[cu.from];
       }
       plan = { toks, chunks, hook, profile, tint };
       return plan;
@@ -2518,6 +2585,7 @@
       const out = S.layout(L);
       const st = {
         name, S, family: fam, weight, items: out.items, t0, t1, base: L.base, width, beatK: cu.beatK ?? 1, heldK: cu.heldK ?? 1,
+        reprise: cu.ref == null || part === "side" || part === "hook" ? 0 : cu.role === "peak" ? 2 : cu.role === "chorus" ? 1 : 0,
         colors: { main, accent, flash, aside }, extra: out,
         entrance: out.entrance,
       };
@@ -2569,6 +2637,7 @@
       for (const it of st.items) {
         const hold = it.hold ? [it.holdEnd - 1, it.holdEnd + 40, it.holdEnd + 150] : [];
         const at = [t0, ...[0, 20, 45, 80, 120, 160, 220, 300, 450, 700, 1200].map(a => it.t + a), ...hold, t1 - 1].map(ms => [ms]);
+        if (Number.isFinite(it.nextRow)) at.push([it.nextRow], [it.nextRow + 210]);
         if (st.brk) { const tl = st.brk.bs, d = leaveDur(it, st.brk.kind); at.push(...[0.25, 0.5, 0.75, 0.95].map(f => [tl + d * f, tl])); }
         inkOf(st, it, at, beatRoom, box);
       }
@@ -2834,7 +2903,11 @@
       if (ex && ms >= ex.t) {
         const e = Math.min(1, (ms - ex.t) / ex.d);
         if (e >= 1) { exited.set(ch[st.ci], ex.t); mv.hide = true; return mv; }
-        if (ex.kind === "whip") { mv.dx += ex.dir * st.W * 0.45 * e * e; mv.alpha *= 1 - e * e; }
+        if (ex.kind === "whip") {
+          // Kinetic has already moved the whole poster. A short exit keeps its wide rows inside the area.
+          mv.dx += ex.dir * st.W * (st.name === "kinetic" ? 0.09 : 0.45) * e * e;
+          mv.alpha *= 1 - e * e;
+        }
         else if (ex.kind === "slam") { mv.zoom *= 1 + room * e; mv.alpha *= 1 - e; mv.flash = mv.flash || e < 0.3; }
         else { mv.zoom *= 1 - 0.35 * e * e; mv.alpha *= 1 - e * e; }
       }
@@ -2860,7 +2933,8 @@
     function draw(ctx, W, H, msOverride, part) {
       // The sound: in loud parts words lean to the tint; the beat. Heard on every frame, words or not,
       // so the beat is already found when the words come in.
-      const snd = ear ? ear.at(performance.now()) : { loud: 0 };
+      const live = msOverride == null;
+      const snd = live && ear ? ear.at(performance.now()) : { loud: 0 };
       // The sound memory hears which song plays, and where (only from the live position, not a drawn moment).
       if (ear && msOverride == null) {
         const song = getSong();
@@ -2872,8 +2946,8 @@
       // A music break: the words leave on strong beats, and come back in their places as others leave (B.ev). In an
       // empty line there is nothing to draw but one.
       // (played back to before a break's moves: it is worked out again)
-      if (st.brk && st.brk.state && ms < st.brk.state.from - 300) st.brk.state = null;
-      const B = st.brk && ms >= st.brk.bs ? breakAt(st, ms, snd) : null;
+      if (live && st.brk && st.brk.state && ms < st.brk.state.from - 300) st.brk.state = null;
+      const B = live && st.brk && ms >= st.brk.bs ? breakAt(st, ms, snd) : null;
       if (curGap && !B) return false;
       const sx = B ? B.st : st;
       // (a line on past its end, as through a music break, keeps the block where it ended: the fit only covers 0-1)
@@ -2881,18 +2955,15 @@
       let mv = null;
       if (BEAT && msOverride == null) {
         mv = liveMove(st, ms, snd, planOf(getSong()).chunks, !!B || curGap);
-        if (mv.hide) return true;
-        b.zoom *= mv.zoom; b.dx += mv.dx;
+        if (mv.hide) { st.pulse = null; return true; }
+        b.zoom *= Math.min(mv.zoom, 1 + beatMost(st.S, st.beatK)); b.dx += mv.dx;
       }
       ctx.save();
       ctx.translate(W / 2 + st.jx + b.dx, H / 2 + st.jy + b.dy); ctx.rotate(st.tilt + b.rot);
       ctx.scale(b.zoom * st.fit, b.zoom * st.fit);
       ctx.translate(-st.cx, -st.cy);
-      // The beat goes to the newest word on screen only (the last to land), once a bar (every 4th beat; Strong: every
-      // 2nd), easing in over 90 ms and back over 650 ms; not in a break (its words move on the beat already).
-      const bk = beatOf(st.S, st.beatK), env = B ? 0 : beatEnv(snd);
-      let newest = null, nt = -Infinity;
-      if (env) for (const it of st.items) if (it.t <= ms - 120 && it.t >= nt) { nt = it.t; newest = it.word; }
+      // A section landing, exit or break already owns the movement. Never stack a word kick on a block kick.
+      const pulse = mv && beatAt(st, ms, snd, !!B || mv.flash || mv.zoom !== 1 || mv.alpha < 1 || mv.leave);
       for (let it of st.items) {
         let a;
         const it0 = it, ev = B && lastEvent(B, it, ms);
@@ -2901,36 +2972,88 @@
         else { it = ev.again; a = look(sx, it, ms); } // back: the word again, its entrance from then
         if (a && mv) a = liveLook(a, it0, it, ms, mv);
         if (!a) continue;
-        paintItem(ctx, sx, it, it.word === newest ? onBeat(a, it, ms, env, bk) : a, ms, snd);
+        if (pulse && it.word === pulse.word && it.t <= pulse.ms - 120) onBeat(a, it, st, pulse);
+        paintItem(ctx, sx, it, a, ms, snd);
       }
       ctx.restore();
       return true;
     }
-    // How far into its beat look the newest word is (0-1): only on the beats it takes, by the listener's grid.
-    // How much the music drives it (snd.drive, 0-1; Strong counts 0.3 more): under 0.15 (a ballad) none; under 0.5
+    // How much the music drives it (snd.drive, 0-1; Strong counts 0.3 more after the ballad cutoff): under 0.15 none; under 0.5
     // every 8th beat; then once a bar (Strong: every 2nd beat from 0.7); and gentler the calmer it is.
-    const driveOf = snd => clamp01((snd.drive ?? 0.5) + (BEAT === 2 ? 0.3 : 0));
+    const driveOf = snd => snd.drive < 0.15 ? snd.drive : clamp01((snd.drive ?? 0.5) + (BEAT === 2 ? 0.3 : 0));
     // Music breaks go by the music alone: a Strong beat (a look on the words) doesn't make a ballad's break busier.
     const breakDrive = snd => clamp01(snd.drive ?? 0.5);
     // A word's items together (echo's copies, a word drawn in parts): one group to leave and come back.
     const byWord = items => { const m = new Map(); for (const it of items) { const k = it.word ?? it; (m.get(k) || m.set(k, []).get(k)).push(it); } return [...m.values()]; };
-    function beatEnv(snd) {
-      if (!BEAT || !snd.per) return 0;
-      const d = driveOf(snd);
-      if (d < 0.15) return 0;
-      const every = d < 0.5 ? 8 : BEAT === 2 && d >= 0.7 ? 2 : 4;
-      if (((snd.n % every) + every) % every) return 0;
-      const y = performance.now() - snd.ph - snd.n * snd.per;
-      return (0.45 + 0.55 * clamp01((d - 0.15) / 0.6)) * (y < 0 ? 0 : y < 90 ? y / 90 : Math.max(0, 1 - (y - 90) / 650));
-    }
-    // On the beat: a word that has landed kicks a little and turns to an outline for a moment (its fill fades out and
-    // back); calm styles less, a held word kicks most.
-    function onBeat(a, it, ms, env, bk) {
-      if (bk && env > 0.01 && ms >= it.t + 120) {
-        const k = env * bk;
-        a.sc = (a.sc ?? 1) * (1 + Math.min(0.08, 0.03 * k * (1 + 1.5 * (a.held || 0)))); a.beatHollow = Math.min(0.85, 0.85 * k);
+    // Choose once at the grid time. A late frame must pick the same word, and the next beat mustn't
+    // cut a recovery short. Each area owns its pulse because its visible words can be different.
+    function beatAt(st, ms, snd, busy) {
+      const d = driveOf(snd), now = performance.now();
+      if (busy || !snd.per || d < 0.15) { st.pulse = null; return null; }
+      let p = st.pulse;
+      if (p && (now - p.at >= 740 || Math.abs(ms - p.ms - (now - p.at)) > 180)) p = st.pulse = null;
+      if (!p) {
+        const every = d < 0.5 ? 8 : BEAT === 2 && d >= 0.7 ? 2 : 4;
+        const ahead = d >= 0.5 && snd.conf >= 0.8 && st.S.energy !== "calm" ? 110 : 0;
+        const n = Math.floor((now + ahead - snd.ph) / snd.per);
+        const at = snd.ph + n * snd.per, t = ms + at - now;
+        if (n % every || now - at > 100 || t < st.t0 || t >= st.t1 || (st.lastBeat != null && Math.abs(at - st.lastBeat) < 400)) return null;
+        let word = null, latest = -Infinity;
+        for (const it of st.items) {
+          if (it.t > t - 120 || it.t < latest || it.end <= t || !look(st, it, t)) continue;
+          word = it.word; latest = it.t;
+        }
+        st.lastBeat = at;
+        if (word == null) return null;
+        const strength = beatOf(st.S, st.beatK) * (0.45 + 0.55 * clamp01((d - 0.15) / 0.6));
+        p = st.pulse = { at, ms: t, word, strength, tone: null, age: 0, sampled: false };
       }
-      return a;
+      p.age = now - p.at;
+      if (!p.sampled && p.age >= 140) { p.tone = ear.toneAt(p.at); p.sampled = true; }
+      return p;
+    }
+
+    // The grid supplies the impact. Its sound arrives later and shapes the recovery, never a second kick.
+    function onBeat(a, it, st, p) {
+      if (a.wash || a.hRelease || a.ghost || a.rain != null || a.out || a.burst > 0.05) return;
+      const age = p.age, power = Math.min(1, p.strength);
+      if (age < 0) {
+        a.sc = (a.sc ?? 1) * (1 - 0.022 * power * Math.pow(clamp01(1 + age / 110), 2));
+        return;
+      }
+      const env = age < 90 ? age / 90 : clamp01(1 - (age - 90) / 650);
+      const k = env * power, impact = Math.pow(clamp01(1 - age / 310), 2);
+      const kick = Math.min(beatMost(st.S, st.beatK), 0.03 * p.strength * (1 + 1.5 * (a.held || 0)));
+      const detail = power * Math.sin(Math.PI * clamp01((age - 140) / 270));
+      const squash = st.name === "sticker" || st.name === "kinetic" || st.name === "ribbon";
+      a.sc = (a.sc ?? 1) * (1 + kick * impact);
+      if (squash) a.beatY = 1 - 1.6 * kick * impact;
+      if (p.tone === "low") a.beatY = (a.beatY ?? 1) - 0.045 * detail;
+      if (p.tone === "mid") a.hBold = Math.max(a.hBold || 0, it.px * (st.name === "kinetic" ? 0.009 : 0.018) * detail);
+      if (p.tone === "high") a.shine = detail;
+      switch (st.name) {
+        case "glitch": a.split = Math.max(a.split || 0, it.px * 0.065 * impact * power); break;
+        case "neon": a.hGlow = Math.max(a.hGlow || 1, 1 + 0.42 * k); break;
+        case "tracking": a.spread *= 1 - 0.22 * k; break;
+        case "echo": if (it.echo) a.dy = (a.dy || 0) + it.echo * it.px * 0.065 * k; break;
+        case "western": a.press = 0.045 * k; break;
+        case "drip": a.drip = 1 + 0.10 * k; break;
+        case "wide": a.split = Math.max(a.split || 0, it.px * 0.035 * k); break;
+        case "orbit": a.dx += it.spin * it.px * 0.055 * k; break;
+        case "typewriter": case "headline": a.dy = (a.dy || 0) + it.px * 0.045 * impact * power; break;
+        case "marker": case "karaoke": case "vertical": a.shine = Math.max(a.shine || 0, k); break;
+        default: if (!squash && st.S.beatHollow !== false) a.beatHollow = 0.62 * k;
+      }
+      // A returning chorus trades the hollow for a short rule. At the peak it opens from the centre
+      // to the full word. Painted backgrounds and curved text keep their own geometry.
+      if (st.reprise && !it.mk?.aside) {
+        a.beatHollow = 0;
+        if (st.S.paint || st.name === "vertical") a.shine = Math.max(a.shine || 0, k * (st.reprise === 2 ? 1 : 0.55));
+        else {
+          a.rule = (st.reprise === 2 ? 1 : 0.55) * easeOut(age / 210);
+          a.ruleAlpha = k;
+        }
+      }
     }
     // The word's letters only, drawn as its style places them (bent round orbit's arc, spaced by tracking, typed so
     // far by typewriter, squeezed by sticker, in shatter's pieces): every text the style's paint would fill or stroke
@@ -2953,7 +3076,7 @@
       const sc = a.sc ?? 1;
       ctx.save();
       ctx.globalAlpha = clamp01(a.alpha ?? 1);
-      ctx.translate(it.cx + (a.dx || 0), it.cy + (a.dy || 0)); ctx.rotate(it.rot + (a.rot || 0)); ctx.scale(sc, sc);
+      ctx.translate(it.cx + (a.dx || 0), it.cy + (a.dy || 0)); ctx.rotate(it.rot + (a.rot || 0)); ctx.scale(sc, sc * (a.beatY ?? 1));
       ctx.font = fontOf(it.px, it.font, it.weight ?? st.weight);
       ctx.textBaseline = "middle"; ctx.textAlign = "center";
       ctx.shadowColor = "rgba(0,0,0,0.45)"; ctx.shadowBlur = it.px * 0.12; ctx.shadowOffsetY = it.px * 0.04;
@@ -2977,6 +3100,16 @@
       // Held: lighter while held, a white flash as it lets go.
       if (a.hLight && isHex(color)) color = mixHex(color, WHITE, a.hLight);
       if (a.hRelease && isHex(color)) color = mixHex(color, WHITE, 0.7 * a.hRelease);
+      if (a.shine && isHex(color)) color = mixHex(color, st.colors.accent, 0.55 * a.shine);
+      if (a.rule) {
+        ctx.save();
+        ctx.globalAlpha *= a.ruleAlpha;
+        ctx.fillStyle = st.colors.accent;
+        ctx.shadowColor = "transparent";
+        const w = it.w * a.rule;
+        ctx.fillRect(-w / 2, it.ink[3] + it.px * 0.035, w, it.px * 0.032);
+        ctx.restore();
+      }
       if (a.glow) { // soft: the colour at half strength, close to the letters (wider and stronger for a held word)
         const g = a.glow === true ? color : a.glow === "tint" ? st.colors.accent : a.glow, m = /^#([0-9a-f]{6})$/i.exec(g);
         const k = a.hGlow || 1, al = Math.min(0.85, 0.5 * Math.sqrt(k));

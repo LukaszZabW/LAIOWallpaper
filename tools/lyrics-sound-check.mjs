@@ -179,4 +179,94 @@ assert.equal(lift.lifts, 1, "a louder part lands once");
     if (name === "early") assert.ok(gone > 0, "a line sung early goes on a beat before the next");
   }
 }
+// An isolated rise in each range, an even rise and a steady sound. The middle range has the most
+// bands, so comparing sums would incorrectly give it the even rise.
+for (const [from, to, tone] of [[0, 6, "low"], [6, 46, "mid"], [46, 64, "high"], [0, 64, null], [0, 0, null]]) {
+  const b = new Float32Array(64), L = listenerOf(() => ({ left: b, right: b }));
+  for (let t = 0; t <= 2200; t += 40) {
+    b.fill(0.3 + 0.001 * Math.sin(t));
+    if (t === 2080) b.fill(0.65, from, to);
+    L.at(t);
+  }
+  assert.equal(L.toneAt(2000), tone);
+  assert.equal(L.toneAt(1800), null, "an off-grid hit cannot colour a beat");
+}
+
+// Give the renderer an exact grid, then inspect the looks delivered to a style. A second word
+// becomes eligible during the envelope. Neither it nor a preview frame should take the pulse.
+{
+  const audio = () => null, L = listenerOf(audio), realNow = performance.now;
+  const { classic } = window.LaioLyrics.styles;
+  const song = { playing: true, title: "Pulse test", artist: "Test", sync: "LINE_SYNCED", lines: [
+    { t: 0, w: "paper lanterns drift away", d: [0, 1070, 1450, 2200] }, { t: 3000, w: "next line" }
+  ] };
+  let ms, looks, reads = 0, tone = "low";
+  const snd = { playing: true, loud: 0, per: 500, ph: 1000, drive: 1, conf: 1, cut: 0, back: -1e6, lift: -1e6, rate: 0 };
+  L.at = () => { reads++; snd.n = Math.floor((ms - snd.ph) / snd.per); return snd; };
+  L.toneAt = () => tone;
+  const make = beat => renderer({ audio, beat, styles: ["classic"], held: "off", size: 56 }, () => song, () => ms);
+  const draw = (r, t, override) => {
+    ms = t; looks = [];
+    r.draw(CanvasRenderingContext2D.prototype, 1920, 1080, override);
+    return looks;
+  };
+  try {
+    performance.now = () => ms;
+    classic.paint = (_, it, a) => { looks[it.word] ??= { sc: 1, ...a }; };
+    const r = make(), off = make("off");
+    assert.ok(draw(r, 970)[0].sc < draw(off, 970)[0].sc, "anticipates a trusted beat");
+    assert.ok(draw(r, 1000)[0].sc > draw(off, 1000)[0].sc, "impact on the beat");
+    const before = reads;
+    assert.ok(!draw(r, 1050, 1700)[0].beatHollow);
+    assert.equal(reads, before, "preview never advances the listener");
+    const mid = draw(r, 1250);
+    assert.ok(mid[0].beatY < 1 && mid[0].beatHollow > 0 && !mid[1].beatHollow, "bass and outline stay on the original word");
+    assert.ok(draw(r, 1540)[0].beatHollow > 0, "recovery crosses the next 500 ms beat");
+    assert.ok(!draw(r, 1741)[0].beatHollow, "recovery finishes");
+    tone = "high";
+    assert.ok(draw(make(), 1090)[0].beatHollow > 0, "a late frame catches the grid");
+    const bright = make();
+    draw(bright, 1000);
+    assert.ok(draw(bright, 1270)[0].shine > 0);
+    tone = "mid";
+    const weight = make();
+    draw(weight, 1000);
+    assert.ok(draw(weight, 1270)[0].hBold > 0);
+    // The same impulse compresses the sticker and brightens the neon tube without hollowing either.
+    for (const style of ["sticker", "neon"]) {
+      const S = window.LaioLyrics.styles[style], paint = S.paint;
+      try {
+        S.paint = (_, it, a) => { looks[it.word] ??= a; };
+        const rr = renderer({ audio, styles: [style], held: "off", size: 56 }, () => song, () => ms);
+        const a = draw(rr, 1040)[0];
+        assert.ok(!a.beatHollow && (style === "sticker" ? a.beatY < 1 : a.hGlow > 1), style);
+      } finally { S.paint = paint; }
+    }
+    snd.conf = 0.6;
+    assert.equal(draw(make(), 970)[0].sc, draw(off, 970)[0].sc, "no anticipation on a weak lock");
+    snd.drive = 0.1;
+    assert.ok(!draw(make("strong"), 1090)[0].beatHollow, "a ballad stays quiet");
+    snd.drive = 1; snd.lift = 1000;
+    assert.ok(!draw(make(), 1090)[0].beatHollow, "a lift owns the beat");
+    snd.lift = -1e6;
+    delete classic.paint;
+    // Keep one style throughout. A repeated chorus adds a short rule and the peak expands it.
+    const chorus = ["paper lanterns drift away", "painted planets orbit softly"];
+    const lines = [...chorus, "a violet pebble", "another little stone", "misty trails", ...chorus,
+      "small folded boats", "soft blue pencils", "velvet ribbons", ...chorus, "a quiet corner"];
+    const repeated = { ...song, lines: lines.map((w, i) => ({ t: i * 3000, w, d: [0, 1070, 1450, 2200] })) };
+    const widths = [];
+    for (const i of [0, 5, 10]) {
+      snd.ph = i * 3000 + 1000;
+      const rr = renderer({ audio, styles: ["classic"], held: "off", size: 56 }, () => repeated, () => ms);
+      let width = 0;
+      const ctx = Object.create(CanvasRenderingContext2D.prototype);
+      Object.defineProperty(ctx, "fillRect", { value: (x, y, w) => { width = w; } });
+      ms = snd.ph; rr.draw(ctx, 1920, 1080);
+      ms += 250; rr.draw(ctx, 1920, 1080);
+      widths.push(width);
+    }
+    assert.ok(widths[0] === 0 && widths[1] > 0 && widths[2] > widths[1], "the returning chorus builds to the peak");
+  } finally { delete classic.paint; performance.now = realNow; }
+}
 console.log("all checks passed");

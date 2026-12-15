@@ -100,4 +100,27 @@ assert.ok(plan(pop, { styles: own }).chunks.filter(c => c.n).every(c => own.incl
 // An area's own colours: the tint is one of them (of the two nearest the theme's hue).
 assert.ok(["#FF8800", "#3355FF"].includes(plan(pop, { colors: ["#FF8800", "#3355FF", "#22CC88"] }).profile.tint));
 assert.equal(plan(pop, { colors: ["#3355FF"] }).profile.tint, "#3355FF");
+// The first row lifts and recedes when the next one arrives. No sound is needed for the typography.
+const kinetic = window.LaioLyrics.styles.kinetic;
+const layout = kinetic.layout({
+  words: ["WE", "FOLD", "PAPER", "PLANETS"], marks: [{}, {}, {}, {}], times: [0, 500, 1000, 1500],
+  base: 100, t0: 0, t1: 2100,
+  placeRows: rows => rows.map((r, i) => ({ word: i, cy: i * 100, cx: 0, t: i * 500, px: r.f * 100 })),
+});
+const frame = (i, ms) => kinetic.animate(layout.items[i], ms, { extra: layout });
+assert.equal(frame(1, 490), null);
+assert.ok(frame(0, 750).dy < frame(0, 490).dy && frame(0, 750).sc < frame(0, 490).sc);
+assert.equal(frame(3, 1800).sc, 1);
+assert.equal(layout.items[3].color, "accent");
+assert.deepEqual(plan(pop, { audio: () => null, beat: "off" }).chunks, plan(pop).chunks);
+// With the Beat on the cast doesn't depend on whether music is heard yet (a plan made in a song's first silence and
+// again as its cover's tints come must agree).
+const loud = { left: new Float32Array(64).fill(0.5), right: new Float32Array(64).fill(0.5) }, hear = () => loud;
+{ const now = performance.now; let t = 0; performance.now = () => t;
+  try { const r = renderer({ size: 56, audio: hear }, () => pop, () => 0); for (; t < 3000; t += 33) r.sound(); assert.ok(r.sound().playing, "it hears the music"); }
+  finally { performance.now = now; } }
+for (let i = 0; i < 12; i++) {
+  const s = { ...pop, title: `${pop.title} ${i}` };
+  assert.deepEqual(plan(s, { audio: () => null }).chunks.map(c => c.style), plan(s, { audio: hear }).chunks.map(c => c.style), "heard or not, the same styles");
+}
 console.log("all checks passed");
