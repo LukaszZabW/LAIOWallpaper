@@ -349,7 +349,13 @@ for (const slot of [0, 1, 2, 3, -1]) {
   assert.equal(active(legacy), null, "older entries still use their original look");
   const upgraded = play(legacy, driving);
   for (const [k, v] of Object.entries(prior)) assert.equal(upgraded[k], v);
-  assert.equal(upgraded.visual.v, 1);
+  assert.equal(upgraded.visual.v, 2);
+  // A record measured on the old scale (v1) is left out, and measured again on the next full play.
+  const older = songOf("Old scale"), oldKey = soundKeyOf(older);
+  mem.set("laio.sound." + oldKey, JSON.stringify({ ...prior, visual: { ...upgraded.visual, v: 1, confirmed: true, plays: 2 } }));
+  assert.equal(active(older), null, "an old-scale record isn't used");
+  assert.equal(play(older, driving).visual.v, 2);
+  assert.equal(soundOf(oldKey).visual.plays, 1, "it starts again");
   assert.ok(active(legacy));
   setPersonality({ mode: "auto", learning: false });
   assert.equal(play(songOf("Learning paused"), driving), null);

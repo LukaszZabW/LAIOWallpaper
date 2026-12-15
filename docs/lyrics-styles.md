@@ -125,7 +125,11 @@ original measurements and can learn this part on their next qualifying play. The
 (45 measured seconds, 60% of the song and fewer than three seeks). The record contains numbers for
 low and high hits, drive, hit density, relative onset sharpness, contrast, sustained sound, returns after
 cut-outs, on-grid precision and offbeat hits. The timing window is 65 ms either side of the nearest grid
-point. These are estimates of musical behaviour. Raw audio, lyric text and event times are never saved
+point. Version 2 spreads three of them over the range real songs measured: the share of hits that read as bass
+counts in full from 35%, hit density runs from 1.2 to 4.2 hits a second, and sustained sound from 60% to 90% of
+the frames (in version 1 nearly every song was fully dense and sustained and none bass-heavy, so most leaned Raw
+or Dream and none Impact). A version 1 record is set aside and measured again on the song's next full play.
+These are estimates of musical behaviour. Raw audio, lyric text and event times are never saved
 in the profile. The existing limit is 500 songs per wallpaper storage origin. Scene and video pages use
 different origins. The menu shows one active page and sends a forget request to all loaded lyric pages,
 guarded by the displayed song's hash. Forget removes both the original sound and the visual measurements.

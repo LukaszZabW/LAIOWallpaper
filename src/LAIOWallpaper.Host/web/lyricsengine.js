@@ -1804,6 +1804,10 @@
     return s;
   }
   const STEPS = ["density", "dynamics", "pulse", "steady"];
+  // The visual record's version. 2: spread over the range real songs measured (on five, played in full: under 1 in 4
+  // hits read as bass, 2 to 4 hits a second, sustained sound in 56-81% of the frames, so in v1 every song was dense
+  // and sustained and none bass-heavy). A record of another version is measured again on the song's next full play.
+  const VISUAL = 2;
   // These preferences choose between movements that already have a reason to happen. The first
   // two numbers are ceilings for ordinary beats and major moments. The third adjusts held words.
   const PERSONALITIES = {
@@ -1855,7 +1859,7 @@
     if (preferences.mode === "off" || !preferences.influence) return null;
     let names = [preferences.mode], share = 0, confidence = 1;
     if (preferences.mode === "auto") {
-      if (!audio || audio.v !== 1) return null;
+      if (!audio || audio.v !== VISUAL) return null;
       const { bass, bright, drive, precision, sharp, density, contrast, sustain, syncopation, cuts } = audio;
       const { vocal, repeat, held } = vocals;
       const scores = {
@@ -1909,7 +1913,7 @@
       currentVisual = null; visualVersion++;
     }
     const audio = key && readJson(SOUND + key)?.visual;
-    const stats = audio?.v === 1 ? audio : null;
+    const stats = audio?.v === VISUAL ? audio : null;
     const active = currentVisual?.key === key && currentVisual.version === visualVersion ? currentVisual : null;
     return { key, count: soundIndex().length, storage: !!store, playing: !!song?.playing,
       names: active?.names || [], listening: !!active, plays: stats?.plays || 0, confirmed: !!stats?.confirmed,
@@ -1933,10 +1937,10 @@
     if (!store || !key) return;
     soundCache.delete(key);
     const prev = soundOf(key), same = (x, y) => !!x && !!y && STEPS.every(k => x[k] === y[k]);
-    if (prev && (prev.frozen && prev.visual?.confirmed && prev.visual.v === 1 || Math.abs((prev.lastPlay ?? -9) - playId) <= 1)) return;
+    if (prev && (prev.frozen && prev.visual?.confirmed && prev.visual.v === VISUAL || Math.abs((prev.lastPlay ?? -9) - playId) <= 1)) return;
     // Older frozen entries keep their sound. Confirm the new measurements independently so an
     // interrupted upgrade or a single unusual play never replaces a settled profile.
-    const sample = c.visual, old = prev?.visual?.v === 1 ? prev.visual : null;
+    const sample = c.visual, old = prev?.visual?.v === VISUAL ? prev.visual : null;
     delete c.visual;
     const close = a => a && Object.keys(sample).every(k => Math.abs(a[k] - sample[k]) <= 0.22);
     let visual = old;
@@ -1991,10 +1995,10 @@
     const q = x => Math.round(clamp01(x) * 100) / 100;
     const hits = Math.max(1, r.hits), aligned = r.gridHits ? r.aligned / r.gridHits : 0;
     const visual = {
-      v: 1, bass: q(r.lowHits / hits), bright: q(r.highHits / hits), drive: q(drive),
+      v: VISUAL, bass: q(r.lowHits / hits / 0.35), bright: q(r.highHits / hits), drive: q(drive),
       precision: q(aligned * steadyShare), syncopation: q((1 - aligned) * r.gridHits / hits),
-      density: q(rate / 1.8), sharp: q(r.sharp / hits), contrast: q((0.82 - dyn) / 0.5),
-      sustain: q(r.sustained / Math.max(1, r.frames)), cuts: q(r.stops * 20 / secs),
+      density: q((rate - 1.2) / 3), sharp: q(r.sharp / hits), contrast: q((0.82 - dyn) / 0.5),
+      sustain: q((r.sustained / Math.max(1, r.frames) - 0.6) / 0.3), cuts: q(r.stops * 20 / secs),
     };
     return {
       visual,
@@ -2329,7 +2333,7 @@
         Object.assign(rec, { version: learningVersion, frames: 0, sustained: 0, hits: 0, lowHits: 0, highHits: 0, sharp: 0, gridHits: 0, aligned: 0, stops: 0 });
         recording = rec;
         const prior = soundOf(key);
-        if (!preferences.learning || prior?.frozen && prior.visual?.v === 1 && prior.visual.confirmed) rec.saved = true;
+        if (!preferences.learning || prior?.frozen && prior.visual?.v === VISUAL && prior.visual.confirmed) rec.saved = true;
         play++;
         return play;
       }
