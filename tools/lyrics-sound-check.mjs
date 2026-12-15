@@ -13,6 +13,11 @@ const mem = new Map();
 globalThis.window = { localStorage: { getItem: k => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => mem.set(k, String(v)), removeItem: k => mem.delete(k) } };
 globalThis.document = { createElement: () => ({ getContext: () => ({ measureText: s => ({ width: String(s).length * 10 }) }) }) };
 globalThis.CanvasRenderingContext2D = function () {};
+// Negative punches through a separate stencil. Count the resulting image on the main canvas.
+globalThis.OffscreenCanvas = class {
+  constructor(width, height) { this.width = width; this.height = height; }
+  getContext() { return new Proxy({}, { get: () => () => {} }); }
+};
 new Function(readFileSync(here + "../src/LAIOWallpaper.Host/web/lyricsengine.js", "utf8"))();
 const { renderer, listenerOf, soundOf, soundKeyOf } = window.LaioLyrics;
 
@@ -155,7 +160,7 @@ assert.equal(lift.lifts, 1, "a louder part lands once");
 // s into 3 s lines) never loses a word before it has been sung for 400 ms; lines sung early go on a beat before the
 // next one.
 {
-  const P = new Proxy(function () {}, { get: (t, k) => (k === "measureText" ? s => ({ width: String(s).length * 10, actualBoundingBoxAscent: 8, actualBoundingBoxDescent: 2, actualBoundingBoxLeft: 0, actualBoundingBoxRight: String(s).length * 10 }) : k === Symbol.toPrimitive ? () => 0 : k === "fillText" ? () => { drawn++; } : P), set: () => true, apply: () => P });
+  const P = new Proxy(function () {}, { get: (t, k) => (k === "measureText" ? s => ({ width: String(s).length * 10, actualBoundingBoxAscent: 8, actualBoundingBoxDescent: 2, actualBoundingBoxLeft: 0, actualBoundingBoxRight: String(s).length * 10 }) : k === Symbol.toPrimitive ? () => 0 : k === "fillText" || k === "drawImage" ? () => { drawn++; } : P), set: () => true, apply: () => P });
   globalThis.CanvasRenderingContext2D.prototype = P;
   let drawn = 0, ms = 0;
   const lineOf = d => ({ w: "made up words here now", d });
@@ -190,6 +195,27 @@ for (const [from, to, tone] of [[0, 6, "low"], [6, 46, "mid"], [46, 64, "high"],
   }
   assert.equal(L.toneAt(2000), tone);
   assert.equal(L.toneAt(1800), null, "an off-grid hit cannot colour a beat");
+}
+
+// Follow the strongest recurring place, wherever the tracker first locked. The same four soft
+// kicks have no preferred place. Compare in the sound clock, allowing for the 70 ms lead.
+for (const slot of [0, 1, 2, 3, -1]) {
+  const b = new Float32Array(64), L = listenerOf(() => ({ left: b, right: b }));
+  let checked = 0;
+  for (let t = 0; t < 34000; t += 20) {
+    const strong = Math.floor(t / 500) % 4 === slot;
+    for (let i = 0; i < 64; i++) b[i] = 0.25 + 0.004 * Math.sin(t / 40 + i)
+      + (i < 16 ? (strong ? 0.55 : 0.24) * Math.exp(-(t % 500) / 50) : 0);
+    const r = L.at(500000 + t);
+    if (t < 26000 || !r.per) continue;
+    checked++;
+    if (slot < 0) assert.equal(r.down, null);
+    else {
+      assert.ok(Number.isInteger(r.down));
+      assert.equal(Math.round((r.ph + 70 + r.down * r.per - 500000) / 500) % 4, slot);
+    }
+  }
+  assert.ok(checked > 350);
 }
 
 // Give the renderer an exact grid, then inspect the looks delivered to a style. A second word
@@ -249,12 +275,49 @@ for (const [from, to, tone] of [[0, 6, "low"], [6, 46, "mid"], [46, 64, "high"],
     snd.drive = 1; snd.lift = 1000;
     assert.ok(!draw(make(), 1090)[0].beatHollow, "a lift owns the beat");
     snd.lift = -1e6;
+    snd.down = 1;
+    assert.ok(!draw(make(), 1090)[0].beatHollow, "the old slot falls silent");
+    assert.ok(draw(make(), 1590)[1].beatHollow, "the stronger slot gets the word");
+    snd.down = null;
+    snd.cut = 950; snd.drive = 0.3;
+    const frozen = make();
+    assert.ok(draw(frozen, 1150)[0].alpha < 1);
+    assert.ok(!draw(frozen, 1350)[1], "the pose stays at the cut");
+    snd.cut = 0; snd.back = 1360;
+    assert.ok(draw(frozen, 1400)[1], "the return catches up with the song");
+    snd.drive = 1; snd.back = -1e6;
     delete classic.paint;
     // Keep one style throughout. A repeated chorus adds a short rule and the peak expands it.
     const chorus = ["paper lanterns drift away", "painted planets orbit softly"];
     const lines = [...chorus, "a violet pebble", "another little stone", "misty trails", ...chorus,
       "small folded boats", "soft blue pencils", "velvet ribbons", ...chorus, "a quiet corner"];
     const repeated = { ...song, lines: lines.map((w, i) => ({ t: i * 3000, w, d: [0, 1070, 1450, 2200] })) };
+    classic.paint = (_, it, a) => { looks[it.word] ??= a; };
+    const landing = renderer({ audio, styles: ["classic"], held: "off", size: 56 }, () => repeated, () => ms);
+    snd.ph = snd.lift = 31000;
+    const peak = draw(landing, 31030)[0];
+    assert.ok(peak.beatY < 1 && peak.beatY > 0.86 && !peak.beatHollow, "the drop replaces the word beat");
+    assert.ok(!draw(landing, 31400)[0].beatY, "the drop finishes");
+    // A cut-out's return slams even after the riff's hits have taken a word of the line (words leaving cancel only
+    // the chorus landing). The block's scale is the first ctx.scale of a frame.
+    {
+      const keep = CanvasRenderingContext2D.prototype;
+      let sc = null;
+      const P = new Proxy(keep, { get: (t, k) => (k === "scale" ? x => { sc ??= x; } : Reflect.get(t, k)) });
+      CanvasRenderingContext2D.prototype = P;
+      const scaleAt = (r, t) => { sc = null; draw(r, t); return sc; };
+      try {
+        Object.assign(snd, { ph: 0, per: 0, lift: -1e6, cut: 0, back: -1e6, rate: 3, hitN: 0, hitAt: -1e6 });
+        const early = { ...song, lines: [{ t: 0, w: "paper lanterns drift away", d: [0, 200, 400, 600] }, { t: 3000, w: "next line" }] };
+        const slam = renderer({ audio, styles: ["classic"], held: "off", size: 56 }, () => early, () => ms);
+        scaleAt(slam, 500); const base = scaleAt(slam, 1100);
+        Object.assign(snd, { hitN: 1, hitAt: 1200 }); draw(slam, 1200);
+        snd.cut = 1500; draw(slam, 1600); Object.assign(snd, { cut: 0, back: 1900 });
+        assert.ok(scaleAt(slam, 1920) > base * 1.05, "the return slams with words taken");
+      } finally { CanvasRenderingContext2D.prototype = keep; Object.assign(snd, { per: 500, rate: 0, hitN: 0, hitAt: -1e6, back: -1e6 }); }
+    }
+    snd.lift = -1e6;
+    delete classic.paint;
     const widths = [];
     for (const i of [0, 5, 10]) {
       snd.ph = i * 3000 + 1000;

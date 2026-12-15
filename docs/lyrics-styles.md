@@ -108,14 +108,14 @@ gets the one that suits it best (the first dealt among equals), by what kind of 
 
 | kind | styles | suits |
 |---|---|---|
-| a word at a time | `oneword`, `giant`, `echo`, `western`, `sticker`, `tracking`, `spread` | 4 words or fewer, with at least 0.3 s a word; never a block of 8 words or more |
+| a word at a time | `oneword`, `giant`, `echo`, `western`, `sticker`, `tracking`, `spread`, `negative`, `afterburn` | 4 words or fewer, with at least 0.3 s a word; never a block of 8 words or more |
 | the line at once | the rest | long blocks (8+ words) and fast ones (under 0.26 s a word) |
 
 | energy | styles | suits |
 |---|---|---|
-| loud | `oneword`, `giant`, `echo`, `western`, `sticker`, `glitch`, `drip`, `shatter`, `spread` | a line with `!` or the hook; less a slow line (0.6 s a word or more) |
-| calm | `karaoke`, `outline`, `typewriter`, `cinema`, `orbit`, `tracking`, `marker`, `wide` | a slow line (0.5 s a word or more) without `!` |
-| mid | `classic`, `side`, `neon`, `stacked`, `ribbon`, `headline`, `vertical`, `kinetic` | anything |
+| loud | `oneword`, `giant`, `echo`, `western`, `sticker`, `glitch`, `drip`, `shatter`, `spread`, `split`, `afterburn` | a line with `!` or the hook; less a slow line (0.6 s a word or more) |
+| calm | `karaoke`, `outline`, `typewriter`, `cinema`, `orbit`, `tracking`, `marker`, `wide`, `magnet` | a slow line (0.5 s a word or more) without `!` |
+| mid | `classic`, `side`, `neon`, `stacked`, `ribbon`, `headline`, `vertical`, `kinetic`, `mosaic`, `negative` | anything |
 
 `most` and `slow` (see Writing a style) still rule a style out altogether. A style made for a script (`cjk`: `vertical`)
 is left out of other songs altogether, and in a song in that script leans hard to its blocks: it ranks high for a part
@@ -237,8 +237,13 @@ It follows the loudness over seconds, so it never pulses. The beat is separate:
   (`tools/lyrics-preview.html?audio=fake`, and Node runs over random patterns): 75-170 BPM, with jitter, missing hits
   or random bass notes, lock within 5-10 s and pulse within ~15-45 ms of the drum; plain noise gives nothing, random
   bumps alone now and then a few pulses; after the drums stop it keeps going for about 3 s.
+- **Finding an accent.** The listener compares the four places on the locked grid, looking for a hit from
+  55 ms before to 100 ms after each beat in the sound. A place must hit at least twice as hard as usual and
+  beat the runner-up by more than 18% twice in a row. Word accents line up with that place until another
+  wins twice or two groups are unclear. A strong backbeat can win, so this is an estimate of the downbeat.
+  Seeking, losing lock or changing songs clears it. Moving the accent keeps at least 80% of the usual interval.
 - **Showing it.** Each area's **Beat** setting is Off, Subtle (default) or Strong (`"beat": "off"|"strong"`).
-  Subtle takes every fourth beat from lock. Strong takes every second at drive 0.7 or more. At the grid time the
+  Subtle takes every fourth beat, counting from lock until an accent stands out. Strong takes every second at drive 0.7 or more. At the grid time the
   newest visible word at least 120 ms old gets the accent. It stays with that word even as new words arrive.
   At confidence 0.8 or more and drive 0.5 or more, a non-calm style can pull in by up to 2.2% over the preceding
   110 ms. The kick lands on the beat and settles over 310 ms. A late frame can catch up within 100 ms.
@@ -275,8 +280,10 @@ on them, on top of its style. Like the beat look, they follow `drive`: in a ball
 most). Only as the song plays (not in a drawn moment), so with the Beat off or no sound nothing changes:
 - **Cut-outs** (the band stops for a beat, as at the end of a chorus): the level 12 dB or more under the top of the
   last 2 s in two sets running, after a steady sound (within 6 dB of that top in 70% of the sets 100-450 ms before;
-  2 s heard first). The words vanish (for 0.9 s at most, then they fade back: a quiet part, not a cut-out) and slam
-  back, big and in the light tint, as the sound is back (within 8 dB of that top, by 1.2 s). Music fading away doesn't
+  2 s heard first). The block goes dark, freezes dimly or freezes as outlines (plain type only). Calm lines
+  favour the dim freeze. The pose fades from 600 to 900 ms. If the sound stays low the live line fades back
+  over 300 ms. A return within 8 dB of the top by 1.2 s resumes at the current word with a 260 ms kick.
+  The lyric clock keeps running throughout. Music fading away doesn't
   fall that fast, and staccato chords, a lone kick or a riff drop as far between their hits but aren't steady.
 - **Hard hits after a line is sung** (the "dun dun dun" of a riff): a hit is an onset 3x the median of the last 8 s,
   90 ms or more after the last. From 400 ms after a line's last word until the next block (a gap shorter than a music
@@ -289,7 +296,11 @@ most). Only as the song plays (not in a drawn moment), so with the Beat off or n
   whip, a slam or a zoom, picked by the block (calm styles zoom); an area it moves on from doesn't hand it over word by
   word then. A block that starts within 100 ms of a beat lands with a kick. Not into a music break.
 - **Lifts** (a louder part landing, as a chorus): the last 330 ms 4 dB or more over the 4 s before, with a clear hit in
-  the last 400 ms, 6 s apart at most and not within 4.5 s of a cut-out: the block kicks.
+  the last 400 ms, at least 6 s apart and outside the 4.5 s after a cut-out. In a chorus at drive 0.55 or
+  higher, the main words compress for 220 ms while the block settles over 360 ms. This uses 78% of the
+  available kick, rising to 100% in the final chorus. Calm styles and verses keep the simpler kick.
+  A cut-out return or exit takes priority. While hard hits are taking a line's words neither lift lands, but a
+  cut-out's return still slams. A drop uses the existing lift signal, so it only reacts once heard.
 
 They were learnt from two songs mapped by hand (recorded, their beats, stops, riff hits and build-ups found offline,
 and moves placed on them; taken out again, as per-song work). The moves that looked right there are the ones the sound
@@ -360,7 +371,15 @@ the PC plays, not only Spotify, and the full mix: it can't tell when a word is s
 | `outline` | words come in as outlines that fill from the left |
 | `glitch` | words land with a red/cyan split that jitters and settles, and glitch again now and then |
 | `typewriter` | typed letter by letter on strips of tape, with a blinking cursor (always a monospaced font) |
+| `split` | Two horizontal halves meet over 205 ms. A beat briefly offsets them again. |
+| `negative` | A tinted stencil wipes in over 160 ms, one word at a time. The wallpaper shows through the letters. A separate 2048 × 512 surface keeps the cut away from other layers. |
+| `afterburn` | A heavy italic word slides to a stop in 160 ms. Two trailing copies catch it within 255 ms. A beat gives it a shorter trail. |
+| `mosaic` | Alternating dark and tinted tiles unfold over 180 ms. Each row shares out spare width and leaves together. |
+| `magnet` | A keyword, hook or long word anchors the line. The surrounding words drift towards it over 340 ms, with a small pull on the beat. |
 | `vertical` | Japanese or Chinese only: written top to bottom in columns read right to left, as on Japanese posters and music videos, bold or light; each line of the block starts a column (a long one carries on in the next, between phrases, a phrase up to 2 longer than the column kept whole); characters come down into place one by one as their phrase is sung; columns line up at the top, step down, or sit centred; `ー` and Latin words turn on their side, small kana sit high and right; the phrase with the most kanji in the tint |
+
+Split, Negative, Afterburn, Mosaic and Magnet follow Kinetic's selection rule. You can select them explicitly
+with Beat off. Automatic mixes include them with sound enabled and Beat on. All five shrink away on a beat exit.
 
 ## Writing a style
 
@@ -437,6 +456,10 @@ Words reach a style as capitals with punctuation off (`L.words`); `L.marks[k]` h
 and repeats). The engine applies them to items showing one word, so a style needn't.
 
 ## Testing
+
+The sound checks put the strongest kick in each of four places and try equal kicks, then check the word
+target, a freeze, its return and a final chorus landing. Chrome preview checks with synthetic drums and
+Strong covered all five new styles on marked lines at 1100 × 580, holds at 800 × 300 and fast lines at 520 × 820.
 
 The sound checks exercise a 500 ms grid, late frames, word changes during recovery, weak locks, ballads,
 preview isolation, a lift, three frequency ranges and three choruses. The shape checks cover Kinetic's row
