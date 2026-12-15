@@ -1,0 +1,26 @@
+{
+  "monitors": [
+    {
+      "match": "MSI1462",
+      "type": "scene",
+      "path": "C:\\Program Files (x86)\\Steam\\steamapps\\common\\wallpaper_engine\\projects\\myprojects\\mikasa_rain_night",
+      "input": false
+    }
+  ],
+  "pauseWhenFullscreen": true,
+  "pauseWhenMaximized": false,
+  "pauseWhenOtherAppFocused": false,
+  "defaultFps": 30,
+  "muteWhenOtherSound": false,
+  "nowPlaying": false,
+  "openExternally": [
+    "spotify:",
+    "https://open.spotify.com/"
+  ],
+  "wallpaperEngineDir": "C:\\Program Files (x86)\\Steam\\steamapps\\common\\wallpaper_engine",
+  "restartAfterCrash": false,
+  "scheduleDone": "2026-12-11T19:04:02.1480724+01:00",
+  "songPort": 7651,
+  "probeIntervalSeconds": 5,
+  "probeFailuresBeforeDown": 3
+}
