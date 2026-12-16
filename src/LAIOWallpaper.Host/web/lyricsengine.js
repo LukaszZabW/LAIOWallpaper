@@ -506,7 +506,9 @@
   // all of it from 3 s), 75% for a guessed hold, times the area's "Held words" (lvl: 1, or 1.6 for big). As the hold
   // ends the word snaps back with a flash (hRelease), and on a loud style throws a ring of sparks (hSpark). Loud styles
   // (and headline) shake a little through the last third. A style can show it its own way too (S.hold). A word that
-  // leaves as the hold ends (one word at a time) lets go 300 ms before it leaves, so the flash shows.
+  // leaves as the hold ends (one word at a time) lets go 300 ms before it leaves, so the flash shows. The light and the
+  // glow (c) stop growing at s = 1 and stay modest: a long hold in a chorus (its part's and the personality's share on
+  // top, or Big) turned the word into a glaring blob of the tint; the swell and the weight still follow s.
   // Its colour: the tint through the hold, then white (draw()).
   function holdLook(a, it, ms, lvl, S) {
     const h = it.hold, dur = Math.max(1, it.holdEnd - h.t), after = ms - it.holdEnd;
@@ -515,10 +517,11 @@
     const s = lvl * Math.min(1, (dur - 300) / 2700 + 0.3) * (h.est ? 0.75 : 1);
     a.sc = (a.sc ?? 1) * (1 + 0.14 * s * e);
     a.hBold = it.px * 0.028 * s * e;
-    a.hLight = Math.min(0.6, 0.4 * s) * e;
+    const c = Math.min(1, s);
+    a.hLight = 0.3 * c * e;
     if (!a.glow) a.glow = "tint";
-    a.hGlow = 1 + 1.5 * s * e;
-    a.halo = Math.max(a.halo || 0, it.px * (0.3 + 0.3 * s * e));
+    a.hGlow = 1 + 0.8 * c * e;
+    a.halo = Math.max(a.halo || 0, it.px * (0.3 + 0.2 * c * e));
     a.held = e; a.heldS = s; a.heldP = after < 0 ? p : 1;
     if ((S.energy === "loud" || S.heldShake) && after < 0 && p > 0.65) {
       const k = it.px * 0.03 * s * (p - 0.65) / 0.35, seed = it.word || 0;
@@ -527,7 +530,7 @@
     if (after >= 0 && after < 350) {
       const r = 1 - after / 350;
       a.sc *= 1 + 0.08 * s * r * r;
-      a.hRelease = Math.min(1, s) * r * r;
+      a.hRelease = Math.min(1, s) * r * r * 0.65;
       if (S.energy === "loud") { a.hSpark = after / 350; a.pad = (a.pad || 0) + it.px * 0.45; }
     }
     return S.hold ? S.hold(a, it, ms) || a : a;
@@ -3712,7 +3715,7 @@
       }
       if (a.glow) { // soft: the colour at half strength, close to the letters (wider and stronger for a held word)
         const g = a.glow === true ? color : a.glow === "tint" ? st.colors.accent : a.glow, m = /^#([0-9a-f]{6})$/i.exec(g);
-        const k = a.hGlow || 1, al = Math.min(0.85, 0.5 * Math.sqrt(k));
+        const k = a.hGlow || 1, al = Math.min(0.6, 0.45 * Math.sqrt(k));
         ctx.shadowColor = m ? `rgba(${parseInt(m[1].slice(0, 2), 16)},${parseInt(m[1].slice(2, 4), 16)},${parseInt(m[1].slice(4), 16)},${al.toFixed(2)})` : g;
         ctx.shadowBlur = it.px * 0.2 * k; ctx.shadowOffsetY = 0;
         // for a style that draws the glow itself (ribbon: not the line's brief glow as a keyword switches, which would

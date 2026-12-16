@@ -247,8 +247,11 @@ How a held word shows (`holdLook`), all growing with the hold and by how long it
 all of it from 3 s), times the text area's **Held words** setting (Off, Normal, Big = 1.6; `"held": "off"|"big"`):
 
 - it swells up to 14%, its letters get heavier (a stroke in their own colour under them, `hBold`), lighter (toward
-  white, `hLight`), and its glow in the song's tint wider and stronger (`hGlow`); it keeps the tint until it ends;
-- as it ends it snaps back with a white flash (`hRelease`), and a loud style throws a ring of sparks (`hSpark`);
+  white, `hLight`, 30% at most), and its glow in the song's tint wider and stronger (`hGlow`, up to 1.8 times, at most
+  60% opaque); it keeps the tint until it ends. The light and the glow stop growing at the full Normal amount: a
+  chorus's share, the personality's and Big make the word swell and weigh more, not glare (they used to turn a long
+  hold into a blob of the tint);
+- as it ends it snaps back with a short light flash (`hRelease`), and a loud style throws a ring of sparks (`hSpark`);
 - loud styles and `headline` shake a little through the last third.
 
 Styles show it their own way too (a style's `hold(look, item, ms)`): `wide` and `tracking` spread the letters further
