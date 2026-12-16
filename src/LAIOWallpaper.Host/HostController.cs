@@ -384,7 +384,7 @@ internal sealed partial class HostController : Form
         if (env == null || closing) return;
         var m = new MenuWindow(HandleMenuAsync, library, tray.Icon!);
         menu = m;
-        m.FormClosed += (_, _) => { if (menu == m) menu = null; FlushSettings(); };
+        m.FormClosed += (_, _) => { if (menu == m) menu = null; FlushSettings(); _ = CloseEditorsAsync(); };
         m.Show();
         try { await m.InitAsync(env); }
         catch (Exception ex) { Log.Write($"menu: cannot open: {ex.Message}"); m.Close(); }
@@ -757,6 +757,19 @@ internal sealed partial class HostController : Form
         if (reload) { wall.ReloadContent("text zones"); UpdateInputRegistration(); }
         Log.Write($"menu: {d.Model} text zones saved ({zones.Count}){(reload ? ", scene reloaded" : "")}");
         return new { saved = zones.Count, reloaded = reload };
+    }
+
+    /// <summary>The menu closed with the text editor still open (its window shut, not Cancel): each wallpaper it was
+    /// showing unsaved areas on (outlines, made-up lyrics, a draft load, its keywords) shows its saved ones again.</summary>
+    async Task CloseEditorsAsync()
+    {
+        var open = editorLast.Keys.Concat(draftLoading.Keys).Concat(editorKeywords.Keys)
+            .Concat(walls.Where(w => w.DraftWidgets != null)).Distinct().ToList();
+        foreach (var w in open)
+        {
+            try { await TextZonesCloseAsync(w.Display.DeviceName); }
+            catch (Exception ex) { Log.Write($"menu: closing the text editor on {w.Display.DeviceName}: {ex.Message}"); }
+        }
     }
 
     /// <summary>Leaving the editor without saving: the wallpaper shows its saved zones again.</summary>
