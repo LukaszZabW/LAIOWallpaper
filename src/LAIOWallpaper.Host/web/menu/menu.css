@@ -28,10 +28,7 @@ button { cursor: pointer; }
 }
 .brand { display: flex; align-items: center; gap: 10px; margin-right: 6px; }
 .brand h1 { font-size: 17px; font-weight: 600; margin: 0; letter-spacing: 0.01em; }
-.logo {
-  width: 26px; height: 26px; border-radius: 50%; background: #dc2626; color: #fff;
-  display: grid; place-items: center; font-weight: 700; font-size: 14px;
-}
+.logo { width: 26px; height: 26px; flex: none; }
 .search {
   flex: 1; max-width: 420px; display: flex; align-items: center; gap: 8px;
   background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 0 10px; height: 34px;

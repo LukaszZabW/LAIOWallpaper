@@ -315,7 +315,7 @@ internal sealed partial class HostController : Form
     void BuildTray()
     {
         tray.Text = "LAIOWallpaper";
-        tray.Icon = MakeIcon();
+        tray.Icon = AppIcon(SystemInformation.SmallIconSize);
         var menu = new ContextMenuStrip();
         menu.Items.Add(new ToolStripMenuItem($"LAIOWallpaper {Program.Version}") { Enabled = false });
         menu.Items.Add(new ToolStripSeparator());
@@ -382,7 +382,7 @@ internal sealed partial class HostController : Form
             return;
         }
         if (env == null || closing) return;
-        var m = new MenuWindow(HandleMenuAsync, library, tray.Icon!);
+        var m = new MenuWindow(HandleMenuAsync, library, windowIcon);
         menu = m;
         m.FormClosed += (_, _) => { if (menu == m) menu = null; FlushSettings(); _ = CloseEditorsAsync(); };
         m.Show();
@@ -1174,20 +1174,13 @@ internal sealed partial class HostController : Form
         try { Process.Start(new ProcessStartInfo(path) { UseShellExecute = true }); } catch (Exception ex) { Log.Write($"open {path}: {ex.Message}"); }
     }
 
-    static Icon MakeIcon()
+    /// <summary>The app's icon (app.ico, embedded): at one size (the tray's), or every size (a window's).</summary>
+    static Icon AppIcon(Size? size = null)
     {
-        using var bmp = new Bitmap(32, 32);
-        using (var g = Graphics.FromImage(bmp))
-        {
-            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-            g.Clear(Color.Transparent);
-            using var bg = new SolidBrush(Color.FromArgb(255, 220, 38, 38));
-            g.FillEllipse(bg, 1, 1, 30, 30);
-            using var f = new Font("Segoe UI", 15, FontStyle.Bold, GraphicsUnit.Pixel);
-            TextRenderer.DrawText(g, "L", f, new Rectangle(0, 0, 32, 32), Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
-        }
-        return Icon.FromHandle(bmp.GetHicon());
+        using var s = typeof(HostController).Assembly.GetManifestResourceStream("app.ico")!;
+        return size is { } z ? new Icon(s, z) : new Icon(s);
     }
+    readonly Icon windowIcon = AppIcon();
 
     // ---------------------------------------------------------------- shutdown
 

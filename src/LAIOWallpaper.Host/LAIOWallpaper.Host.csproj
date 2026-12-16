@@ -14,6 +14,8 @@
     <Product>LAIOWallpaper</Product>
     <RootNamespace>LAIOWallpaper.Host</RootNamespace>
     <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- Drawn by tools/icon/make-icon.py. Also embedded, for the tray and the menu's window. -->
+    <ApplicationIcon>app.ico</ApplicationIcon>
     <!-- The WebView2 package also references its WPF assembly; the WindowsBase version conflict is harmless for WinForms. -->
     <MSBuildWarningsAsMessages>MSB3277</MSBuildWarningsAsMessages>
   </PropertyGroup>
@@ -27,6 +29,7 @@
   <ItemGroup>
     <None Include="web\**\*" CopyToOutputDirectory="PreserveNewest" />
     <None Include="config.example.json" CopyToOutputDirectory="PreserveNewest" />
+    <EmbeddedResource Include="app.ico" LogicalName="app.ico" />
   </ItemGroup>
 
 </Project>
