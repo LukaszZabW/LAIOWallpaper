@@ -2567,7 +2567,7 @@
       // takes the new tint)
       const pal = tintsOf(song);
       const k = `${song.title}\0${song.artist}\0${lines.length}\0${lines[0].t}\0${lines[lines.length - 1].t}\0${planWords}\0${playNo}\0${pal.join()}\0${visualVersion}`;
-      if (k === planKey && plan?.revision === (window.LaioThemes?.revision || 0)) return plan;
+      if (k === planKey) return plan;
       planKey = k;
       const toks = lines.map(l => toksOf(l.w));
       script = scriptOf(lines); cjkTail = script ? CJK_FONTS[script] : "";
@@ -2665,18 +2665,8 @@
         const { roles } = shapeOf(lines, toks);
         for (const cu of chunks) cu.role = roles[cu.from];
       }
-      const pack = window.LaioThemes, theme = pack?.current;
-      const themed = theme && theme.track === pack.keyOf(song) && !theme.instrumental && theme.deck.length && (!names.length || theme.o.override);
-      if (themed) {
-        if (!SHAPE) {
-          const { roles } = shapeOf(lines, toks);
-          for (const cu of chunks) cu.role = roles[cu.from];
-        }
-        theme.pack.compose(theme, chunks, personality);
-        tint = theme.tint;
-      }
       if (personality) for (const cu of chunks) cu.motion = motionOf(personality, cu, cu.style, tag);
-      plan = { toks, chunks, hook, profile, tint, personality, theme: themed ? theme : null, revision: pack?.revision || 0,
+      plan = { toks, chunks, hook, profile, tint, personality,
         visual: { key: songKey, names: personality?.names || [], vocals, version: visualVersion } };
       return plan;
     }
@@ -2944,7 +2934,6 @@
       const out = S.layout(L);
       const st = {
         name, S, family: fam, weight, items: out.items, t0, t1, base: L.base, width, motion,
-        themePower: P.theme?.power, fx: P.theme?.enabled,
         beatK: cu.beatK ?? 1, heldK: (cu.heldK ?? 1) * (motion?.held ?? 1),
         role: cu.role, reprise: cu.ref == null || part === "side" || part === "hook" ? 0 : cu.role === "peak" ? 2 : cu.role === "chorus" ? 1 : 0,
         colors: { main, accent, flash, aside }, extra: out, mask,
@@ -3094,7 +3083,7 @@
       let cj = ci;
       if (BRK) while (cj > 0 && !ch[cj].n) cj--;
       curGap = cj !== ci;
-      const k = `${song.title}\0${song.artist}\0${cj}\0${ch[cj].t}\0${W | 0}x${H | 0}\0${kwVersion}\0${song.words || ""}\0${part || ""}\0${visualVersion}\0${playNo}\0${window.LaioThemes?.revision || 0}`;
+      const k = `${song.title}\0${song.artist}\0${cj}\0${ch[cj].t}\0${W | 0}x${H | 0}\0${kwVersion}\0${song.words || ""}\0${part || ""}\0${visualVersion}\0${playNo}`;
       if (k !== key) { key = k; cur = layout(song, cj, W, H, part); if (cur) Object.assign(cur, { ci: cj, W, H, part }); }
       return cur;
     }
@@ -3226,7 +3215,6 @@
     // { hide, zoom, dx, alpha, flash, leave: Map(item -> drawn time it leaves), kind } for block st at ms.
     function liveMove(st, ms, snd, ch, inBreak) {
       const mv = { hide: false, zoom: 1, dx: 0, alpha: 1, flash: false, leave: null, kind: null }, nowP = performance.now();
-      if (nowP < window.LaioThemes?.blockedUntil) return mv;
       // as the beat look: softer in calm music, and but for cut-outs none in a ballad; kicks within the room the fit
       // leaves for the beat
       const d = driveOf(snd), soft = d < 0.5, room = beatMost(st.S, st.beatK) * (soft ? 0.5 : 1) * (st.motion?.major ?? 1);
@@ -3386,7 +3374,7 @@
     let accentAt = -Infinity;
     function beatAt(st, ms, snd, busy) {
       const d = driveOf(snd), now = performance.now();
-      if (busy || now < window.LaioThemes?.blockedUntil || !snd.per || d < 0.15) { st.pulse = null; return null; }
+      if (busy || !snd.per || d < 0.15) { st.pulse = null; return null; }
       let p = st.pulse;
       if (p && (now - p.at >= 740 || Math.abs(ms - p.ms - (now - p.at)) > 180)) p = st.pulse = null;
       if (!p) {
@@ -3425,7 +3413,6 @@
       }
       const env = age < 90 ? age / 90 : clamp01(1 - (age - 90) / 650);
       const k = env * power, impact = Math.pow(clamp01(1 - age / 310), 2);
-      if (st.themePower) a.themeHit = k * st.themePower;
       const kick = Math.min(beatMost(st.S, st.beatK), 0.03 * p.strength * (1 + 1.5 * (a.held || 0)));
       const detail = power * Math.sin(Math.PI * clamp01((age - 140) / 270));
       const squash = st.name === "sticker" || st.name === "kinetic" || st.name === "ribbon";
@@ -3701,5 +3688,5 @@
     };
   }
 
-  window.LaioLyrics = { heavy, renderer, styles, lineAt, SAFE, setKeywords, keywordOf, EFFECTS, toksOf, listenerOf, shapeOf, THEMES, soundOf, soundLean, soundKeyOf, setPersonality, personalityStatus };
+  window.LaioLyrics = { renderer, styles, lineAt, SAFE, setKeywords, keywordOf, EFFECTS, toksOf, listenerOf, shapeOf, THEMES, soundOf, soundLean, soundKeyOf, setPersonality, personalityStatus };
 })();

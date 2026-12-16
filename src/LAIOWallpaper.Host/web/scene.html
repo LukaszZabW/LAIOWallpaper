@@ -10,8 +10,6 @@
 </style>
 <script src="vendor/webwallgl/webwallgl.global.min.js"></script>
 <script src="lyricsengine.js"></script>
-<script src="themes/packs.js"></script>
-<script src="themes/walls.js"></script>
 <script src="scenezones.js"></script>
 <script src="scenewidgets.js"></script>
 </head>
@@ -52,7 +50,7 @@
     else {
       for (const s of wasPlaying) if (s.paused) s.play().catch(() => {});
       wasPlaying = []; media?.hello();
-      window.chrome?.webview?.postMessage({ t: "song", cmd: "hello" }); // songs may have changed meanwhile
+      if (widgets || zones) window.chrome?.webview?.postMessage({ t: "song", cmd: "hello" }); // songs may have changed meanwhile
     }
   });
   // ...and the Web Audio contexts they go through: a suspended context is silent whatever the elements say.
@@ -97,10 +95,8 @@
   window.laioScene.media = media; // diagnostics
   const spectrum = { left: new Float32Array(64), right: new Float32Array(64) };
   window.laioScene.spectrum = spectrum; // diagnostics: the last bands the host sent
-  LaioThemes.bind(LaioSceneZones.hear, null, +q.get("fps"));
   window.chrome?.webview?.addEventListener("message", e => {
     const d = e.data;
-    if (d?.t === "theme" || d?.t === "song" || d?.t === "settings") LaioThemes.update(d);
     // (d.s: "spotify" when only Spotify's sound, "mixed" when the output though Spotify alone was asked for)
     if (d && d.t === "audio") { spectrum.left.set(d.l); spectrum.right.set(d.r); spectrum.src = d.s || null; window.laioScene.audioMessages++; }
     else if (d && d.t === "settings") { window.laioScene.settingsMessages++; window.laioScene.lastSettings = d; applySettings(d); }
@@ -175,13 +171,12 @@
     if (pending) { const p = pending; pending = null; applySettings(p); }
     media?.hello(); // the host answers with what is playing now
     if (widgetList && window.LaioSceneWidgets) {
-      LaioThemes.hasTitle = LaioThemes.widgetTitle = widgetList.some(w => w && ["song","title"].includes(w.widget));
       widgets = window.LaioSceneWidgets.attach(inst, widgetList);
       zones = window.LaioSceneZones ? window.LaioSceneZones.attach(inst, widgetList) : null;
       window.laioScene.widgets = widgets; window.laioScene.zones = zones; // diagnostics: .state()
       if (lastSong) { widgets?.update(lastSong); zones?.update(lastSong); }
+      window.chrome?.webview?.postMessage({ t: "song", cmd: "hello" }); // the host answers with the song playing now
     }
-    window.chrome?.webview?.postMessage({ t: "song", cmd: "hello" }); // Instrumental themes work without widgets.
     // First frame drawn: a playlist change fades this page in now (WallpaperWindow.FadeIn).
     requestAnimationFrame(() => requestAnimationFrame(() => dispatchEvent(new Event("laio-ready"))));
   } catch (e) {

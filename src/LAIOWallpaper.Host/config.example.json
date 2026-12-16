@@ -142,8 +142,6 @@
   // "songPort": 7651,
   // "songServer": "http://192.168.1.10:6060",
   // "lyricsLookups": true,
-  // Attack on Titan pack for scenes and videos. Configure under Program settings > Theme packs.
-  // "themePack": { "mode": "auto", "preset": "cinematic", "intensity": 65, "density": 50, "grade": 30, "events": "rare" },
   // Visual personality for lyric areas with sound and Beat on. A named mode overrides automatic selection.
   // "lyricPersonality": "auto", // off, auto, impact, electric, raw, cinematic, dream, flow, playful, intimate
   // "lyricInfluence": 70, // 0 to 100

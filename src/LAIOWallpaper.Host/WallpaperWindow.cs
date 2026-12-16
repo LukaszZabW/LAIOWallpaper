@@ -26,10 +26,7 @@ internal sealed class WallpaperWindow : Form
     public readonly WebView2 View;
     public bool ForwardsInput => Config.Input ?? Config.Type is "web" or "scene";
     /// <summary>Shows a scene (on its own or as a web page's background), so it gets the audio spectrum.</summary>
-    public bool NeedsAudio => Config.Type == "scene" || Config.Background?.Type == "scene" || (Config.Type == "video" && (HasSceneWidgets || themeAudio && host.ThemeEnabled));
-    bool themeAudio;
-    public event Action? ThemeAudioChanged;
-    public bool WantsSong => HasSceneWidgets || host.ThemeEnabled && Config.Type is "scene" or "video";
+    public bool NeedsAudio => Config.Type == "scene" || Config.Background?.Type == "scene" || (Config.Type == "video" && HasSceneWidgets);
     /// <summary>A scene page asked for the current media ("hello") or pressed a media button ("playPause", ...).</summary>
     public event Action<WallpaperWindow, string>? MediaRequest;
     /// <summary>The scene page asked for the song playing now ({t:"song", cmd:"hello"}): it has scene widgets.</summary>
@@ -258,13 +255,7 @@ internal sealed class WallpaperWindow : Form
                 && r.TryGetProperty("id", out var idv) && idv.TryGetInt32(out var eid) && editorWaits.TryGetValue(eid, out var wait))
             { wait.TrySetResult(a.WebMessageAsJson); return; }
             if (!r.TryGetProperty("cmd", out var c)) return;
-            if (t.GetString() == "themeAudio" && ownPage && Config.Type == "video")
-            {
-                var enable = c.GetString() == "on";
-                if (themeAudio != enable) { themeAudio = enable; ThemeAudioChanged?.Invoke(); }
-                return;
-            }
-            if (t.GetString() == "song") { if (c.GetString() == "hello" && WantsSong && ownPage) SongRequest?.Invoke(this); return; }
+            if (t.GetString() == "song") { if (c.GetString() == "hello" && HasSceneWidgets) SongRequest?.Invoke(this); return; }
             if (t.GetString() != "media") return;
             var cmd = c.GetString();
             if (cmd is "hello" or "play" or "pause" or "playPause" or "skipNext" or "skipPrevious") MediaRequest?.Invoke(this, cmd);
@@ -349,7 +340,7 @@ internal sealed class WallpaperWindow : Form
         // CORS allowed: the page loads the video with crossorigin, so the text editor can take a picture of a frame.
         View.CoreWebView2.SetVirtualHostNameToFolderMapping(MediaHost, Path.GetDirectoryName(file)!, CoreWebView2HostResourceAccessKind.Allow);
         var src = $"https://{MediaHost}/{Uri.EscapeDataString(Path.GetFileName(file))}";
-        var q = $"src={Uri.EscapeDataString(src)}&fps={host.FpsFor(Config)}{SettingsQuery()}";
+        var q = $"src={Uri.EscapeDataString(src)}{SettingsQuery()}";
         var key = WeProject.Key(Config.Path!);
         widgetsJson = DraftWidgets is { } dw && string.Equals(dw.Folder, key, StringComparison.OrdinalIgnoreCase) ? dw.Json : host.SceneWidgetsFor(key);
         if (widgetsJson != null) q += $"&widgets={Uri.EscapeDataString(widgetsJson)}";

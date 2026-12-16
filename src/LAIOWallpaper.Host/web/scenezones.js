@@ -187,13 +187,6 @@
       });
       dirty = true;
       zap = null;
-      if (window.LaioThemes) {
-        LaioThemes.hasTitle = LaioThemes.widgetTitle || state.some(s => ["song","title"].includes(s.z.show));
-        const rear = state.find(s => s.r && s.z.behind && !s.missing);
-        LaioThemes.layered = !!rear;
-        LaioThemes.group = rear?.g;
-        LaioThemes.bump = () => { dirty = true; };
-      }
     }
     let zap = null; // lyricZones()'s
     build();
@@ -357,7 +350,6 @@
 
     function drawGroup(g, ctx, W, H) {
       if (hidden) return;
-      if (!editing && window.LaioThemes?.group === g && LaioThemes.rear) ctx.drawImage(LaioThemes.rear, 0, 0, W, H);
       lyricZones();
       const now = performance.now(), v = info().view;
       for (const st of state) {
@@ -483,5 +475,5 @@
       view: { x0: (1 - vw) / 2, y0: (1 - vh) / 2, x1: (1 + vw) / 2, y1: (1 + vh) / 2 } };
   }
 
-  window.LaioSceneZones = { clean, patch, flat, attach, info, snap, needsReload, scene, family, hear };
+  window.LaioSceneZones = { clean, patch, flat, attach, info, snap, needsReload, scene, family };
 })();

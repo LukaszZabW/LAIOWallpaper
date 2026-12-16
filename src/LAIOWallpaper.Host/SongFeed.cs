@@ -169,7 +169,6 @@ internal sealed class SongFeed : IDisposable
 
     /// <summary>The state now, for one page (on its "hello").</summary>
     public void SendTo(WallpaperWindow w) => w.Post(Message());
-    public object? ThemeTrack => last == null ? null : new { title = (string?)last["title"], artist = (string?)last["artist"], album = (string?)last["album"], playing = (bool?)last["playing"] };
 
     string Message()
     {
@@ -267,7 +266,7 @@ internal sealed class SongFeed : IDisposable
         bool lyricsNow = gotLyrics && !newSong && !(last!["lines"] is JsonArray h2 && h2.Count > 0);
         last = new JsonObject
         {
-            ["t"] = "song", ["playing"] = playing, ["title"] = Str("name"), ["artist"] = Str("artist"), ["album"] = Str("album"),
+            ["t"] = "song", ["playing"] = playing, ["title"] = Str("name"), ["artist"] = Str("artist"),
             ["progressMs"] = Num("progressMs"), ["durationMs"] = Num("durationMs"), ["sync"] = sync, ["lines"] = lines,
         };
         anchor = at;

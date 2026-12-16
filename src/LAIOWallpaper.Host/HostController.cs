@@ -52,7 +52,7 @@ internal sealed partial class HostController : Form
         pause = new PauseWatcher(() => walls, () => this.config.PauseWhenFullscreen, () => this.config.PauseWhenMaximized, () => this.config.PauseWhenOtherAppFocused,
             () => this.config.Idle, d => this.config.IsOled(d), UpdateInputRegistration);
         nowPlaying = new NowPlaying(BroadcastMedia);
-        songFeed = new SongFeed(json => { foreach (var w in walls) if (w.WantsSong && !w.Paused) w.Post(json); });
+        songFeed = new SongFeed(json => { foreach (var w in walls) if (w.HasSceneWidgets && !w.Paused) w.Post(json); });
         otherSound = new OtherSound(OnOtherSound);
         audio.SetDevice(config.Audio?.Device, config.Audio?.Hear ?? AudioSpectrum.Source.Auto);
         displayDebounce.Tick += (_, _) => { displayDebounce.Stop(); _ = OnDisplaysChangedAsync(); };
@@ -143,10 +143,8 @@ internal sealed partial class HostController : Form
     {
         var w = new WallpaperWindow(cfg, d, config) { FadeIn = fadeIn };
         w.MediaRequest += OnMediaRequest;
-        w.ThemeAudioChanged += UpdateInputRegistration;
         w.SongRequest += w =>
         {
-            w.Post(ThemeMessage());
             w.Post(PersonalityMessage());
             w.Post(LyricKeywords.Message(editorKeywords.TryGetValue(w, out var ek) ? ek : LyricKeywords.For(config)));
             songFeed.SendTo(w);
@@ -419,7 +417,6 @@ internal sealed partial class HostController : Form
             case "textzonessave": return await TextZonesSaveAsync(Arg("device"), args);
             case "textzonesclose": return await TextZonesCloseAsync(Arg("device"));
             case "program": return ProgramDto();
-            case "themepack": return config.ThemePack;
             case "lyricprofile": return await LyricProfileAsync(Arg("forget"));
             case "setpage": return await SetPageAsync(Arg("device"), Arg("url"));
             case "setprogram": return await SetProgramAsync(args);
@@ -817,7 +814,6 @@ internal sealed partial class HostController : Form
         songFeed.Configure(config.SongServer, config.SongPort);
     }
 
-    string ThemeMessage() => JsonSerializer.Serialize(new { t = "theme", settings = config.ThemePack });
     object PersonalityDto() => new { mode = config.LyricPersonality, influence = config.LyricInfluence, learning = config.LyricLearning };
     string PersonalityMessage() => JsonSerializer.Serialize(new { t = "personality", settings = PersonalityDto() });
 
@@ -839,7 +835,6 @@ internal sealed partial class HostController : Form
     object SongDto() => new
     {
         personality = PersonalityDto(),
-        track = songFeed.ThemeTrack,
         on = config.SongPort > 0, port = config.SongPort, listening = songFeed.Listening > 0,
         heardSecondsAgo = songFeed.LastHeard is { } t ? (int?)Math.Max(0, (DateTime.UtcNow - t).TotalSeconds) : null,
         lookups = config.LyricsLookups, server = config.SongServer,
@@ -1068,18 +1063,6 @@ internal sealed partial class HostController : Form
                 UpdateApi();
                 changes.Add($"api {(config.Api.Enabled ? "on" : "off")}");
             }
-        }
-        if (a.TryGetProperty("themePack", out var pack) && pack.ValueKind == JsonValueKind.Object)
-        {
-            if (pack.GetRawText().Length > 800000) throw new InvalidOperationException("The theme artwork is too large.");
-            config.ThemePack = pack.Clone();
-            var message = ThemeMessage();
-            foreach (var wall in walls.Where(w => w.Config.Type is "video" or "scene"))
-            {
-                wall.Post(message);
-                if (wall.WantsSong && !wall.Paused) songFeed.SendTo(wall);
-            }
-            UpdateInputRegistration();
         }
         if (a.TryGetProperty("personality", out var visual) && visual.ValueKind == JsonValueKind.Object)
         {

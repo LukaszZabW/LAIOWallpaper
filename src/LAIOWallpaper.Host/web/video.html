@@ -10,8 +10,6 @@
   #error { position: fixed; right: 28px; bottom: 64px; font: 13px "Segoe UI", system-ui, sans-serif; color: rgba(255,255,255,0.4); }
 </style>
 <script src="lyricsengine.js"></script>
-<script src="themes/packs.js"></script>
-<script src="themes/walls.js"></script>
 <script src="scenezones.js"></script>
 </head>
 <body>
@@ -52,7 +50,6 @@
   // monitor's resolution and covers the page as the video does.
   let W = 1920, H = 1080;
   const canvas = document.getElementById("text"), ctx = canvas.getContext("2d");
-  LaioThemes.bind(Z.hear, canvas, +q.get("fps"));
   let drawn = -1;
   function paint() {
     const L = window.__laioCanvas?.laio_z0;
@@ -88,12 +85,12 @@
     if (!Z || !v.videoWidth || !v.videoHeight) return;
     W = 1920; H = Math.round(1920 * v.videoHeight / v.videoWidth);
     Z.flat(W, H, () => [innerWidth, innerHeight]);
-    window.chrome?.webview?.postMessage({ t: "song", cmd: "hello" });
     if (!widgetList) return;
     zones = Z.attach(frame, widgetList);
     window.laioScene.zones = zones; // diagnostics: .state()
     if (lastSong) zones?.update(lastSong);
     requestAnimationFrame(paint);
+    window.chrome?.webview?.postMessage({ t: "song", cmd: "hello" }); // the host answers with the song playing now
   });
   async function editorMessage(d) {
     if (d.cmd === "lyricprofile") return window.LaioLyrics.personalityStatus(lastSong, d.forget);
@@ -111,10 +108,6 @@
   window.chrome?.webview?.addEventListener("message", e => {
     const d = e.data;
     if (!d) return;
-    if (d.t === "theme" || d.t === "song" || d.t === "settings") {
-      LaioThemes.update(d);
-      if (d.t !== "settings") window.chrome?.webview?.postMessage({ t:"themeAudio", cmd:LaioThemes.current ? "on" : "off" });
-    }
     if (d.t === "settings") applySettings(d);
     else if (d.t === "audio") { spectrum.left.set(d.l); spectrum.right.set(d.r); spectrum.src = d.s || null; }
     else if (d.t === "personality") window.LaioLyrics?.setPersonality(d.settings);
@@ -131,7 +124,7 @@
     if (document.hidden) wasPlaying = !v.paused;
     else {
       if (wasPlaying && v.paused) v.play().catch(() => {});
-      window.chrome?.webview?.postMessage({ t: "song", cmd: "hello" });
+      if (zones) window.chrome?.webview?.postMessage({ t: "song", cmd: "hello" });
     }
   });
   // First frame showing (or the video failed): a playlist change fades this page in now (WallpaperWindow.FadeIn).
