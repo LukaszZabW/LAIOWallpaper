@@ -188,6 +188,10 @@ internal sealed partial class HostController
                     return ApiStatus();
                 }),
                 ("POST", "/api/reload") => await OnUiAsync(() => { foreach (var w in walls) w.ReloadContent("api"); return Task.FromResult<object?>(ApiStatus()); }),
+                // GET: this version and what the last update check found (?check=1 checks first). POST: install the update
+                // that check found (the program restarts).
+                ("GET", "/api/update") => await OnUiAsync(() => QueryValue(r.Query, "check") is "1" or "true" ? CheckUpdateNowAsync() : Task.FromResult<object?>(UpdateDto())),
+                ("POST", "/api/update") => await OnUiAsync(() => { Log.Write("api: update"); return InstallUpdateAsync(fromTray: false); }),
                 _ => Unmatched,
             } ?? new { ok = true };
             if (result == Unmatched)
@@ -200,7 +204,7 @@ internal sealed partial class HostController
     }
 
     static readonly object Unmatched = new();
-    static readonly string[] ApiPaths = { "/api/status", "/api/library", "/api/playlists", "/api/pause", "/api/resume", "/api/next", "/api/wallpaper", "/api/playlist", "/api/playlist/stop", "/api/off", "/api/reload" };
+    static readonly string[] ApiPaths = { "/api/status", "/api/library", "/api/playlists", "/api/pause", "/api/resume", "/api/next", "/api/wallpaper", "/api/playlist", "/api/playlist/stop", "/api/off", "/api/reload", "/api/update" };
     static bool KnownPath(string p) => ApiPaths.Contains(p);
 
     static bool CryptographicOperationsEquals(string a, string b) =>

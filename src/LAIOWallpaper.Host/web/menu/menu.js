@@ -1,7 +1,7 @@
 // LAIOWallpaper: Wallpapers menu. Talks to the host over window.chrome.webview:
 //   call(cmd, args) -> {id, cmd, args}; the host answers {id, ok, result | error}.
 //   The host also pushes {event: "library", data} when the library folders change, and {event: "state", data}
-//   when a playlist changes a monitor's wallpaper.
+//   when a playlist changes a monitor's wallpaper, and {event: "update", data} when an update check or download moves on.
 // Titles, tags and notes come from Workshop authors: they only ever go into textContent, never into HTML.
 "use strict";
 
@@ -58,6 +58,8 @@ if (webview) {
       applyState(m.data);
       followDrawer();
       render();
+    } else if (m && m.event === "update") {
+      Program.onUpdate(m.data);
     } else if (m && m.event === "error") {
       toast(String(m.data), true);
     }

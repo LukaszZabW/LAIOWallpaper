@@ -319,3 +319,5 @@ body:has(.selbar:not([hidden])) .grid { padding-bottom: 90px; }
 .zkw-mid input[type=color]:disabled { opacity: 0.35; }
 .zkw-keep { display: flex; align-items: center; gap: 5px; }
 .zkw .row { margin: 0; }
+.upd-line { grid-column: 1 / -1; color: var(--muted); font-size: 13px; }
+.upd-notes { white-space: pre-line; color: var(--muted); }

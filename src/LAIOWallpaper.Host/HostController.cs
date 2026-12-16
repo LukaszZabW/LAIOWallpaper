@@ -88,6 +88,7 @@ internal sealed partial class HostController : Form
         watchdog.Start();
         pause.Start();
         UpdateApi();
+        StartUpdates();
     }
 
     // ---------------------------------------------------------------- build / recovery
@@ -318,6 +319,7 @@ internal sealed partial class HostController : Form
         tray.Icon = AppIcon(SystemInformation.SmallIconSize);
         var menu = new ContextMenuStrip();
         menu.Items.Add(new ToolStripMenuItem($"LAIOWallpaper {Program.Version}") { Enabled = false });
+        AddUpdateTrayItem(menu);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(new ToolStripMenuItem("Wallpapers…", null, (_, _) => OpenMenu()) { Font = new Font(menu.Font, FontStyle.Bold) });
         tray.DoubleClick += (_, _) => OpenMenu();
@@ -420,6 +422,9 @@ internal sealed partial class HostController : Form
             case "lyricprofile": return await LyricProfileAsync(Arg("forget"));
             case "setpage": return await SetPageAsync(Arg("device"), Arg("url"));
             case "setprogram": return await SetProgramAsync(args);
+            case "updatecheck": return await CheckUpdateNowAsync();
+            case "updateinstall": return await InstallUpdateAsync(fromTray: false);
+            case "updatepage": Shell(Updater.ReleasesPage); return null;
             default: throw new InvalidOperationException($"unknown command {cmd}");
         }
     }
@@ -824,6 +829,7 @@ internal sealed partial class HostController : Form
             },
             startup = Program.StartupState() is var st ? new { on = st.On, other = st.Other } : null,
             restartAfterCrash = config.RestartAfterCrash,
+            update = UpdateDto(),
             playing = config.NowPlaying && nowPlaying.Running && !string.IsNullOrEmpty(title) ? new { title, artist, state } : null,
             idle = new { minutes = config.Idle?.Minutes ?? 10, action = config.Idle?.Action ?? "keep", away = pause.Away },
             oled = Displays.Enumerate() is var ds ? ds.Select(d => new { match = Displays.MatchFor(d, ds), label = MonitorLabel(d), on = config.IsOled(d) }).ToList() : null,
@@ -977,6 +983,16 @@ internal sealed partial class HostController : Form
             config.RestartAfterCrash = a.GetProperty("restartAfterCrash").GetBoolean();
             Watchdog.Ensure(config.RestartAfterCrash, Program.Args);
             changes.Add($"restart after a crash {(config.RestartAfterCrash ? "on" : "off")}");
+        }
+        if (Has("checkForUpdates", JsonValueKind.True))
+        {
+            config.CheckForUpdates = a.GetProperty("checkForUpdates").GetBoolean();
+            changes.Add($"check for updates {(config.CheckForUpdates ? "on" : "off")}");
+        }
+        if (Has("autoUpdate", JsonValueKind.True))
+        {
+            config.AutoUpdate = a.GetProperty("autoUpdate").GetBoolean();
+            changes.Add($"update by itself at start {(config.AutoUpdate ? "on" : "off")}");
         }
         bool pauseChanged = false;
         if (Has("pauseWhenFullscreen", JsonValueKind.True)) { config.PauseWhenFullscreen = a.GetProperty("pauseWhenFullscreen").GetBoolean(); pauseChanged = true; }
@@ -1187,7 +1203,7 @@ internal sealed partial class HostController : Form
     // Stop the watchdog before the wallpapers are torn down, or it sees them "orphaned" and rebuilds during exit.
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
-        closing = true; watchdog.Stop(); displayDebounce.Stop();
+        closing = true; watchdog.Stop(); displayDebounce.Stop(); updateTimer.Stop();
         StopApi();
         FlushSettings();
         Log.Write($"exit; input stats: moves={input.Moves} clicks={input.Clicks} iconClicks={input.IconClicks} wheels={input.Wheels}");

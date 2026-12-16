@@ -66,6 +66,7 @@ const Program = (() => {
     body.append(switchRow("Restart after a crash", d.restartAfterCrash, v => send({ restartAfterCrash: v }),
       "A small helper starts the program again if it crashes or stops responding for a minute (at most 3 times in 10 minutes). Quit with the tray icon's Exit: ending it in Task Manager counts as a crash."));
 
+    renderUpdates(body);
     renderSchedule(body);
 
     body.append(el("div", "dr-sec", "Performance"));
@@ -171,7 +172,7 @@ const Program = (() => {
   // The sections in tabs, so the drawer isn't one long list: each element goes with the section heading above it (a
   // heading not listed here goes under General). The tab picked stays while the menu is open.
   const TABS = [
-    ["general", "General", ["Startup", "Wallpaper folders", "Web pages", "Control API"]],
+    ["general", "General", ["Startup", "Updates", "Wallpaper folders", "Web pages", "Control API"]],
     ["schedule", "Schedule", ["Schedule"]],
     ["performance", "Performance", ["Performance", "Pausing", "When you're away", "OLED monitors"]],
     ["sound", "Sound", ["Sound", "Now Playing"]],
@@ -196,6 +197,89 @@ const Program = (() => {
     }
     body.prepend(bar);
     show();
+  }
+
+  /** Updates: this version, what the last check found, and Check now / Update. The host pushes changes ("update"
+   *  events, e.g. download progress), which redraw only this section's status. */
+  function renderUpdates(body) {
+    const { el, switchRow } = Settings.ui;
+    body.append(el("div", "dr-sec", "Updates"));
+    const box = el("div", "upd");
+    box.id = "prUpdate";
+    body.append(box);
+    drawUpdate();
+    const u = data.update || {};
+    body.append(switchRow("Check for updates", u.on !== false, v => now({ checkForUpdates: v }, true),
+      "Asks GitHub when the program starts and then once a day whether a newer version is out, and says so in the tray. Nothing about you is sent, only the request itself."));
+    if (u.on !== false)
+      body.append(switchRow("Update by itself when the program starts", u.auto !== false, v => send({ autoUpdate: v }),
+        u.canInstall === false
+          ? `Only the installed copy (${u.installDir}) can update itself; this one only says when there's a new version.`
+          : "If the check at start finds a newer version, it installs it without asking: the wallpapers go away for a few seconds and come back updated. Off: it only tells you, and you click Update."));
+  }
+
+  function drawUpdate() {
+    const box = $("prUpdate");
+    if (!box || !data) return;
+    const { el } = Settings.ui;
+    const u = data.update || {};
+    const when = u.checkedAt ? (u.checkedToday ? ` (checked at ${u.checkedAt})` : "") : "";
+    const line = {
+      checking: "Checking GitHub…",
+      current: `You have the newest version${when}.`,
+      none: `No version is published on GitHub yet${when}.`,
+      available: `Version ${u.latest} is out.`,
+      downloading: `Downloading ${u.latest}… ${u.percent || 0}%`,
+      installing: `Installing ${u.latest}: the program restarts in a moment.`,
+      error: u.error || "Couldn't check.",
+    }[u.state] || (u.on === false ? "Not checking by itself." : "Not checked yet.");
+    const row = el("div", "row");
+    const btns = el("div", "img-pick");
+    const busy = ["checking", "downloading", "installing"].includes(u.state);
+    if (u.state === "available" || u.state === "downloading") {
+      if (u.canInstall) {
+        const go = el("button", "btn primary", `Update to ${u.latest}`);
+        go.disabled = busy;
+        go.addEventListener("click", async () => {
+          go.disabled = true;
+          try { data.update = await host.call("updateinstall", {}); drawUpdate(); }
+          catch (e) { host.toast(e.message || String(e), true); refreshUpdate(); }
+        });
+        btns.append(go);
+      } else {
+        const page = el("button", "btn", "Download page");
+        page.addEventListener("click", () => host.call("updatepage", {}).catch(() => {}));
+        btns.append(page);
+      }
+    }
+    if (u.state !== "available" && u.state !== "downloading" && u.state !== "installing") {
+      const check = el("button", "btn", "Check now");
+      check.disabled = busy;
+      check.addEventListener("click", async () => {
+        check.disabled = true;
+        try { data.update = await host.call("updatecheck", {}); drawUpdate(); } catch (e) { host.toast(e.message || String(e), true); }
+      });
+      btns.append(check);
+    }
+    row.append(el("label", null, `Version ${u.current || "?"}`), btns, el("div", "upd-line", line));
+    const hint = u.state === "available" && !u.canInstall
+      ? `This copy isn't the installed one (${u.installDir}), so it can't update itself: download the zip and run its Setup.`
+      : u.state === "available" ? "The wallpapers go away for a few seconds while it updates, then come back." : "";
+    if (hint) row.append(el("div", "hint", hint));
+    if (u.notes && (u.state === "available" || u.state === "downloading")) row.append(el("div", "hint upd-notes", u.notes));
+    if (u.state === "available" && u.error) row.append(el("div", "hint", u.error));
+    box.replaceChildren(row);
+  }
+
+  async function refreshUpdate() {
+    try { const d = await host.call("program", {}); if (open_) { data.update = d.update; drawUpdate(); } } catch { }
+  }
+
+  /** The host's "update" event: the state changed (a check finished, download progress). */
+  function onUpdate(u) {
+    if (!open_ || !data) return;
+    data.update = u;
+    drawUpdate();
   }
 
   const DAYS = [["all", "Every day"], ["weekdays", "Mon–Fri"], ["weekends", "Sat–Sun"]];
@@ -517,5 +601,5 @@ const Program = (() => {
     }, 3000);
   }
 
-  return { init, open, close, get isOpen() { return open_; } };
+  return { init, open, close, onUpdate, get isOpen() { return open_; } };
 })();

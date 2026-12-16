@@ -283,6 +283,10 @@ internal sealed class HostConfig
         name == null ? null : Playlists?.FirstOrDefault(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase));
     /// <summary>Start the program again when it crashes or stops responding (a small helper process watches it).</summary>
     public bool RestartAfterCrash { get; set; } = true;
+    /// <summary>Ask GitHub at start and once a day whether a newer version is out (see AutoUpdate for installing it).</summary>
+    public bool CheckForUpdates { get; set; } = true;
+    /// <summary>When the check at start finds a newer version, install it without asking (needs CheckForUpdates).</summary>
+    public bool AutoUpdate { get; set; } = true;
     /// <summary>Time-of-day changes, in any order. Left out when there are none.</summary>
     public List<ScheduleRule>? Schedule { get; set; }
     /// <summary>Until when the schedule has been carried out (local time). A change that was due while the program

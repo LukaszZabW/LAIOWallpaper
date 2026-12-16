@@ -43,6 +43,12 @@ menu. The first start opens the **Wallpapers** menu: pick a monitor at the top, 
 Later on, double-click the tray icon (in the taskbar's corner) or use the Start menu entry to open the menu again.
 The gear at the top right holds the program settings.
 
+**Updates:** when the program starts and finds a newer version, it downloads, checks and installs it by itself, then
+starts again (the wallpapers go away for a few seconds). A version that comes out while it runs is announced in a
+notification: click it, the tray menu's **Update to…** or **Update** under Program settings → Updates. Switch off
+**Update by itself when the program starts** there to always be asked. Unzipping a new release and running
+`Setup.cmd` works too.
+
 ## Lyrics from Spotify
 
 1. Set up Spicetify for your Spotify ([its guide](https://spicetify.app/docs/getting-started)).
@@ -69,6 +75,10 @@ To take the extension out again, run `extension\install-extension.cmd -Remove` i
   **Program settings → Look up when each word is sung**; lines then come in at the song's pace.
 - **Spotify's lyrics**: fetched by the extension inside Spotify, with Spotify's own sign-in, as Spotify's lyrics view
   does.
+- **GitHub**: when it starts and then once a day, LAIOWallpaper asks this repository's releases whether a newer
+  version is out. A version found at start is downloaded and installed by itself; one found later is only announced
+  in the tray until you click **Update**. Under **Program settings → Updates**, **Update by itself when the program
+  starts** switches the automatic install off, and **Check for updates** stops asking GitHub at all.
 - **Web pages and a song server**: only if you set them up.
 
 Nothing else is sent anywhere. Lyrics and song titles are never written to the log.

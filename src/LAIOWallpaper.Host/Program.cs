@@ -14,6 +14,9 @@ namespace LAIOWallpaper.Host;
 //   --startup-key <key>    tests only: an HKCU key to use instead of the Run key
 //   --watchdog <pid> ...   internal: the crash-recovery helper for the host with that pid (see Watchdog)
 //   --watched <pid>        internal: this host was started by the watchdog with that pid
+//   --update-feed <url>    tests only: another latest.json for updates (see Updater); any copy may then update itself
+//   --apply-update ...     internal: install this (downloaded) version over the program (see Updater)
+//   --updated-from <ver>   internal: this host was just updated from that version
 static class Program
 {
     public static bool DevTools, OpenMenu;
@@ -26,6 +29,9 @@ static class Program
     const string RunValue = "LAIOWallpaper";
     static string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     public static string[] Args { get; private set; } = [];
+    /// <summary>--update-feed (tests), and the version this run was updated from (--updated-from), if any.</summary>
+    public static string? UpdateFeed { get; private set; }
+    public static string? UpdatedFrom { get; private set; }
 
     static string ArgOf(string[] args, string k, string d) { var i = Array.IndexOf(args, k); return i >= 0 && i + 1 < args.Length ? args[i + 1] : d; }
     static string LocalData => Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
@@ -40,13 +46,16 @@ static class Program
     static int Main(string[] args)
     {
         if (args.Length > 0 && args[0] == Watchdog.Arg) return Watchdog.Run(args, a => (LogPath(a), Instance(DataDir(a))));
+        if (args.Length > 0 && args[0] == Updater.ApplyArg) return Updater.Apply(args, LogPath);
         ApplicationConfiguration.Initialize();
         string appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
         string Arg(string k, string d) => ArgOf(args, k, d);
         var configPath = Path.GetFullPath(Arg("--config", Path.Combine(appData, "LAIOWallpaper", "config.json")));
         Log.Init(LogPath(args));
         var dataDir = DataDir(args);
-        Args = args;
+        Args = Updater.WithoutInternal(args).ToArray();
+        UpdateFeed = Arg(Updater.FeedArg, "") is { Length: > 0 } feed ? feed : null;
+        UpdatedFrom = Arg(Updater.UpdatedFromArg, "") is { Length: > 0 } from ? from : null;
         if (int.TryParse(Arg(Watchdog.WatchedArg, ""), out var watchdogPid)) Watchdog.Adopt(watchdogPid);
         if (Arg("--startup-key", "") is { Length: > 0 } sk) RunKey = sk;
         DevTools = args.Contains("--devtools");

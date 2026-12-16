@@ -50,6 +50,10 @@
   // ],
   // Start the program again if it crashes or stops responding for a minute (a small helper process watches it).
   "restartAfterCrash": true,
+  // Ask GitHub at start and once a day whether a newer version is out (the tray says so).
+  "checkForUpdates": true,
+  // Install a newer version by itself when the check at start finds one (false: only say so, you click Update).
+  "autoUpdate": true,
   // Time-of-day changes (Program settings, "Schedule"): at "at" (24 h) on "days" ("all", "weekdays", "weekends"),
   // a monitor starts a playlist, or with "off": true goes back to the Windows wallpaper (a web page: its own background). Each happens once at its
   // time; changes missed while the PC was off happen when the program starts.
