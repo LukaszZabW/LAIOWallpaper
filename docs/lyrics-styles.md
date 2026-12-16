@@ -320,7 +320,7 @@ It follows the loudness over seconds, so it never pulses. The beat is separate:
   68) from 75 BPM (0) to 120 (1), and how often it hits hard (3x the usual onset, over the last 6 s) from 0.3 a second
   (0) to 1.5 (1), half each, eased over a few seconds (Strong counts 0.3 more above the ballad cutoff). Under 0.15 (a ballad) there is no
   beat look and a music break keeps its line until the singing is near; under 0.5 the beat look comes every 8th beat
-  and softer; under 0.45 a break moves every other bar and its words fade where they are. On the recorded songs: a
+  and softer; under 0.45 a break moves every other beat and its words fade where they are. On the recorded songs: a
   calm 82 BPM stretch 0.14-0.28, a busier one 0.6-0.8, a 136 BPM song about 0.9.
 
 An earlier beat kick (the whole line growing 3% on every bass hit) was taken out as too much; this one follows the
@@ -371,18 +371,18 @@ sung). The first song also taught the beat listener its bar count (above).
 go, to the next block with words; empty and ♪ lines count as the break; the song's last line has 25 s) and music is
 playing as the break starts, the line doesn't just sit there or vanish:
 
-- **Strong beats**: with the beat found, the line moves once a bar, on the place in the bar (of 4 beats; of 2 for a beat
-  slower than 700 ms) that has hit hardest lately (each beat's strongest onset just after it, over the median onset of
-  the last 8 s, summed with older beats fading), kept until another place beats it by a tenth. With no beat found, a
-  hit three times the usual onset or more moves it, 900 ms apart, or any 2.4 s. On the recorded songs that is a move
-  every 1.5-3.6 s with the beat, about every 0.9-1.3 s without.
-- **Leaving**: from the first strong beat, the words on screen leave one a move in a shuffled order (two, 220 ms
-  apart, in a block of more than 8 words) until half are gone, each style its own way: neon flickers off, glitch splits and jitters away, typewriter backspaces,
+- **On the beat**: with the beat found, the line moves on every beat (every other one in a calm song). It used to move
+  once a bar, on the place in the bar that hit hardest, and a swap showed only every other move: the words changed on
+  about every 3rd or 4th beat, which looked like it missed them. With no beat found, a hit three times the usual onset
+  or more moves it, 900 ms apart, or any 2.4 s.
+- **Leaving**: from the first beat, the words on screen leave one a move in a shuffled order (two, 220 ms or 40% of a
+  beat apart, in a block of more than 8 words) until half are gone, each style its own way: neon flickers off, glitch splits and jitters away, typewriter backspaces,
   sticker peels off, wide and tracking pull their letters apart, ribbon fades where it is a row at a time (band and
   words), loud styles drop, the rest slide out to their side (`leaveLook`; a style's own `leave: "fade"` wins, and
   `leaveRows` makes its rows leave whole).
-- **Coming back** (the default): once half the line is gone, every other move brings back the word that left first,
-  in its own place with its style's entrance (neon flickers on, typewriter types, sticker slaps on), and 260 ms later
+- **Coming back** (the default): once half the line is gone, each move brings back the word that left first,
+  in its own place with its style's entrance (neon flickers on, typewriter types, sticker slaps on), and a third of a
+  beat (260 ms at most) later
   another word leaves, so the line keeps changing; a one-word line goes and comes back. Words popping up around the area were
   tried first and taken out.
 - 2 beats before the singing is back, what is left leaves (up to 120 ms apart, not all at once), so the next line lands on a clean area. The beat look on the

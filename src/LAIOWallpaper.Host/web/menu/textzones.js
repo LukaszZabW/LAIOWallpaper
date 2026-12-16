@@ -256,7 +256,7 @@ const TextZones = (() => {
         beat.title = "Once the beat settles, one word moves with the music in the style's own way. Strong takes up to every second beat. Calm music gets gentler accents and ballads skip them.";
         body.append(beat);
         const brk = selectRow("Music breaks", [["off", "Off"], ["leave", "Leave on the beat"], ["", "Leave and come back"]], z.breaks || "", v => set("breaks", v || null, false));
-        brk.title = "When the singing stops for a while and the music plays on: the line's words leave one by one on the music's strong beats, and come back in their places as others leave, until the singing is back.";
+        brk.title = "When the singing stops for a while and the music plays on: the line's words leave one by one on the music's beat, and come back in their places as others leave, until the singing is back.";
         body.append(brk);
       }
       if (ed.zones.filter(x => x.show === "lyrics").length > 1) {

@@ -3777,11 +3777,12 @@
     // A music break, worked out as it plays (as the beat is heard), from its start (decided once, with music playing;
     // otherwise the line stays as it is). The line stays where it is; on the music's strong beats its words (or rows,
     // for a style that leaves by rows) leave one at a time in a shuffled order, each style its own way, until half
-    // are gone; then ("words", the default) every other strong beat brings back the word that left first, in its place
+    // are gone; then ("words", the default) each move brings back the word that left first, in its place
     // with its style's entrance, as another leaves, so the line keeps changing; a one-word line goes and comes back.
     // 2 beats before the singing is back, what is left leaves, so the next line lands on a clean area.
-    // Strong beats: with the beat found, the place in the bar that hits hardest (once a bar of 4, or of 2 for a slow
-    // beat); without, a hit three times the usual onset or more, 900 ms apart (any 2.4 s).
+    // When: with the beat found, on every beat (every other one in a calm song; a once-a-bar pace felt like it missed
+    // beats, the words changing on every 3rd or 4th); without, a hit three times the usual onset or more, 900 ms apart
+    // (any 2.4 s).
     function breakAt(st, ms, snd) {
       const br = st.brk;
       if (!br.state) {
@@ -3809,8 +3810,8 @@
         }
       };
       // A move: words (rows) leave one at a time (two, 220 ms apart, in a block of more than 8) until half have gone;
-      // then ("Leave and come back") on every other move the word that left first comes back in its place and,
-      // 260 ms later, another leaves. Near the end what is left goes, 120 ms apart at most.
+      // then ("Leave and come back") on each move the word that left first comes back in its place and, a third of a
+      // beat later (260 ms at most), another leaves. Near the end what is left goes, 120 ms apart at most.
       const act = t => {
         B.lastAt = t; B.moves++; B.back = null;
         if (t >= br.be - 2 * step) {
@@ -3823,33 +3824,24 @@
           const pick = B.on.filter(g => g !== B.back); // not the one just back
           for (let k = 0; k < Math.min(n, pick.length); k++) {
             const g = pick.splice(Math.floor(B.rnd() * pick.length), 1)[0];
-            mark(g, t0 + 220 * k, true); B.on.splice(B.on.indexOf(g), 1); B.off.push(g);
+            mark(g, t0 + Math.min(220, step * 0.4) * k, true); B.on.splice(B.on.indexOf(g), 1); B.off.push(g);
           }
         };
         if (BRK === 1 || B.off.length < half) { leave(Math.min(total > 8 ? 2 : 1, BRK === 1 ? total : half - B.off.length), t); return; }
-        if ((B.swaps = (B.swaps || 0) + 1) % 2) return;
         const g = B.off.shift(); mark(g, t, false); B.on.push(g); B.back = g;
-        leave(1, t + 260);
+        leave(1, t + Math.min(260, step / 3));
       };
       if (per) {
-        // The bar's beats (4, or 2 for a slow beat): how hard each place in it has hit lately, each beat weighed as
-        // the next starts; the line moves as the strongest place comes round (and on any beat in the last 2). A beat
-        // grid found anew starts over, and beats missed in a slow frame are only weighed.
-        const m = per < 700 ? 4 : 2, cn = snd.n, slot = k => ((k % m) + m) % m;
-        if (B.ln == null || cn < B.ln - 2 || cn > B.ln + 8 || B.m !== m) { // (a count a beat back as the tempo settles: wait)
-          B.ln = cn; B.m = m; B.slot = new Array(m).fill(0); B.seen = 0; B.best = null; }
+        // Each beat as it comes round (beats missed in a slow frame are skipped, not caught up on); a beat grid found
+        // anew starts over.
+        const cn = snd.n;
+        if (B.ln == null || cn < B.ln - 2 || cn > B.ln + 8) B.ln = cn; // (a count a beat back as the tempo settles: wait)
         while (!B.done && B.ln < cn) {
-          // (snd.ph is the beat as shown, 70 ms before it is heard: the hit is looked for around when it is heard)
-          const pb = snd.ph + 70 + B.ln * per, s = ear.hit(pb - 30, pb + 150), i = slot(B.ln);
-          B.slot[i] = B.slot[i] * 0.75 + s; B.seen++; B.ln++;
+          B.ln++;
           const t = ms + (snd.ph + B.ln * per - nowP);
           if (B.ln !== cn || t < br.bs + 200) continue;
-          // the strongest place, kept until another beats it by a tenth (near-equal kicks don't flip it)
-          const top = B.slot.indexOf(Math.max(...B.slot));
-          if (B.seen < m || B.best == null || B.best >= m) B.best = B.seen < m ? 0 : top;
-          else if (B.slot[top] > B.slot[B.best] * 1.1) B.best = top;
           if (t >= br.be - 2 * step) act(t);
-          else if (slot(B.ln) === B.best && B.pace && B.bars++ % B.pace === 0) act(t);
+          else if (B.pace && B.bars++ % B.pace === 0) act(t);
         }
       } else if (ms >= br.bs + 200) {
         const since = ms - Math.max(B.lastAt, br.bs);

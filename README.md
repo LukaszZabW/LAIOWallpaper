@@ -7,7 +7,7 @@ It can also show the song Spotify plays and its lyrics, as moving text placed on
   monitor, with playlists, a schedule, and each wallpaper's own settings.
 - **Lyrics on the wallpaper:** text areas you place on a scene or video show the song title, the artist, or the lyrics, in 35
   moving styles that change with the song. A word the singer holds grows and glows as it's held, and each style
-  reacts to the beat in its own way. When the singing pauses and the music plays on, the words leave on strong beats and come back in
+  reacts to the beat in its own way. When the singing pauses and the music plays on, the words leave on the beat and come back in
   their places as others leave, until the singer is back. Words such as colours, fire, rain or love light up in their own colour
   and effect, and you can add your own.
 - **Lighter on the PC:** it pauses behind fullscreen apps and games, can dim or pause while you're away, and has
