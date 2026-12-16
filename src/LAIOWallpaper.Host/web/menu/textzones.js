@@ -55,10 +55,14 @@ const TextZones = (() => {
 
   // ---------------------------------------------------------------- geometry (picture px <-> scene 0-1)
 
+  // An area's place, size and angle as the wallpaper reads them (scenezones.js clean): a missing or odd value is its
+  // default there, so an area saved without an angle (or a size) is drawn where the wallpaper shows it.
+  const num = (v, d, lo, hi) => (typeof v === "number" && isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d);
+  const geo = z => ({ x: num(z.x, 0.5, 0, 1), y: num(z.y, 0.5, 0, 1), w: num(z.w, 0.4, 0.02, 1), h: num(z.h, 0.2, 0.02, 1), angle: num(z.angle, 0, -180, 180) });
   const view = () => ed.data.info.view;
   const toImg = (sx, sy) => [(sx - view().x0) / (view().x1 - view().x0) * ed.iw, (sy - view().y0) / (view().y1 - view().y0) * ed.ih];
   const toScene = (ix, iy) => [view().x0 + ix / ed.iw * (view().x1 - view().x0), view().y0 + iy / ed.ih * (view().y1 - view().y0)];
-  const sizeImg = z => [z.w / (view().x1 - view().x0) * ed.iw, z.h / (view().y1 - view().y0) * ed.ih];
+  const sizeImg = z => { const g = geo(z); return [g.w / (view().x1 - view().x0) * ed.iw, g.h / (view().y1 - view().y0) * ed.ih]; };
   // Zone-local (x along the zone, y down it) to picture offsets, for an angle counter-clockwise in degrees, and back.
   const rot = (x, y, deg) => { const a = deg * Math.PI / 180; return [x * Math.cos(a) + y * Math.sin(a), -x * Math.sin(a) + y * Math.cos(a)]; };
   const unrot = (x, y, deg) => { const a = deg * Math.PI / 180; return [x * Math.cos(a) - y * Math.sin(a), x * Math.sin(a) + y * Math.cos(a)]; };
@@ -96,8 +100,8 @@ const TextZones = (() => {
     const s = ed.svg;
     s.replaceChildren();
     ed.zones.forEach((z, i) => {
-      const [cx, cy] = toImg(z.x, z.y), [w, h] = sizeImg(z), on = i === ed.sel;
-      const g = svg("g", { transform: `translate(${cx} ${cy}) rotate(${-z.angle})`, class: "zz" + (on ? " on" : "") + " k-" + z.show });
+      const G = geo(z), [cx, cy] = toImg(G.x, G.y), [w, h] = sizeImg(z), on = i === ed.sel;
+      const g = svg("g", { transform: `translate(${cx} ${cy}) rotate(${-G.angle})`, class: "zz" + (on ? " on" : "") + " k-" + z.show });
       const body = svg("rect", { x: -w / 2, y: -h / 2, width: w, height: h, class: "zz-body" });
       body.addEventListener("pointerdown", e => start(e, i, "move"));
       const label = svg("text", { x: -w / 2 + 6, y: -h / 2 + 16, class: "zz-label" });
@@ -121,7 +125,7 @@ const TextZones = (() => {
   function start(e, i, mode, sx, sy) {
     e.preventDefault(); e.stopPropagation();
     if (ed.sel !== i) { ed.sel = i; stopSolo(); draw(); renderPanel(); }
-    const z = ed.zones[i], p0 = pointer(e), c0 = toImg(z.x, z.y), s0 = sizeImg(z), a0 = z.angle;
+    const z = ed.zones[i], G = geo(z), p0 = pointer(e), c0 = toImg(G.x, G.y), s0 = sizeImg(z), a0 = G.angle;
     const move = ev => {
       const p = pointer(ev);
       if (mode === "move") {
@@ -254,7 +258,7 @@ const TextZones = (() => {
       body.append(selectRow("Effects", [["", "None"], ...info.layers.filter(l => l.effects > 0).map(l => [l.name, `Like “${l.name}”`])], z.effectsFrom || "",
         v => set("effectsFrom", v, false), "Copies a layer's effects (such as a music-driven colour split) onto the text."));
     }
-    body.append(sliderRow("Angle", z.angle || 0, { min: -180, max: 180, step: 1, format: x => `${x}°`, hint: "Or turn it with the round handle on the picture (Shift: no snapping)." },
+    body.append(sliderRow("Angle", geo(z).angle, { min: -180, max: 180, step: 1, format: x => `${x}°`, hint: "Or turn it with the round handle on the picture (Shift: no snapping)." },
       x => { z.angle = x; draw(); apply(); }));
     if (z.show === "lyrics" && ed.zones.filter(x => x.show === "lyrics").length > 1) {
       const ho = selectRow("Next area", [["", "Hand over"], ["teleport", "Teleport"], ["cut", "Cut"]], z.handover || "", v => set("handover", v || null, false));
@@ -265,7 +269,7 @@ const TextZones = (() => {
     const acts = el("div", "zed-acts");
     const dup = el("button", "btn", "Duplicate");
     dup.addEventListener("click", () => {
-      const c = JSON.parse(JSON.stringify(z)); c.x = Math.min(1, c.x + 0.03); c.y = Math.min(1, c.y + 0.03);
+      const c = JSON.parse(JSON.stringify(z)), G = geo(z); c.x = Math.min(1, G.x + 0.03); c.y = Math.min(1, G.y + 0.03);
       ed.zones.push(c); pick(ed.zones.length - 1, true);
     });
     const del = el("button", "btn danger", "Remove this area");
@@ -517,7 +521,7 @@ const TextZones = (() => {
     if (!z) return;
     if (e.key === "Delete") { removeSel(); e.preventDefault(); }
     const step = e.shiftKey ? 0.01 : 0.002, d = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key];
-    if (d) { z.x = Math.min(1, Math.max(0, z.x + d[0])); z.y = Math.min(1, Math.max(0, z.y + d[1] * 16 / 9)); changed(false); e.preventDefault(); }
+    if (d) { const G = geo(z); z.x = Math.min(1, Math.max(0, G.x + d[0])); z.y = Math.min(1, Math.max(0, G.y + d[1] * 16 / 9)); changed(false); e.preventDefault(); }
   }
 
   async function doSave() {
