@@ -18,8 +18,8 @@ namespace LAIOWallpaper.Host;
 /// (only times, never lyrics; a miss for a week). What plays is never logged.
 /// For a song whose Spotify lyrics have no times (UNSYNCED), LinesAsync takes the timed lines themselves from LRCLIB
 /// ("syncedLyrics"), only from an entry as long as the song (within 2 s) whose text has most of Spotify's lines and
-/// whose lines all fall within the song, preferring the one that agrees with the other uploads; those are kept in
-/// memory only, never on disk.
+/// whose lines all fall within the song, preferring the one that agrees with the other uploads, and not one timed like
+/// an upload of a clearly different length (CopyOf); those are kept in memory only, never on disk.
 /// </summary>
 internal static class WordTimings
 {
@@ -86,6 +86,12 @@ internal static class WordTimings
     public sealed record Filled(List<(long T, string W)> Lines, Timed?[] Words);
 
     const long FillSlackMs = 2000;
+    // An entry of the song's length whose lines are sung when uploads more than this much longer or shorter sing them
+    // (CopyOf), and more of those than of the song's length, is the other recording's times under this length: some
+    // uploads take another version's lines and only change the length (a 3:55 version given the 3:48 album version's
+    // times showed every line 7 s early). Times shared as much by this length are kept (the album version's own, with
+    // a copy of them under another length).
+    const long OtherLengthMs = 4000;
     static readonly Dictionary<string, Filled?> filled = new();
 
     /// <summary>The timed lines for a song Spotify has only untimed lyrics for (null: no entry that is surely this
@@ -99,6 +105,7 @@ internal static class WordTimings
         lock (filled) if (filled.TryGetValue(key, out var had)) return (had, false, true);
         var want = spotifyText.Select(Norm).Where(n => n.Length >= 4).Distinct().ToList();
         var cands = new List<(Filled F, double Match, long Diff, int Timed, long First, long Last)>(); bool reached = false;
+        var others = new List<(List<(long T, string W)> Sung, long Diff)>(); // the song's other lengths' uploads
         foreach (var (t, a) in Queries(title, artist))
         {
             JsonArray? results;
@@ -115,13 +122,10 @@ internal static class WordTimings
                 if (r is not JsonObject o || o["syncedLyrics"]?.GetValueKind() != JsonValueKind.String) continue;
                 var secs = o["duration"]?.GetValueKind() == JsonValueKind.Number ? o["duration"]!.GetValue<double>() : 0;
                 long diff = (long)Math.Abs(secs * 1000 - durationMs);
-                if (secs <= 0 || diff > FillSlackMs) continue; // another version (or unknown): its times would be wrong
+                if (secs <= 0) continue;
                 var lines = ParseLrc(o["syncedLyrics"]!.GetValue<string>());
                 var sung = lines.Where(l => Norm(l.W).Length > 0).ToList();
                 if (sung.Count < 3) continue;
-                // Timed to something else (some uploads run their lines past the song's end, or crammed into its
-                // start): every line must be sung within the song.
-                if (sung[^1].T > durationMs + FillSlackMs) continue;
                 double match = 1;
                 if (want.Count > 0)
                 {
@@ -129,12 +133,30 @@ internal static class WordTimings
                     match = want.Count(w => all.Contains(w, StringComparison.Ordinal)) / (double)want.Count;
                     if (match < 0.6) continue; // other lyrics, or another song of the same name
                 }
+                // another version: its times would be wrong (kept to tell a copy of its times, CopyOf)
+                if (diff > FillSlackMs) { if (diff > OtherLengthMs && sung[^1].T <= secs * 1000 + FillSlackMs) others.Add((sung, diff)); continue; }
+                // Timed to something else (some uploads run their lines past the song's end, or crammed into its
+                // start): every line must be sung within the song.
+                if (sung[^1].T > durationMs + FillSlackMs) continue;
                 var words = new Timed?[lines.Count];
                 if (o["lyricsfile"]?.GetValueKind() == JsonValueKind.String && Parse(o["lyricsfile"]!.GetValue<string>()) is { } run)
                     words = Fit(lines, run, out _);
                 cands.Add((new Filled(lines, words), Math.Round(match, 1), diff / 500, words.Count(w => w != null), sung[0].T, sung[^1].T));
             }
             if (cands.Count > 0) break;
+        }
+        // An entry timed like more uploads of another length than of this one is that recording's times: left out.
+        if (cands.Count > 0 && others.Count > 0)
+        {
+            int before = cands.Count;
+            var copied = cands.Where(c =>
+            {
+                int there = others.Count(x => CopyOf(c.F.Lines, x.Sung));
+                return there > 0 && there > cands.Count(y => y.F == c.F || CopyOf(c.F.Lines, y.F.Lines));
+            }).Select(c => c.F).ToHashSet();
+            cands.RemoveAll(c => copied.Contains(c.F));
+            if (copied.Count > 0)
+                Log.Write($"song feed: timed lines: {copied.Count} of {before} LRCLIB entries as long as the song left out: timed like an upload of another length");
         }
         // The text first, then the length; between entries alike in both, the one whose first and last sung lines are
         // nearest the others' (the median): uploads of one song often differ by seconds, and the first LRCLIB lists can
@@ -154,6 +176,27 @@ internal static class WordTimings
     }
 
     static string Norm(string s) => string.Concat(s.Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant));
+
+    /// <summary>Whether an entry's lines are sung when another's are: of its sung lines, at least 60% (and 5) have a line
+    /// of the same text in the other within 15 s, and those differ by under 1.5 s (the median) with 75% of them within
+    /// 1.2 s of it (a copy may be timed again by hand, a little off here and there). A recording with a start longer or
+    /// shorter by OtherLengthMs would differ by about that much throughout.</summary>
+    internal static bool CopyOf(List<(long T, string W)> lines, List<(long T, string W)> other)
+    {
+        var sung = lines.Select(l => (l.T, W: Norm(l.W))).Where(l => l.W.Length > 0).ToList();
+        var them = other.Select(l => (l.T, W: Norm(l.W))).Where(l => l.W.Length > 0).ToList();
+        var d = new List<long>();
+        foreach (var l in sung)
+        {
+            long best = long.MaxValue;
+            foreach (var m in them) if (m.W == l.W && Math.Abs(m.T - l.T) < Math.Abs(best)) best = m.T - l.T;
+            if (Math.Abs(best) <= 15_000) d.Add(best);
+        }
+        if (d.Count < 5 || d.Count < sung.Count * 0.6) return false;
+        d.Sort();
+        long med = d[d.Count / 2];
+        return Math.Abs(med) < 1500 && d.Count(x => Math.Abs(x - med) <= 1200) >= d.Count * 0.75;
+    }
 
     static readonly System.Text.RegularExpressions.Regex LrcTag = new(@"\G\[(\d{1,3}):(\d{1,2}(?:[.:]\d{1,3})?)\]");
 
