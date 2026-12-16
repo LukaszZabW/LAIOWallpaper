@@ -588,9 +588,19 @@ wallpaper, as its monitor shows it:
 - Add lyrics, title or artist areas.
 - Drag an area to move it, drag its corners to resize it, and drag the round handle to turn it. Arrow keys nudge it;
   Delete removes it.
-- On the side, set what the area shows and its depth (behind a scene layer, or on top). You can also give it a scene
-  layer's effects, plus a font, size and angle. Lyrics areas also take styles, how often the style changes, colours
-  and how early lyrics show. Title and artist areas take a colour, alignment, capitals and a shadow.
+- On the side, pick an area (they're numbered as on the picture) and set it up in tabs. **Area**: what it shows, its
+  depth (behind a scene layer, or on top), a scene layer's effects, its angle, Duplicate and Remove. **Look**: font,
+  size, Behind the text, and the tints (lyrics) or the colour, alignment, capitals and shadow (title and artist).
+  Lyrics areas also have **Styles** and **Motion** (how early lyrics show, held words, moving with the music, the beat
+  and music breaks).
+- **Styles** lists the styles by look (Clean, Bold, Glow and retro, Motion and space, Japanese and Chinese; a style the
+  wallpaper has that isn't in one goes under Other), with All and None for each group and for all of them. Every style
+  ticked is stored as none (`styles` left out), so styles added later join in; with none ticked the area keeps its last
+  choice until one is. A ♪ marks the styles made for the beat (`beatStyles`): with every style ticked, they're used
+  only while the Beat is on. **Try** shows one style on its own on the wallpaper, a new pick each line, with made-up
+  lyrics; it isn't saved, and Stop, another tab or another area ends it. Resting the pointer on a style says what it
+  does. The groups are `STYLE_GROUPS` in textzones.js; tools/lyrics-shape-check.mjs checks that every style is in
+  exactly one.
 - **Behind the text** makes an area readable on bright parts of the wallpaper: a dark glow around the letters, or a
   soft dark cloud behind them, with a darkness slider. It follows whatever the area draws, every lyrics style included
   (`backdrop`: "halo" or "cloud", `backdropStrength`: 10-100).

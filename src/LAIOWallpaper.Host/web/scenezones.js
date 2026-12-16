@@ -471,7 +471,7 @@
     const c = scene.viewSize ? null : document.querySelector("#stage canvas");
     const [cw, ch] = scene.viewSize ? scene.viewSize() : [c?.width || scene.W, c?.height || scene.H];
     const k = Math.max(cw / scene.W, ch / scene.H), vw = cw / k / scene.W, vh = ch / k / scene.H;
-    return { W: scene.W, H: scene.H, flat: scene.flat, layers: scene.layers, fonts: scene.fonts, styles: Object.keys(window.LaioLyrics?.styles || {}),
+    return { W: scene.W, H: scene.H, flat: scene.flat, layers: scene.layers, fonts: scene.fonts, styles: Object.keys(window.LaioLyrics?.styles || {}), beatStyles: window.LaioLyrics?.beatStyles || [],
       view: { x0: (1 - vw) / 2, y0: (1 - vh) / 2, x1: (1 + vw) / 2, y1: (1 + vh) / 2 } };
   }
 

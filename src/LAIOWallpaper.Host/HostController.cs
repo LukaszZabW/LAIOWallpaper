@@ -549,7 +549,22 @@ internal sealed partial class HostController : Form
             picture = new { brightness = t.Picture?.Brightness ?? 50, contrast = t.Picture?.Contrast ?? 50, saturation = t.Picture?.Saturation ?? 50, hue = t.Picture?.Hue ?? 50 },
             weAvailable = Settings.FromWallpaperEngine(config.WallpaperEngineDir, folder, schema) != null,
             textZones = t.Type is "scene" or "video" && EntryFor(config, d)?.Type == t.Type, // the text editor (a scene or video set on the monitor itself)
+            textAreas = t.Path is { } tp && t.Type is "scene" or "video" ? AreasOf(config.SceneWidgetsFor(WeProject.Key(tp))) : null,
         };
+    }
+
+    // What each saved text area shows ("lyrics", "title"...), in order, for the drawer's summary (none: no areas yet).
+    static List<string> AreasOf(string? raw)
+    {
+        var shows = new List<string>();
+        try
+        {
+            if (raw != null && JsonNode.Parse(raw) is JsonArray a)
+                foreach (var x in a)
+                    if (x is JsonObject o && (string?)o["widget"] == "zone" && o["show"]?.GetValueKind() == JsonValueKind.String) shows.Add((string)o["show"]!);
+        }
+        catch (JsonException) { }
+        return shows;
     }
 
     /// <summary>args: {device, path, props?: {key: value}, fps?, volume?, picture?: {brightness, contrast, saturation, hue}}.</summary>

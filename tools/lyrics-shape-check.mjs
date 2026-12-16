@@ -149,4 +149,15 @@ for (const [name, mode] of Object.entries(favourites)) {
   if (name === "credits") assert.ok(at(800, 1).dy < at(300, 1).dy);
 }
 setPersonality({ mode: "auto" });
+// The text editor's style groups: every style in exactly one, each with a label and a line saying what it does; the
+// beat styles it marks are styles.
+{
+  const src = readFileSync(here + "../src/LAIOWallpaper.Host/web/menu/textzones.js", "utf8");
+  const TZ = new Function(src + "\nreturn TextZones;")();
+  const grouped = TZ._groups.flatMap(([, names]) => names), all = Object.keys(styles);
+  assert.equal(new Set(grouped).size, grouped.length, "a style in two groups");
+  assert.deepEqual([...grouped].sort(), [...all].sort(), "the groups and the styles differ");
+  for (const n of all) { assert.ok(TZ._labels[n], `no label: ${n}`); assert.ok(TZ._info[n], `no description: ${n}`); }
+  for (const n of window.LaioLyrics.beatStyles) assert.ok(styles[n], `beat style ${n} isn't a style`);
+}
 console.log("all checks passed");

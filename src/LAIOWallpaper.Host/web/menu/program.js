@@ -163,8 +163,39 @@ const Program = (() => {
     body.append(actions);
 
     renderApi(body);
+    tabify(body);
 
     $("drFoot").replaceChildren();
+  }
+
+  // The sections in tabs, so the drawer isn't one long list: each element goes with the section heading above it (a
+  // heading not listed here goes under General). The tab picked stays while the menu is open.
+  const TABS = [
+    ["general", "General", ["Startup", "Wallpaper folders", "Web pages", "Control API"]],
+    ["schedule", "Schedule", ["Schedule"]],
+    ["performance", "Performance", ["Performance", "Pausing", "When you're away", "OLED monitors"]],
+    ["sound", "Sound", ["Sound", "Now Playing"]],
+    ["lyrics", "Lyrics", ["Spotify and lyrics", "Visual personality"]],
+  ];
+  let tab = "general";
+  function tabify(body) {
+    const { el } = Settings.ui, of = {};
+    for (const [k, , secs] of TABS) for (const s of secs) of[s] = k;
+    let cur = "general";
+    const parts = [...body.children];
+    for (const e of parts) { if (e.classList.contains("dr-sec")) cur = of[e.textContent] || "general"; e.dataset.tab = cur; }
+    const bar = el("div", "dr-tabs"); bar.setAttribute("role", "tablist");
+    const show = () => {
+      for (const e of parts) e.classList.toggle("tab-off", e.dataset.tab !== tab);
+      for (const b of bar.children) { const on = b.dataset.tab === tab; b.classList.toggle("on", on); b.setAttribute("aria-selected", String(on)); }
+    };
+    for (const [k, label] of TABS) {
+      const b = el("button", "dr-tab", label); b.dataset.tab = k; b.setAttribute("role", "tab");
+      b.addEventListener("click", () => { tab = k; show(); body.scrollTop = 0; });
+      bar.append(b);
+    }
+    body.prepend(bar);
+    show();
   }
 
   const DAYS = [["all", "Every day"], ["weekdays", "Mon–Fri"], ["weekends", "Sat–Sun"]];

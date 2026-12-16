@@ -2724,8 +2724,7 @@
     // Keep the old seeded draws for areas without beat effects. Kinetic can still be selected there. (By the Beat
     // setting alone, not by whether music is heard as the song is planned: a plan is made again as the cover's tints
     // come, and two areas plan at different moments, so that would change a song's styles as it plays.)
-    const motionStyles = new Set(["kinetic", "split", "negative", "afterburn", "mosaic", "magnet", "manga", "slash", "stardust", "gravity", "tunnel", "credits", "parallax", "vhs", "elastic", "pendulum", "soundwave"]);
-    const useAll = names.length ? names : Object.keys(styles).filter(n => BEAT || !motionStyles.has(n));
+    const useAll = names.length ? names : Object.keys(styles).filter(n => BEAT || !BEAT_STYLES.has(n));
     let stencil;
     const mask = () => stencil ??= { canvas: new OffscreenCanvas(2048, 512) };
     let use = useAll;
@@ -3533,7 +3532,7 @@
       const step = stepOf(snd), pNext = nowP + (nb.t - ms), tb = snd.ph + Math.floor((pNext - 90 - snd.ph) / step) * step;
       if (pNext - tb > 520 || tb <= nowP + (Math.max(st.t0 + 400, sungOf(st)) - ms)) return null;
       const r = hash(`${st.t0}\0exit`) % 3, treatment = st.motion?.treatment;
-      const kind = soft || st.S.energy === "calm" || (motionStyles.has(st.name) && st.name !== "kinetic") || st.motion?.quiet ? "zoom"
+      const kind = soft || st.S.energy === "calm" || (BEAT_STYLES.has(st.name) && st.name !== "kinetic") || st.motion?.quiet ? "zoom"
         : treatment === "slam" || treatment === "press" ? "slam" : treatment ? "zoom" : ["whip", "slam", "zoom"][r];
       return { t: ms + (tb - nowP), d: Math.min(pNext - tb, 260), kind, dir: r === 1 ? 1 : -1 };
     }
@@ -4020,5 +4019,8 @@
     };
   }
 
-  window.LaioLyrics = { renderer, styles, lineAt, SAFE, setKeywords, keywordOf, EFFECTS, toksOf, listenerOf, shapeOf, THEMES, soundOf, soundLean, soundKeyOf, setPersonality, personalityStatus };
+  // Styles made for the beat: in an area's automatic mix (all styles) only with the Beat on (renderer); the text editor
+  // marks them (info().beatStyles).
+  const BEAT_STYLES = new Set(["kinetic", "split", "negative", "afterburn", "mosaic", "magnet", "manga", "slash", "stardust", "gravity", "tunnel", "credits", "parallax", "vhs", "elastic", "pendulum", "soundwave"]);
+  window.LaioLyrics = { beatStyles: [...BEAT_STYLES], renderer, styles, lineAt, SAFE, setKeywords, keywordOf, EFFECTS, toksOf, listenerOf, shapeOf, THEMES, soundOf, soundLean, soundKeyOf, setPersonality, personalityStatus };
 })();

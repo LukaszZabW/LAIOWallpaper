@@ -292,7 +292,10 @@ const Settings = (() => {
       const b = el("button", "btn", "Edit text areas…");
       const device = ctx.device;
       b.addEventListener("click", () => TextZones.open(device));
-      row.append(b, el("div", "hint", "Where the song's title, artist and lyrics appear, and how they look."));
+      // What its areas show now (the saved ones), as a line under the button.
+      const names = { lyrics: "Lyrics", title: "Song title", artist: "Artist", song: "Title · artist" }, a = d.textAreas || [];
+      const have = a.length ? `${a.length} area${a.length > 1 ? "s" : ""}: ${a.map(x => names[x] || x).join(", ")}. ` : "No text areas yet. ";
+      row.append(b, el("div", "hint", have + "Where the song's title, artist and lyrics appear, and how they look."));
       body.append(row);
     }
 
