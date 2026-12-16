@@ -125,23 +125,28 @@ for (let i = 0; i < 12; i++) {
 }
 // Personality affects both the automatic cast and the motion of explicitly pinned styles.
 const { styles, setPersonality } = window.LaioLyrics;
-const favourites = { manga: "impact", slash: "raw", stardust: "dream", tunnel: "cinematic", gravity: "playful" };
+const favourites = { manga: "impact", slash: "raw", stardust: "dream", tunnel: "cinematic", gravity: "playful",
+  credits: "intimate", parallax: "cinematic", vhs: "raw", elastic: "playful", pendulum: "dream", soundwave: "electric" };
 const sample = { words: ["RISE", "ABOVE"], times: [0, 500], t0: 0, t1: 1200, base: 100,
   rnd: () => 0.3, rowsOf: () => [{ from: 0, to: 2 }],
-  placeRows: () => [0, 1].map(word => ({ word, px: 100, row: 0 })) };
+  placeRows: () => [0, 1].map(word => ({ word, px: 100, row: 0, cx: word ? 100 : -100, cy: 0 })) };
 for (const [name, mode] of Object.entries(favourites)) {
   setPersonality({ mode, influence: 100 });
   assert.equal(plan(pop, { audio: hear }).profile.personality.lean[name], 1, name);
   assert.ok(plan(pop, { styles: [name], beat: "off" }).chunks.every(c => !c.n || c.style === name));
   const S = styles[name], items = S.layout(sample).items;
-  const at = (ms, beat, i = 0) => S.animate({ ...items[i], t: sample.times[i] }, ms, { t1: sample.t1, motion: { beat } });
+  const at = (ms, beat, i = 0) => S.animate({ ...items[i], t: sample.times[i] }, ms, { t0: 0, t1: sample.t1, motion: { beat } });
   assert.equal(at(-1, 1), null);
   assert.notDeepEqual(at(65, 0.22), at(65, 1), name);
+  for (const v of Object.values(at(65, 1))) if (typeof v === "number") assert.ok(Number.isFinite(v), name);
   assert.deepEqual(at(65, 1), at(65, 1), name);
   if (S.kind === "word") assert.equal(at(500, 1), null);
   if (name === "tunnel") assert.ok(at(300, 1, 1).distant && at(300, 1, 1).sc < at(500, 1, 1).sc);
   if (name === "gravity") assert.ok(at(240, 1).dy < at(160, 1).dy && at(480, 1).dy === 0);
   if (name === "stardust") assert.ok(at(1180, 1).scatter > at(650, 1).scatter);
+  if (name === "elastic") assert.ok(at(0, 1).sc < 1 && at(90, 1).sc > 1);
+  if (name === "pendulum") assert.ok(at(0, 1).rot * at(500, 1, 1).rot < 0);
+  if (name === "credits") assert.ok(at(800, 1).dy < at(300, 1).dy);
 }
 setPersonality({ mode: "auto" });
 console.log("all checks passed");

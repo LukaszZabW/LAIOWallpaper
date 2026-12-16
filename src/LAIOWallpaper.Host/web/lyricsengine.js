@@ -1931,6 +1931,136 @@
     },
   };
 
+  // Keep the focus on the sung row. Only the two neighbouring rows share the stage.
+  styles.credits = {
+    kind: "line", energy: "calm", font: SERIF, weight: "bold", beatHollow: false,
+    layout(L) {
+      const out = phraseLayout(L);
+      const starts = out.items.filter((it, i) => !i || it.row !== out.items[i - 1].row).map(it => L.times[it.word]);
+      for (const it of out.items) {
+        it.cy = 0; it.start = starts[it.row]; it.next = starts[it.row + 1] ?? Infinity;
+        it.before = starts[it.row - 1] ?? L.t0; it.after = starts[it.row + 2] ?? Infinity;
+      }
+      return out;
+    },
+    animate(it, ms, st) {
+      if (ms < it.before || ms >= it.after) return null;
+      const f = forceOf(st), span = 440 - 180 * f;
+      const slide = t => easeOut((ms - t + span * 0.6) / span);
+      const y = 1 - slide(it.start) - slide(it.next);
+      const roll = clamp01((ms - it.start) / Math.max(1, Math.min(it.next, st.t1) - it.start));
+      const focus = 1 - Math.abs(y), sung = easeOut((ms - it.t) / 210);
+      return { dy: it.px * (y * 1.15 + (0.5 - roll) * (0.14 + 0.12 * f)), alpha: (0.26 + 0.74 * focus) * (0.55 + 0.45 * sung),
+        color: ms < it.t ? "flash" : "main", pad: it.px * 0.08 };
+    },
+  };
+
+  styles.parallax = {
+    kind: "line", energy: "mid", font: UI, weight: "900", beatHollow: false,
+    layout(L) {
+      const rows = L.rowsOf(0, L.words.length, 2, 14);
+      rows.forEach((r, i) => { r.f = i % 2 ? 0.73 : 1.2; });
+      const items = L.placeRows(rows, L.base, "center");
+      for (const it of items) {
+        it.depth = it.row % 2 ? -0.65 : 1;
+        it.cy *= 1.15;
+      }
+      return { items, tilt: -3 * DEG, zoom: 0 };
+    },
+    animate(it, ms, st) {
+      const age = ms - it.t;
+      if (age < 0) return null;
+      const f = forceOf(st), pan = clamp01((ms - st.t0) / Math.max(1, st.t1 - st.t0)) - 0.5;
+      const enter = 1 - easeOut(age / (440 - f * 180));
+      return { dx: it.px * (it.depth * pan + Math.sign(it.cx) * enter * 0.45) * (0.38 + f * 0.55),
+        dy: it.px * 0.2 * enter, sc: 1 - enter * 0.15, alpha: (1 - enter) * (it.depth < 0 ? 0.76 : 1),
+        color: it.depth < 0 ? "accent" : "main", padX: it.px * 0.18 };
+    },
+  };
+
+  styles.vhs = {
+    kind: "word", energy: "mid", font: "Consolas, monospace", weight: "bold", beatHollow: false,
+    layout: soloLayout,
+    animate(it, ms, st) {
+      if (ms < it.t || ms >= it.end) return null;
+      const age = ms - it.t, f = forceOf(st);
+      return { tracking: (age * (0.00055 + f * 0.0009)) % 1, jitter: noise(ms, 54, it.word),
+        tear: 0.035 + f * (0.045 + 0.14 * (1 - easeOut(age / 230))), pad: it.px * 0.25 };
+    },
+    paint(ctx, it, a, color) {
+      const p = it.px, [l, t, r, b] = it.ink, y = t + (b - t) * a.tracking;
+      ctx.save(); ctx.shadowColor = "transparent";
+      for (const [top, bottom, offset] of [[t - p * 0.1, y, 0], [y, y + p * 0.1, a.jitter * p * a.tear], [y + p * 0.1, b + p * 0.2, 0]]) {
+        ctx.save(); ctx.beginPath(); ctx.rect(l - p, top, r - l + 2 * p, bottom - top); ctx.clip();
+        ctx.translate(offset, 0);
+        const bleed = p * (0.016 + a.tear * 0.08);
+        ctx.fillStyle = "#F44C87"; ctx.fillText(it.text, -bleed, 0);
+        ctx.fillStyle = "#45E6FA"; ctx.fillText(it.text, bleed, 0);
+        face(ctx, it, a, color); ctx.restore();
+      }
+      ctx.globalAlpha *= 0.46; ctx.fillStyle = "#0A0B1D";
+      for (let i = 0; i < 21; i++) ctx.fillRect(l, t + (b - t) * i / 21, r - l, p * 0.009);
+      ctx.fillStyle = WHITE; ctx.fillRect(l - 0.1 * p, y, r - l + p * 0.2, p * 0.012);
+      ctx.restore();
+    },
+  };
+
+  styles.elastic = {
+    kind: "word", energy: "loud", font: ROUND, weight: "900", beatHollow: false,
+    layout: soloLayout,
+    animate(it, ms, st) {
+      if (ms < it.t || ms >= it.end) return null;
+      const f = forceOf(st), age = ms - it.t;
+      const spring = Math.cos(age * (0.022 + 0.012 * f)) * Math.exp(-age / 145);
+      const stretch = 1 - (0.24 + 0.29 * f) * spring;
+      return { sc: stretch, beatY: (1 + (1 - stretch) * 0.85) / stretch, pad: it.px * 0.13 };
+    },
+  };
+
+  styles.pendulum = {
+    kind: "word", energy: "calm", slow: 330, font: SLAB, weight: "bold", beatHollow: false,
+    layout: soloLayout,
+    animate(it, ms, st) {
+      if (ms < it.t || ms >= it.end) return null;
+      const f = forceOf(st), age = ms - it.t, dir = it.word % 2 ? -1 : 1;
+      const angle = dir * (0.18 + 0.34 * f) * Math.cos(age * (0.005 + 0.004 * f)) * Math.exp(-age / 820);
+      const length = it.px * 1.14;
+      return { rot: angle, dx: -length * Math.sin(angle), dy: length * (Math.cos(angle) - 1),
+        length, pad: it.px * 0.88 };
+    },
+    paint(ctx, it, a, color, st) {
+      const p = it.px;
+      ctx.save(); ctx.fillStyle = st.colors.accent; ctx.shadowColor = "transparent";
+      ctx.fillRect(-0.008 * p, -a.length, 0.016 * p, a.length + it.ink[1]);
+      ctx.beginPath(); ctx.arc(0, -a.length, p * 0.048, 0, Math.PI * 2); ctx.fill();
+      ctx.restore(); face(ctx, it, a, color);
+    },
+  };
+
+  styles.soundwave = {
+    kind: "word", energy: "mid", font: CONDENSED, beatHollow: false,
+    layout: soloLayout,
+    animate(it, ms, st) {
+      if (ms < it.t || ms >= it.end) return null;
+      const age = ms - it.t, f = forceOf(st);
+      return { phase: age * (0.004 + f * 0.006), amplitude: 0.28 + f * 0.35,
+        open: easeOut(age / Math.min(290 - f * 120, (it.end - it.t) * 0.55)), pad: it.px * 0.48 };
+    },
+    paint(ctx, it, a, color, st, snd) {
+      const p = it.px, w = it.w + p * 0.7, step = w / 64;
+      ctx.save(); ctx.shadowColor = "transparent"; ctx.fillStyle = st.colors.accent;
+      for (let i = 0; i < 64; i++) {
+        const sp = snd?.spectrum;
+        const level = sp ? (sp.left[i] + sp.right[i]) / 2 : Math.abs(Math.sin(i * 0.24 + a.phase) * Math.cos(i * 0.09 - a.phase));
+        const h = p * (0.015 + a.amplitude * clamp01(level));
+        ctx.fillRect(step * (i - 31.85), -h, step * 0.7, h * 2);
+      }
+      ctx.restore(); ctx.save(); ctx.scale(1, a.open);
+      ctx.lineJoin = "round"; ctx.strokeStyle = "#10111C"; ctx.lineWidth = p * 0.065; ctx.strokeText(it.text, 0, 0);
+      face(ctx, it, a, color); ctx.restore();
+    },
+  };
+
   // What each style is, for picking it (planOf): kind "word" (a word or two at a time) or "line" (the line at once);
   // energy "loud", "mid" or "calm".
   for (const [n, kind, energy] of [
@@ -2004,14 +2134,14 @@
   // These preferences choose between movements that already have a reason to happen. The first
   // two numbers are ceilings for ordinary beats and major moments. The third adjusts held words.
   const PERSONALITIES = {
-    impact:    [1, 1, 1.05, "slam", 0, "giant afterburn oneword split headline kinetic western manga slash"],
-    electric:  [0.87, 0.9, 0.96, "snap", 2, "neon mosaic split wide negative glitch vertical slash tunnel"],
-    raw:       [0.82, 0.96, 1.04, "press", 2, "shatter drip glitch western headline marker manga slash"],
-    cinematic: [0.42, 0.94, 1.08, "fade", 1, "cinema wide stacked magnet tracking negative giant tunnel stardust"],
-    dream:     [0.32, 0.48, 0.94, "drift", 1, "orbit tracking wide magnet neon cinema outline stardust"],
-    flow:      [0.7, 0.8, 0.9, "snap", 1, "kinetic headline classic karaoke mosaic spread side typewriter tunnel gravity"],
-    playful:   [0.88, 0.86, 1, "bounce", 2, "sticker ribbon mosaic echo spread kinetic vertical gravity manga"],
-    intimate:  [0.22, 0.38, 1.06, "fade", 1, "marker typewriter tracking karaoke cinema outline classic stardust"],
+    impact:    [1, 1, 1.05, "slam", 0, "giant afterburn oneword split headline kinetic western manga slash elastic soundwave"],
+    electric:  [0.87, 0.9, 0.96, "snap", 2, "neon mosaic split wide negative glitch vertical slash tunnel vhs soundwave"],
+    raw:       [0.82, 0.96, 1.04, "press", 2, "shatter drip glitch western headline marker manga slash vhs"],
+    cinematic: [0.42, 0.94, 1.08, "fade", 1, "cinema wide stacked magnet tracking negative giant tunnel stardust credits parallax"],
+    dream:     [0.32, 0.48, 0.94, "drift", 1, "orbit tracking wide magnet neon cinema outline stardust parallax pendulum"],
+    flow:      [0.7, 0.8, 0.9, "snap", 1, "kinetic headline classic karaoke mosaic spread side typewriter tunnel gravity parallax soundwave"],
+    playful:   [0.88, 0.86, 1, "bounce", 2, "sticker ribbon mosaic echo spread kinetic vertical gravity manga elastic pendulum"],
+    intimate:  [0.22, 0.38, 1.06, "fade", 1, "marker typewriter tracking karaoke cinema outline classic stardust credits"],
   };
   let preferences = { mode: "auto", learning: true, influence: 70 }, visualVersion = 0, learningVersion = 0;
   let currentVisual = null, recording = null;
@@ -2435,7 +2565,7 @@
         const y = ((now + 70 - lock.ph) % lock.per + lock.per) % lock.per;
         beat = Math.exp(-y / 110) * clamp01((lock.c - 0.45) / 0.25);
       }
-      return (out = { loud: x * x * clamp01(heard / 8000), beat, bpm: on ? Math.round(60000 / lock.per) : 0, conf: lock ? lock.c : 0, drive,
+      return (out = { spectrum: sp, loud: x * x * clamp01(heard / 8000), beat, bpm: on ? Math.round(60000 / lock.per) : 0, conf: lock ? lock.c : 0, drive,
         playing: slow >= 0.004, per: on ? lock.per : 0, ph: on ? lock.ph - 70 : 0,
         n, down: on ? accentOf(n) : null,
         cut: cut ? cut.at : 0, back: backAt, lift: liftAt, hitN, hitAt, rate, half: on && feel != null && feel >= 0.75 });
@@ -2594,7 +2724,7 @@
     // Keep the old seeded draws for areas without beat effects. Kinetic can still be selected there. (By the Beat
     // setting alone, not by whether music is heard as the song is planned: a plan is made again as the cover's tints
     // come, and two areas plan at different moments, so that would change a song's styles as it plays.)
-    const motionStyles = new Set(["kinetic", "split", "negative", "afterburn", "mosaic", "magnet", "manga", "slash", "stardust", "gravity", "tunnel"]);
+    const motionStyles = new Set(["kinetic", "split", "negative", "afterburn", "mosaic", "magnet", "manga", "slash", "stardust", "gravity", "tunnel", "credits", "parallax", "vhs", "elastic", "pendulum", "soundwave"]);
     const useAll = names.length ? names : Object.keys(styles).filter(n => BEAT || !motionStyles.has(n));
     let stencil;
     const mask = () => stencil ??= { canvas: new OffscreenCanvas(2048, 512) };
@@ -3619,6 +3749,16 @@
       switch (st.name) {
         case "split": a.seam = Math.max(a.seam, it.px * 0.085 * impact * power); break;
         case "afterburn": a.trail = Math.max(a.trail, 0.3 * impact * power); break;
+        case "credits": a.glow ||= "tint"; a.hGlow = Math.max(a.hGlow || 1, 1 + k); break;
+        case "parallax": a.dx += it.depth * it.px * 0.13 * k; break;
+        case "vhs": a.tear = Math.max(a.tear, 0.23 * k); break;
+        case "elastic": a.sc *= 1 + 0.085 * k; a.beatY *= 1 - 0.19 * k; break;
+        case "pendulum": { // the swing pushed on, about the same pivot (other offsets, as a keyword's shake, kept)
+          const r0 = a.rot || 0; a.rot = r0 + 0.13 * k * (it.word % 2 ? -1 : 1);
+          a.dx = (a.dx || 0) - a.length * (Math.sin(a.rot) - Math.sin(r0)); a.dy = (a.dy || 0) + a.length * (Math.cos(a.rot) - Math.cos(r0));
+          break;
+        }
+        case "soundwave": a.amplitude += 0.19 * k; break;
         case "manga": a.rays = Math.max(a.rays, k); break;
         case "slash": a.gap = Math.max(a.gap, 0.14 * k); break;
         case "stardust": a.scatter += 0.22 * k; a.dust = Math.max(a.dust, k); break;
@@ -3740,7 +3880,7 @@
       // The beat: the word (all the style draws) fades by `hol` and its outline shows in its colour.
       const hol = a.beatHollow > 0.02 && st.S.beatHollow !== false ? a.beatHollow : 0, g0 = ctx.globalAlpha, f0 = ctx.font;
       if (hol) ctx.globalAlpha = g0 * (1 - hol);
-      if (st.S.paint) st.S.paint(ctx, it, a, color, st);
+      if (st.S.paint) st.S.paint(ctx, it, a, color, st, snd);
       else { heavy(ctx, a, color, it.text); ctx.fillStyle = color; ctx.fillText(it.text, 0, 0); }
       if (hol) {
         ctx.font = f0; ctx.textAlign = "center"; ctx.textBaseline = "middle";

@@ -163,9 +163,9 @@ gets the one that suits it best (the first dealt among equals), by what kind of 
 
 | energy | styles | suits |
 |---|---|---|
-| loud | `oneword`, `giant`, `echo`, `western`, `sticker`, `glitch`, `drip`, `shatter`, `spread`, `split`, `afterburn`, `manga`, `slash` | a line with `!` or the hook; less a slow line (0.6 s a word or more) |
-| calm | `karaoke`, `outline`, `typewriter`, `cinema`, `orbit`, `tracking`, `marker`, `wide`, `magnet`, `stardust` | a slow line (0.5 s a word or more) without `!` |
-| mid | `classic`, `side`, `neon`, `stacked`, `ribbon`, `headline`, `vertical`, `kinetic`, `mosaic`, `negative`, `tunnel`, `gravity` | anything |
+| loud | `oneword`, `giant`, `echo`, `western`, `sticker`, `glitch`, `drip`, `shatter`, `spread`, `split`, `afterburn`, `manga`, `slash`, `elastic` | a line with `!` or the hook; less a slow line (0.6 s a word or more) |
+| calm | `karaoke`, `outline`, `typewriter`, `cinema`, `orbit`, `tracking`, `marker`, `wide`, `magnet`, `stardust`, `credits`, `pendulum` | a slow line (0.5 s a word or more) without `!` |
+| mid | `classic`, `side`, `neon`, `stacked`, `ribbon`, `headline`, `vertical`, `kinetic`, `mosaic`, `negative`, `tunnel`, `gravity`, `parallax`, `vhs`, `soundwave` | anything |
 
 `most` and `slow` (see Writing a style) still rule a style out altogether. A style made for a script (`cjk`: `vertical`)
 is left out of other songs altogether, and in a song in that script leans hard to its blocks: it ranks high for a part
@@ -434,14 +434,25 @@ the PC plays, not only Spotify, and the full mix: it can't tell when a word is s
 | `slash` | A diagonal streak reveals a word. Beats reopen the cut briefly and the halves slide apart on exit. |
 | `tunnel` | Upcoming words approach in outline, turn solid as sung and accelerate past the viewer. Beats push the active word forward. |
 | `gravity` | Words drop into rows, bounce twice and lift away together. A beat or the next landing nudges a word up. |
+| `credits` | Serif rows roll upward as the singer moves through the line. The current row comes into focus and beats light up the active word. |
+| `parallax` | Large foreground rows and smaller tinted rows drift in opposite directions. Beats nudge the two layers apart. |
+| `vhs` | Monospaced words with scanlines, colour bleed and a rolling strip of tape distortion that jumps on beats. |
+| `elastic` | Each rounded word springs from narrow to wide and settles. Beats stretch and squash it again. |
+| `pendulum` | A word swings from a pivot. Each new word starts on the opposite side and beats push the swing. |
+| `soundwave` | A word opens vertically over 64 bars showing the stereo average of each frequency band. Beats raise the bars. Without an audio feed, a timed wave fills in. |
 | `vertical` | Japanese or Chinese only: written top to bottom in columns read right to left, as on Japanese posters and music videos, bold or light; each line of the block starts a column (a long one carries on in the next, between phrases, a phrase up to 2 longer than the column kept whole); characters come down into place one by one as their phrase is sung; columns line up at the top, step down, or sit centred; `ー` and Latin words turn on their side, small kana sit high and right; the phrase with the most kanji in the tint |
 
-Split, Negative, Afterburn, Mosaic, Magnet, Manga, Stardust, Slash, Tunnel and Gravity follow Kinetic's selection rule. You can select them explicitly
+Split, Negative, Afterburn, Mosaic, Magnet, Manga, Stardust, Slash, Tunnel, Gravity, Credits, Parallax, VHS, Elastic,
+Pendulum and Soundwave follow Kinetic's selection rule. You can select them explicitly
 with Beat off. Automatic mixes include them with sound enabled and Beat on. They shrink away on a beat exit.
 
 In Follow the song, Impact and Raw favour Manga and Slash, Dream and Intimate favour Stardust,
 Electric favours Slash and Tunnel, Cinematic favours Tunnel and Stardust, Flow favours Tunnel and Gravity,
-and Playful favours Gravity and Manga. With sound and Beat on, personality also affects a pinned style.
+and Playful favours Gravity and Manga.
+
+Cinematic and Intimate also favour Credits. Parallax suits Cinematic, Dream and Flow, while VHS suits Raw
+and Electric. Elastic gets a boost from Impact and Playful, Pendulum from Playful and Dream, and Soundwave
+from Impact, Electric and Flow. With sound and Beat on, personality also affects a pinned style.
 For example, Impact makes Gravity land faster and bounce higher than Dream. The influence slider blends
 these changes with the ordinary animation, and the same motion eases off in bridges and outros.
 

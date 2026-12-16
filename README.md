@@ -5,7 +5,7 @@ It can also show the song Spotify plays and its lyrics, as moving text placed on
 
 - **Wallpapers:** scenes and videos from Wallpaper Engine's Workshop and your own projects, a different one on each
   monitor, with playlists, a schedule, and each wallpaper's own settings.
-- **Lyrics on the wallpaper:** text areas you place on a scene or video show the song title, the artist, or the lyrics, in 35
+- **Lyrics on the wallpaper:** text areas you place on a scene or video show the song title, the artist, or the lyrics, in 41
   moving styles that change with the song. A word the singer holds grows and glows as it's held, and each style
   reacts to the beat in its own way. When the singing pauses and the music plays on, the words leave on the beat and come back in
   their places as others leave, until the singer is back. Words such as colours, fire, rain or love light up in their own colour

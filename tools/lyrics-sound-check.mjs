@@ -382,4 +382,23 @@ for (const slot of [0, 1, 2, 3, -1]) {
   assert.equal(soundOf(key), null);
   setPersonality({ mode: "auto" });
 }
+// Two frames with the same overall level but different frequencies should light different bars.
+{
+  const song = { playing: true, title: "Test", artist: "Test", sync: "LINE_SYNCED",
+    lines: [{ t: 0, w: "rise" }, { t: 2500, w: "above" }] };
+  const sp = { left: new Float32Array(64), right: new Float32Array(64) };
+  const r = renderer({ audio: () => sp, styles: ["soundwave"], size: 56 }, () => song, () => 400);
+  const bars = [], ctx = new Proxy({ fillRect: (x, y, w, h) => bars.push(h) },
+    { get: (obj, key) => obj[key] ?? (() => {}) });
+  const realNow = performance.now;
+  try {
+    for (const i of [3, 54]) {
+      performance.now = () => 1000 + i * 33;
+      sp.left.fill(0); sp.left[i] = 1; bars.length = 0;
+      r.draw(ctx, 1200, 480);
+      assert.equal(bars.length, 64);
+      assert.equal(bars.indexOf(Math.max(...bars)), i);
+    }
+  } finally { performance.now = realNow; }
+}
 console.log("all checks passed");
