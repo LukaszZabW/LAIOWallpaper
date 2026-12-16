@@ -1738,6 +1738,196 @@
     },
   };
 
+  // Use the same section and influence blend as the live beat, even between hits.
+  const forceOf = st => st.motion?.beat ?? 1;
+  function soloLayout(L) {
+    const items = L.words.map((text, word) => ({ text, word, cx: 0, cy: 0, px: L.base * 1.65, color: "accent" }));
+    untilNext(L, items);
+    return { items, tilt: 0, zoom: 0 };
+  }
+  function phraseLayout(L) {
+    const rows = L.rowsOf(0, L.words.length, 3, 16);
+    for (const r of rows) r.f = 1;
+    return { items: L.placeRows(rows, L.base, "center"), tilt: 0, zoom: 0 };
+  }
+  function face(ctx, it, a, color) {
+    heavy(ctx, a, color, it.text);
+    ctx.fillStyle = color; ctx.fillText(it.text, 0, 0);
+  }
+
+  styles.manga = {
+    kind: "word", energy: "loud", slow: 260, font: HEAVY, weight: "italic 900", beatHollow: false,
+    layout: soloLayout,
+    animate(it, ms, st) {
+      if (ms < it.t || ms >= it.end) return null;
+      const f = forceOf(st), snap = 1 - easeOut((ms - it.t) / (215 - 105 * f));
+      return { sc: 1 + snap * 0.23 * f, rot: -(3 + 6 * snap * f) * DEG,
+        rays: 0.18 + f * (0.25 + 0.57 * snap), pad: it.px * 0.57 };
+    },
+    paint(ctx, it, a, color, st) {
+      const p = it.px, w = it.w / 2, ink = "#10101A";
+      ctx.save(); ctx.shadowColor = "transparent"; ctx.fillStyle = st.colors.accent;
+      ctx.beginPath();
+      for (let i = 0; i < 44; i++) {
+        const t = i * Math.PI / 22, x = Math.cos(t), y = Math.sin(t);
+        const r = p * a.rays * (i % 3 ? 0.28 : 0.5);
+        ctx.moveTo(w * x - p * y * 0.055, p * 0.42 * y);
+        ctx.lineTo((w + r) * x, (p * 0.42 + r) * y);
+        ctx.lineTo(w * x + p * y * 0.055, p * 0.42 * y + x * p * 0.07);
+      }
+      ctx.fill();
+      ctx.beginPath();
+      for (let j = -5; j <= 5; j++) for (let i = -12; i <= 12; i++) {
+        const x = (i + (j % 2) * 0.5) * w / 12, y = j * p * 0.113;
+        ctx.moveTo(x, y); ctx.arc(x, y, p * (0.034 - Math.abs(j) * 0.004), 0, 2 * Math.PI);
+      }
+      ctx.fill(); ctx.lineJoin = "round"; ctx.strokeStyle = WHITE; ctx.lineWidth = p * 0.135;
+      ctx.strokeText(it.text, 0, 0); ctx.strokeStyle = ink; ctx.lineWidth = p * 0.095;
+      ctx.strokeText(it.text, 0, p * 0.045); ctx.strokeText(it.text, 0, 0);
+      face(ctx, it, a, color); ctx.restore();
+    },
+  };
+
+  // Sample the actual glyphs once per word. Bound the readback and particle count
+  // independently of the wallpaper resolution and font size.
+  let dustMask;
+  function dustPoints(ctx, it) {
+    const g = dustMask ??= document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+    const [l, t, r, b] = it.ink, k = Math.min(120 / (r - l), 28 / (b - t));
+    const w = g.canvas.width = Math.max(1, Math.ceil((r - l) * k));
+    const h = g.canvas.height = Math.max(1, Math.ceil((b - t) * k));
+    g.scale(k, k); g.font = ctx.font; g.textAlign = "center"; g.textBaseline = "middle";
+    g.fillText(it.text, -l, -t);
+    const data = g.getImageData(0, 0, w, h).data, points = [];
+    for (let i = 0; i < w * h; i++) if (data[i * 4 + 3] > 90) points.push(i);
+    const dots = [], step = Math.max(1, points.length / 180);
+    for (let j = 0; j < points.length; j += step) {
+      const i = points[Math.floor(j)], angle = i * 2.4;
+      dots.push({ x: l + (i % w + 0.5) / k, y: t + (Math.floor(i / w) + 0.5) / k,
+        dx: Math.cos(angle), dy: Math.sin(angle), size: 0.012 + (i % 7) * 0.004 });
+    }
+    return dots;
+  }
+  styles.stardust = {
+    kind: "line", energy: "calm", font: "Georgia, serif", weight: "bold", beatHollow: false,
+    layout: phraseLayout,
+    animate(it, ms, st) {
+      if (ms < it.t) return null;
+      const f = forceOf(st), age = ms - it.t, enter = 1 - easeOut(age / (540 - 250 * f));
+      const exit = clamp01(1 - (st.t1 - ms) / Math.max(1, Math.min(320, (st.t1 - it.t) * 0.28)));
+      return { scatter: (enter + exit * exit) * (0.32 + f * 0.48), dust: Math.max(enter, exit, 0.13),
+        phase: age * 0.004, solid: (1 - enter) * (1 - exit), pad: it.px * 0.84 };
+    },
+    paint(ctx, it, a, color, st) {
+      const dots = it.dots ??= dustPoints(ctx, it);
+      ctx.save(); ctx.globalAlpha *= a.solid; face(ctx, it, a, color); ctx.restore();
+      ctx.save(); ctx.shadowColor = "transparent"; ctx.fillStyle = st.colors.flash;
+      const alpha = ctx.globalAlpha * a.dust;
+      for (const d of dots) {
+        const x = d.x + it.px * d.dx * a.scatter, y = d.y + it.px * d.dy * a.scatter;
+        const r = it.px * d.size * (1 + a.dust);
+        ctx.globalAlpha = alpha * (0.65 + 0.35 * Math.sin(a.phase + d.x));
+        ctx.fillRect(x - r / 2, y - r / 2, r, r);
+        if (d.size > 0.033) {
+          ctx.fillRect(x - r * 1.5, y - r / 6, 3 * r, r / 3);
+          ctx.fillRect(x - r / 6, y - r * 1.5, r / 3, 3 * r);
+        }
+      }
+      ctx.restore();
+    },
+  };
+
+  styles.slash = {
+    kind: "word", energy: "loud", slow: 240, font: UI, weight: "italic 900", beatHollow: false,
+    layout: soloLayout,
+    animate(it, ms, st) {
+      if (ms < it.t || ms >= it.end) return null;
+      const f = forceOf(st), span = it.end - it.t;
+      const cut = easeOut((ms - it.t) / Math.min(span * 0.55, 250 - 100 * f));
+      const exit = clamp01(1 - (it.end - ms) / Math.min(140, span * 0.23));
+      return { cut, gap: (1 - cut + exit * exit) * (0.12 + 0.26 * f), alpha: 1 - exit, pad: it.px * 0.49 };
+    },
+    paint(ctx, it, a, color, st) {
+      if (!a.gap) return face(ctx, it, a, color);
+      const p = it.px, w = it.w / 2 + p * 0.32, x = (2 * a.cut - 1) * w;
+      for (const side of [-1, 1]) {
+        ctx.save(); ctx.translate(side * a.gap * p, -side * a.gap * p * 0.3);
+        ctx.beginPath(); ctx.moveTo(-w, p * 0.26); ctx.lineTo(x, -x / w * p * 0.26);
+        ctx.lineTo(x, -side * p); ctx.lineTo(-w, -side * p); ctx.closePath(); ctx.clip();
+        face(ctx, it, a, color); ctx.restore();
+      }
+      ctx.save(); ctx.shadowColor = st.colors.accent; ctx.shadowBlur = p * 0.1;
+      ctx.fillStyle = st.colors.flash; ctx.globalAlpha *= Math.min(1, 4 * a.gap);
+      ctx.beginPath(); ctx.moveTo(-w, p * 0.26); ctx.lineTo(x, -x / w * p * 0.26 - p * 0.038);
+      ctx.lineTo(x, -x / w * p * 0.26 + p * 0.038); ctx.fill(); ctx.restore();
+    },
+  };
+
+  styles.tunnel = {
+    kind: "word", energy: "mid", slow: 300, font: UI, weight: "900", beatHollow: false,
+    layout(L) {
+      const out = soloLayout(L);
+      for (const it of out.items) it.approach = Math.min(900, L.times[it.word] - (L.times[it.word - 2] ?? L.t0));
+      return out;
+    },
+    animate(it, ms, st) {
+      if (ms < it.t - it.approach || ms >= it.end) return null;
+      const f = forceOf(st), age = ms - it.t, span = it.end - it.t;
+      const depth = age < 0 ? -age / it.approach : 0;
+      const arrive = easeOut(age / Math.min(260 - 130 * f, span * 0.45));
+      const fly = clamp01(1 - (it.end - ms) / Math.min(220, span * 0.35));
+      const sc = (0.72 + 0.28 * arrive + (0.18 + f * 0.32) * fly * fly) / (1 + depth * (2 + 2 * f));
+      return { sc, dy: it.px * (sc - 1) * 1.15, alpha: age < 0 ? 0.76 * (1 - depth) : 1 - fly,
+        distant: age < 0, streak: (1 - arrive + fly) * f, pad: it.px * 0.4 };
+    },
+    paint(ctx, it, a, color, st) {
+      if (!a.distant) {
+        if (a.streak > 0.01) {
+          ctx.save(); ctx.shadowColor = "transparent"; ctx.fillStyle = st.colors.accent;
+          ctx.globalAlpha *= a.streak;
+          for (const sign of [-1, 1]) for (let j = 0; j < 5; j++) {
+            const x = sign * (it.w / 2 + it.px * 0.08), y = it.px * (j - 2) * 0.21;
+            ctx.beginPath(); ctx.moveTo(x * 0.3, -it.px * 0.8 + y * 0.3);
+            ctx.lineTo(x, y); ctx.lineTo(x + sign * it.px * 0.07, y); ctx.fill();
+          }
+          ctx.restore();
+        }
+        return face(ctx, it, a, color);
+      }
+      ctx.shadowColor = "transparent"; ctx.strokeStyle = st.colors.flash;
+      ctx.lineWidth = it.px * 0.045; ctx.strokeText(it.text, 0, 0);
+      ctx.fillStyle = st.colors.accent; ctx.globalAlpha *= 0.68;
+      for (const sign of [-1, 1]) {
+        ctx.fillRect(-it.w / 2, sign * it.px * 0.54, it.w, it.px * 0.035);
+      }
+    },
+  };
+
+  styles.gravity = {
+    kind: "line", energy: "mid", font: UI, weight: "900", beatHollow: false,
+    layout(L) {
+      const out = phraseLayout(L);
+      for (const it of out.items) {
+        it.spin = (L.rnd() - 0.5) * 0.42;
+        it.neighbour = L.times[it.word + 1] ?? Infinity;
+      }
+      return out;
+    },
+    animate(it, ms, st) {
+      if (ms < it.t) return null;
+      const f = forceOf(st), fall = 300 - 140 * f, age = ms - it.t, u = clamp01(age / fall);
+      // Ballistic arcs with diminishing restitution. Evaluate from song time so seeks replay identically.
+      const arc = x => x > 0 && x < 1 ? 4 * x * (1 - x) : 0;
+      const v = (age - fall) / fall, bounce = arc(v) + 0.25 * arc((v - 1) * 2);
+      const hit = arc((ms - it.neighbour - fall) / 160);
+      const lift = clamp01(1 - (st.t1 - ms) / Math.max(1, Math.min(280, (st.t1 - it.t) * 0.25)));
+      const height = ((1 - u * u) * (it.row ? 0.24 : 1) + lift * lift) * (0.65 + f * 0.65)
+        + f * ((it.row ? 0.16 : 0.32) * bounce + 0.09 * hit);
+      return { dy: -it.px * height, rot: it.spin * height, alpha: clamp01(age / 65) * (1 - lift),
+        beatY: 1 - 0.16 * f * arc((age - fall + 15) / 85) };
+    },
+  };
+
   // What each style is, for picking it (planOf): kind "word" (a word or two at a time) or "line" (the line at once);
   // energy "loud", "mid" or "calm".
   for (const [n, kind, energy] of [
@@ -1811,14 +2001,14 @@
   // These preferences choose between movements that already have a reason to happen. The first
   // two numbers are ceilings for ordinary beats and major moments. The third adjusts held words.
   const PERSONALITIES = {
-    impact:    [1, 1, 1.05, "slam", 0, "giant afterburn oneword split headline kinetic western"],
-    electric:  [0.87, 0.9, 0.96, "snap", 2, "neon mosaic split wide negative glitch vertical"],
-    raw:       [0.82, 0.96, 1.04, "press", 2, "shatter drip glitch western headline marker"],
-    cinematic: [0.42, 0.94, 1.08, "fade", 1, "cinema wide stacked magnet tracking negative giant"],
-    dream:     [0.32, 0.48, 0.94, "drift", 1, "orbit tracking wide magnet neon cinema outline"],
-    flow:      [0.7, 0.8, 0.9, "snap", 1, "kinetic headline classic karaoke mosaic spread side typewriter"],
-    playful:   [0.88, 0.86, 1, "bounce", 2, "sticker ribbon mosaic echo spread kinetic vertical"],
-    intimate:  [0.22, 0.38, 1.06, "fade", 1, "marker typewriter tracking karaoke cinema outline classic"],
+    impact:    [1, 1, 1.05, "slam", 0, "giant afterburn oneword split headline kinetic western manga slash"],
+    electric:  [0.87, 0.9, 0.96, "snap", 2, "neon mosaic split wide negative glitch vertical slash tunnel"],
+    raw:       [0.82, 0.96, 1.04, "press", 2, "shatter drip glitch western headline marker manga slash"],
+    cinematic: [0.42, 0.94, 1.08, "fade", 1, "cinema wide stacked magnet tracking negative giant tunnel stardust"],
+    dream:     [0.32, 0.48, 0.94, "drift", 1, "orbit tracking wide magnet neon cinema outline stardust"],
+    flow:      [0.7, 0.8, 0.9, "snap", 1, "kinetic headline classic karaoke mosaic spread side typewriter tunnel gravity"],
+    playful:   [0.88, 0.86, 1, "bounce", 2, "sticker ribbon mosaic echo spread kinetic vertical gravity manga"],
+    intimate:  [0.22, 0.38, 1.06, "fade", 1, "marker typewriter tracking karaoke cinema outline classic stardust"],
   };
   let preferences = { mode: "auto", learning: true, influence: 70 }, visualVersion = 0, learningVersion = 0;
   let currentVisual = null, recording = null;
@@ -2401,7 +2591,7 @@
     // Keep the old seeded draws for areas without beat effects. Kinetic can still be selected there. (By the Beat
     // setting alone, not by whether music is heard as the song is planned: a plan is made again as the cover's tints
     // come, and two areas plan at different moments, so that would change a song's styles as it plays.)
-    const motionStyles = new Set(["kinetic", "split", "negative", "afterburn", "mosaic", "magnet"]);
+    const motionStyles = new Set(["kinetic", "split", "negative", "afterburn", "mosaic", "magnet", "manga", "slash", "stardust", "gravity", "tunnel"]);
     const useAll = names.length ? names : Object.keys(styles).filter(n => BEAT || !motionStyles.has(n));
     let stencil;
     const mask = () => stencil ??= { canvas: new OffscreenCanvas(2048, 512) };
@@ -2988,6 +3178,8 @@
         const hold = it.hold ? [it.holdEnd - 1, it.holdEnd + 40, it.holdEnd + 150] : [];
         const at = [t0, ...[0, 20, 45, 80, 120, 160, 220, 300, 450, 700, 1200].map(a => it.t + a), ...hold, t1 - 1].map(ms => [ms]);
         if (Number.isFinite(it.nextRow)) at.push([it.nextRow], [it.nextRow + 210]);
+        // (a word that grows as it goes, as Tunnel's flying past: its last moments, still partly seen)
+        if (Number.isFinite(it.end) && it.end > it.t && it.end < t1) at.push([it.end - 60], [it.end - 25], [it.end - 1]);
         if (st.brk) { const tl = st.brk.bs, d = leaveDur(it, st.brk.kind); at.push(...[0.25, 0.5, 0.75, 0.95].map(f => [tl + d * f, tl])); }
         inkOf(st, it, at, beatRoom, box);
       }
@@ -3424,6 +3616,11 @@
       switch (st.name) {
         case "split": a.seam = Math.max(a.seam, it.px * 0.085 * impact * power); break;
         case "afterburn": a.trail = Math.max(a.trail, 0.3 * impact * power); break;
+        case "manga": a.rays = Math.max(a.rays, k); break;
+        case "slash": a.gap = Math.max(a.gap, 0.14 * k); break;
+        case "stardust": a.scatter += 0.22 * k; a.dust = Math.max(a.dust, k); break;
+        case "gravity": a.dy -= it.px * 0.15 * k; break;
+        case "tunnel": a.dy += it.px * 0.09 * k; break;
         case "magnet": a.dx -= it.rx * k * 0.12; a.dy -= it.ry * k * 0.12; break;
         case "mosaic": a.open *= 1 - 0.06 * impact * power; break;
         case "glitch": a.split = Math.max(a.split || 0, it.px * 0.065 * impact * power); break;
