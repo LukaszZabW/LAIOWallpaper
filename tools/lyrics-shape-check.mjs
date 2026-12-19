@@ -70,7 +70,9 @@ for (const [name, s] of Object.entries(all)) {
   casts[name] = JSON.stringify(pr.cast);
   console.log(`${name.padEnd(7)} ${pr.shaped ? "shaped" : "flat  "} ${pr.texture.energy.padEnd(4)} ${String(pr.texture.per).padStart(5)} ms/word  theme ${String(pr.theme).padEnd(5)} tint ${pr.tint}  ${styles.size} styles  cast ${casts[name]}`);
   if (verbose) for (const c of P.chunks) console.log(`   ${String(c.from).padStart(3)}-${String(c.to).padEnd(3)} ${String(c.role).padEnd(6)} ${c.style.padEnd(10)} ${s.lines[c.from].w}`);
-  assert.ok(styles.size <= 9, `${name}: a cast of its own (got ${styles.size})`);
+  // (a guest style, Rebus, comes on top of the cast now and then)
+  const cast = [...styles].filter(n => !window.LaioLyrics.styles[n].guest);
+  assert.ok(cast.length <= 9, `${name}: a cast of its own (got ${cast.length})`);
   assert.deepEqual(plan(s).chunks.map(c => c.style), P.chunks.map(c => c.style), `${name}: the same song always looks the same`);
 }
 
@@ -126,7 +128,7 @@ for (let i = 0; i < 12; i++) {
 // Personality affects both the automatic cast and the motion of explicitly pinned styles.
 const { styles, setPersonality } = window.LaioLyrics;
 const favourites = { manga: "impact", slash: "raw", stardust: "dream", tunnel: "cinematic", gravity: "playful",
-  credits: "intimate", parallax: "cinematic", vhs: "raw", elastic: "playful", pendulum: "dream", soundwave: "electric" };
+  credits: "intimate", parallax: "cinematic", vhs: "raw", elastic: "playful", soundwave: "electric" };
 const sample = { words: ["RISE", "ABOVE"], times: [0, 500], t0: 0, t1: 1200, base: 100,
   rnd: () => 0.3, rowsOf: () => [{ from: 0, to: 2 }],
   placeRows: () => [0, 1].map(word => ({ word, px: 100, row: 0, cx: word ? 100 : -100, cy: 0 })) };
@@ -145,7 +147,6 @@ for (const [name, mode] of Object.entries(favourites)) {
   if (name === "gravity") assert.ok(at(240, 1).dy < at(160, 1).dy && at(480, 1).dy === 0);
   if (name === "stardust") assert.ok(at(1180, 1).scatter > at(650, 1).scatter);
   if (name === "elastic") assert.ok(at(0, 1).sc < 1 && at(90, 1).sc > 1);
-  if (name === "pendulum") assert.ok(at(0, 1).rot * at(500, 1, 1).rot < 0);
   if (name === "credits") assert.ok(at(800, 1).dy < at(300, 1).dy);
 }
 setPersonality({ mode: "auto" });

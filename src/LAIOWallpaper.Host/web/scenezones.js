@@ -141,9 +141,10 @@
   const hash = s => { let h = 2166136261; for (let k = 0; k < s.length; k++) h = Math.imul(h ^ s.charCodeAt(k), 16777619); return h >>> 0; };
 
   // Made-up lyrics for the editor's preview, so zones can be placed with no music playing.
-  // Made-up lines with punctuation and repeats in, to show what they do.
+  // Made-up lines with punctuation and repeats in, to show what they do, and a weekday and a time (Notebook's and Rebus's pictures).
   const DEMO_TEXT = ["this is where your lyrics go", "every line, (every line)", "picks a zone and a style!", "oh",
-    "longer lines shrink to fit inside the zone they land in", "hey, hey, hey", "\"drag the zones around\" - right?", "yeah yeah yeah"];
+    "longer lines shrink to fit inside the zone they land in", "hey, hey, hey", "\"drag the zones around\" - right?", "yeah yeah yeah",
+    "call me friday night at 3 a.m."];
   const demoSong = () => {
     const lines = []; let t = 600;
     for (let i = 0; i < 24; i++) { lines.push({ t, w: DEMO_TEXT[i % DEMO_TEXT.length] }); t += [2200, 1400, 2600, 1200, 3400, 1100, 2000, 1800][i % 8]; }

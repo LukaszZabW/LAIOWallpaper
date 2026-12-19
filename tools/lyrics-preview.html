@@ -62,6 +62,14 @@ const LONG = [
   "hold me now", "forever", "and i keep on running from the shadows", "ohhh", "never let me go", "turn it up",
 ];
 if (new URLSearchParams(location.search).has("long")) TEXT.splice(0, TEXT.length, ...LONG);
+// ?doodles: lines with words that get a picture in Notebook and Rebus (a weekday, a time, a month, pictures, arrows).
+const DOODLE_TEXT = [
+  "late night tuesday and i'm calling you", "it's 3 a.m. and i still can't sleep", "you light my fire",
+  "i will love you forever", "tears falling in the rain", "see you in december", "money on my mind",
+  "we drive all night to the ocean", "midnight", "my heart is broken", "under the moon and the stars",
+  "diamonds and gold", "fly away with me", "take me back home", "every friday night", "we're going up up up",
+];
+if (q.has("doodles") && q.get("doodles") !== "off") TEXT.splice(0, TEXT.length, ...DOODLE_TEXT);
 // ?tr: made-up lines in Japanese and Korean, each with its translation ("x"), long and short.
 const TR = [
   ["夜の街を走る", "Running through the city at night"], ["ねえ", "Hey"], ["君の声がまだ聞こえる", "I can still hear your voice"],

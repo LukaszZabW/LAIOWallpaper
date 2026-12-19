@@ -2025,26 +2025,6 @@
     },
   };
 
-  styles.pendulum = {
-    kind: "word", energy: "calm", slow: 330, font: SLAB, weight: "bold", beatHollow: false,
-    layout: soloLayout,
-    animate(it, ms, st) {
-      if (ms < it.t || ms >= it.end) return null;
-      const f = forceOf(st), age = ms - it.t, dir = it.word % 2 ? -1 : 1;
-      const angle = dir * (0.18 + 0.34 * f) * Math.cos(age * (0.005 + 0.004 * f)) * Math.exp(-age / 820);
-      const length = it.px * 1.14;
-      return { rot: angle, dx: -length * Math.sin(angle), dy: length * (Math.cos(angle) - 1),
-        length, pad: it.px * 0.88 };
-    },
-    paint(ctx, it, a, color, st) {
-      const p = it.px;
-      ctx.save(); ctx.fillStyle = st.colors.accent; ctx.shadowColor = "transparent";
-      ctx.fillRect(-0.008 * p, -a.length, 0.016 * p, a.length + it.ink[1]);
-      ctx.beginPath(); ctx.arc(0, -a.length, p * 0.048, 0, Math.PI * 2); ctx.fill();
-      ctx.restore(); face(ctx, it, a, color);
-    },
-  };
-
   styles.soundwave = {
     kind: "word", energy: "mid", font: CONDENSED, beatHollow: false,
     layout: soloLayout,
@@ -2091,6 +2071,7 @@
     if (S.energy === "loud") s += (cu.bang || cu.hook ? 2 : 0) - (per >= 600 && !cu.bang ? 1 : 0);
     else if (S.energy === "calm") s += (per >= 500 && !cu.bang ? 2 : 0) - (cu.bang ? 1 : 0);
     if (S.cjk && cu.cjk) s += 3; // made for the song's script: it comes up whenever it is dealt
+    if (S.doodle) s += (cu.doodle || 0) >= 2 ? 2 : cu.doodle ? 1 : 0; // a style with pictures, to a block with something to draw
     return s;
   }
 
@@ -2146,9 +2127,9 @@
     electric:  [0.87, 0.9, 0.96, "snap", 2, "neon mosaic split wide negative glitch vertical slash tunnel vhs soundwave"],
     raw:       [0.82, 0.96, 1.04, "press", 2, "shatter drip glitch western headline marker manga slash vhs"],
     cinematic: [0.42, 0.94, 1.08, "fade", 1, "cinema wide stacked magnet tracking negative giant tunnel stardust credits parallax"],
-    dream:     [0.32, 0.48, 0.94, "drift", 1, "orbit tracking wide magnet neon cinema outline stardust parallax pendulum"],
+    dream:     [0.32, 0.48, 0.94, "drift", 1, "orbit tracking wide magnet neon cinema outline stardust parallax"],
     flow:      [0.7, 0.8, 0.9, "snap", 1, "kinetic headline classic karaoke mosaic spread side typewriter tunnel gravity parallax soundwave"],
-    playful:   [0.88, 0.86, 1, "bounce", 2, "sticker ribbon mosaic echo spread kinetic vertical gravity manga elastic pendulum"],
+    playful:   [0.88, 0.86, 1, "bounce", 2, "sticker ribbon mosaic echo spread kinetic vertical gravity manga elastic"],
     intimate:  [0.22, 0.38, 1.06, "fade", 1, "marker typewriter tracking karaoke cinema outline classic stardust credits"],
   };
   let preferences = { mode: "auto", learning: true, influence: 70 }, visualVersion = 0, learningVersion = 0;
@@ -2686,6 +2667,639 @@
   }
 
   // ---------------------------------------------------------------------------------------------------------------
+  // Doodles (the Notebook and Rebus styles'): little hand-drawn pictures for the words they belong to, drawn in
+  // as the word is sung, as if by a pen: a heart by "love", a flame by "fire", a calendar with Tuesday circled and an
+  // arrow to it by "Tuesday", a clock turning to the time sung by "3 a.m.". Each is a few strokes in a box of
+  // -50..50 that wobble a little while they stay, as drawn frame by frame. A block gets one or two, in free room
+  // beside their word (never over other words); with no room, none: the words keep their size.
+  // ---------------------------------------------------------------------------------------------------------------
+
+  const TAU = Math.PI * 2;
+  // An ellipse from angle a0, `turn` times round (a hand goes a little past where it started).
+  const ovalPts = (cx, cy, rx, ry, a0 = -Math.PI / 2, turn = 1.06, n = 32) => Array.from({ length: n + 1 }, (_, i) => { const a = a0 + TAU * turn * i / n; return [cx + rx * Math.cos(a), cy + ry * Math.sin(a)]; });
+  const bez = (a, b, c, d, n = 12) => Array.from({ length: n + 1 }, (_, i) => {
+    const t = i / n, u = 1 - t;
+    return [0, 1].map(k => u * u * u * a[k] + 3 * u * u * t * b[k] + 3 * u * t * t * c[k] + t * t * t * d[k]);
+  });
+  // Corners rounded off (Chaikin), for strokes drawn as curves.
+  const rounded = (p, k = 3) => {
+    for (let j = 0; j < k; j++) {
+      const o = [p[0]];
+      for (let i = 0; i + 1 < p.length; i++) { const a = p[i], b = p[i + 1]; o.push([a[0] * 0.75 + b[0] * 0.25, a[1] * 0.75 + b[1] * 0.25], [a[0] * 0.25 + b[0] * 0.75, a[1] * 0.25 + b[1] * 0.75]); }
+      o.push(p[p.length - 1]); p = o;
+    }
+    return p;
+  };
+  // A stroke: points every 3 units or so (so the wobble is even), its length, whether it is filled once drawn, and
+  // whether it is in the marker's red (a prop's circle and arrow).
+  function strokeOf(pts, o = {}) {
+    const p = [pts[0]];
+    for (let i = 1; i < pts.length; i++) {
+      const [x0, y0] = pts[i - 1], [x1, y1] = pts[i], n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) / 3));
+      for (let k = 1; k <= n; k++) p.push([x0 + (x1 - x0) * k / n, y0 + (y1 - y0) * k / n]);
+    }
+    let len = 0;
+    for (let i = 1; i < p.length; i++) len += Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]);
+    return { p, len, fill: !!o.fill, w: o.w || 1, mark: !!o.mark };
+  }
+  const curve = (pts, o) => strokeOf(rounded(pts), o), line = (pts, o) => strokeOf(pts, o);
+  const moved = (pts, dx, dy, k = 1) => pts.map(([x, y]) => [dx + x * k, dy + y * k]);
+  const sparklePts = (x, y, r) => [[x, y - r], [x + r * 0.2, y - r * 0.2], [x + r, y], [x + r * 0.2, y + r * 0.2], [x, y + r], [x - r * 0.2, y + r * 0.2], [x - r, y], [x - r * 0.2, y - r * 0.2], [x, y - r]];
+  // An arrowhead with its tip at (x, y), pointing along `ang`.
+  const headPts = (x, y, ang, r = 13) => [[x + r * Math.cos(ang + 2.55), y + r * Math.sin(ang + 2.55)], [x, y], [x + r * Math.cos(ang - 2.55), y + r * Math.sin(ang - 2.55)]];
+  const HEART = [...bez([0, -20], [-8, -46], [-50, -38], [-44, -6]), ...bez([-44, -6], [-38, 16], [-12, 30], [0, 42]).slice(1),
+    ...bez([0, 42], [12, 30], [38, 16], [44, -6]).slice(1), ...bez([44, -6], [50, -38], [8, -46], [0, -20]).slice(1)];
+  const MOON = [...ovalPts(0, 0, 40, 40, -Math.PI / 3, -2 / 3, 20), ...ovalPts(24, 0, 34.6, 34.6, 0.5 * Math.PI + 0.06, 0.5, 14).slice(1)];
+  const CLOUD = [[-38, 14], [-46, 2], [-36, -10], [-22, -10], [-16, -26], [2, -32], [18, -20], [30, -24], [44, -10], [42, 8], [30, 14], [-38, 14]];
+  const STAR = Array.from({ length: 11 }, (_, i) => { const a = -Math.PI / 2 + i * Math.PI / 5, r = i % 2 ? 18 : 44; return [r * Math.cos(a), r * Math.sin(a) + 4]; });
+  const waveRow = (y, amp, ph) => Array.from({ length: 25 }, (_, i) => [-46 + i * 92 / 24, y + amp * Math.sin(i / 24 * TAU * 1.5 + ph)]);
+  const lemniscate = Array.from({ length: 49 }, (_, i) => { const t = i / 48 * TAU, d = 1 + Math.sin(t) ** 2; return [46 * Math.cos(t) / d, 46 * Math.sin(t) * Math.cos(t) / d]; });
+  const blink = ms => (ms % 3200 < 160 ? 0.15 : 1);
+
+  // Pictures: strokes (in drawing order), how they move while they stay (idle: sc, sx and sy about oy, rot, dx, dy),
+  // and anything drawn on top (more).
+  const DOODLES = {
+    heart: { s: () => [line(HEART, { fill: true })], idle: ms => ({ sc: 1 + 0.09 * Math.pow(Math.max(0, Math.sin(ms / 1000 * TAU * 1.1)), 6) }) },
+    broken: { s: () => [line(HEART), line([[0, -20], [-7, -4], [6, 8], [-5, 22], [0, 42]], { w: 0.8 })], idle: ms => ({ rot: 0.05 * Math.sin(ms / 260) }) },
+    flame: {
+      s: () => [curve([[0, 46], [-26, 40], [-34, 14], [-22, -10], [-18, -26], [-8, -14], [-2, -46], [14, -26], [28, -8], [34, 16], [26, 40], [0, 46]], { fill: true }),
+        curve([[0, 40], [-12, 32], [-12, 14], [-2, 0], [4, -10], [8, 6], [14, 20], [10, 34], [0, 40]])],
+      idle: ms => ({ sx: 1 + 0.04 * Math.sin(ms / 90), sy: 1 + 0.08 * Math.sin(ms / 130 + 1), oy: 46 }),
+    },
+    snow: {
+      s: () => {
+        const out = [];
+        for (let k = 0; k < 3; k++) { const a = k * Math.PI / 3; out.push(line([[-44 * Math.cos(a), -44 * Math.sin(a)], [44 * Math.cos(a), 44 * Math.sin(a)]])); }
+        for (let k = 0; k < 6; k++) {
+          const a = k * Math.PI / 3, x = 28 * Math.cos(a), y = 28 * Math.sin(a);
+          out.push(line([[x + 10 * Math.cos(a + 2.4), y + 10 * Math.sin(a + 2.4)], [x, y], [x + 10 * Math.cos(a - 2.4), y + 10 * Math.sin(a - 2.4)]], { w: 0.8 }));
+        }
+        return out;
+      },
+      idle: ms => ({ rot: ms * 0.0005 }),
+    },
+    star: { s: () => [line(STAR, { fill: true }), line(sparklePts(38, -36, 9), { w: 0.7 })], idle: ms => ({ sc: 1 + 0.06 * Math.sin(ms / 250), rot: 0.08 * Math.sin(ms / 700) }) },
+    // a thought bubble: a cloud, and two little rounds trailing down from it, drifting
+    dream: {
+      s: () => [curve(moved(CLOUD, 6, -12, 0.95), { fill: true }), line(ovalPts(-28, 24, 8, 7)), line(ovalPts(-41, 40, 4.5, 4))],
+      idle: ms => ({ dy: 3 * Math.sin(ms / 700), sc: 1 + 0.03 * Math.sin(ms / 520) }),
+    },
+    moon: { s: () => [line(MOON, { fill: true }), line(sparklePts(34, -30, 8), { w: 0.7 })], idle: ms => ({ rot: 0.1 * Math.sin(ms / 900) }) },
+    sun: {
+      s: () => [line(ovalPts(0, 0, 20, 20), { fill: true }), ...Array.from({ length: 8 }, (_, k) => { const a = k * Math.PI / 4; return line([[29 * Math.cos(a), 29 * Math.sin(a)], [43 * Math.cos(a), 43 * Math.sin(a)]]); })],
+      idle: ms => ({ rot: ms * 0.0004, sc: 1 + 0.04 * Math.sin(ms / 400) }),
+    },
+    rain: {
+      s: () => [curve(moved(CLOUD, 0, -14), { fill: true })],
+      // drops falling from the cloud, on a loop
+      more(ctx, ms) {
+        for (let j = 0; j < 4; j++) {
+          const ph = (ms / 700 + j / 4) % 1, x = -24 + j * 16 - ph * 6, y = 6 + ph * 36;
+          ctx.save(); ctx.globalAlpha *= 1 - ph; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - 3, y + 9); ctx.stroke(); ctx.restore();
+        }
+      },
+    },
+    bolt: { s: () => [line([[8, -46], [-22, 4], [2, 4], [-10, 46], [24, -8], [0, -8], [8, -46]], { fill: true })], idle: ms => ({ sc: ms % 1400 < 120 ? 1.12 : 1 }) },
+    tear: { s: () => [curve([[0, -44], [-10, -20], [-24, 4], [-22, 26], [-8, 40], [8, 40], [22, 26], [24, 4], [10, -20], [0, -44]], { fill: true })], idle: ms => ({ dy: 3 * Math.sin(ms / 400) }) },
+    coin: {
+      s: () => [line(ovalPts(0, 0, 42, 42)), curve([[16, -18], [6, -24], [-10, -22], [-16, -12], [-8, -2], [8, 4], [16, 14], [8, 24], [-8, 24], [-18, 18]]), line([[0, -32], [0, 32]], { w: 0.8 })],
+      idle: ms => ({ sx: 0.55 + 0.45 * Math.cos(ms / 600) }),
+    },
+    diamond: {
+      s: () => [line([[-40, -12], [-24, -32], [24, -32], [40, -12], [0, 40], [-40, -12]], { fill: true }), line([[-40, -12], [40, -12]], { w: 0.8 }),
+        line([[-10, -12], [0, -32], [10, -12]], { w: 0.7 }), line([[-10, -12], [0, 40], [10, -12]], { w: 0.7 }), line(sparklePts(38, -38, 8), { w: 0.7 })],
+      idle: ms => ({ sc: 1 + 0.05 * Math.sin(ms / 300) }),
+    },
+    crown: {
+      s: () => [line([[-40, 30], [-44, -22], [-20, 4], [0, -34], [20, 4], [44, -22], [40, 30], [-40, 30]], { fill: true }), line([[-38, 18], [38, 18]], { w: 0.8 }),
+        line(ovalPts(0, -40, 5, 5), { w: 0.7 }), line(ovalPts(-46, -27, 4, 4), { w: 0.7 }), line(ovalPts(46, -27, 4, 4), { w: 0.7 })],
+      idle: ms => ({ rot: 0.06 * Math.sin(ms / 500) }),
+    },
+    note: {
+      s: () => [line(ovalPts(-30, 26, 11, 8, 0), { fill: true }), line([[-20, 24], [-20, -30]]), line([[-20, -30], [24, -40]], { w: 1.6 }), line([[24, -40], [24, 16]]), line(ovalPts(14, 18, 11, 8, 0), { fill: true })],
+      idle: ms => ({ dy: 4 * Math.sin(ms / 300), rot: 0.1 * Math.sin(ms / 600) }),
+    },
+    phone: {
+      s: () => [curve([[-14, -40], [14, -40], [20, -34], [20, 34], [14, 40], [-14, 40], [-20, 34], [-20, -34], [-14, -40]], { fill: true }), line([[-6, -32], [6, -32]], { w: 0.8 }),
+        line(ovalPts(0, 32, 3, 3), { w: 0.6 }), line(ovalPts(22, -24, 14, 14, -1.1, 0.24, 8), { w: 0.8 }), line(ovalPts(22, -24, 24, 24, -1.1, 0.24, 10), { w: 0.8 })],
+      idle: ms => ({ rot: ms % 1200 < 320 ? 0.12 * Math.sin(ms * 0.07) : 0 }),
+    },
+    car: {
+      s: () => [line([[-46, 14], [-46, 0], [-34, -4], [-20, -20], [14, -20], [28, -4], [46, 0], [46, 14], [-46, 14]], { fill: true }), line([[-16, -4], [-10, -16], [10, -16], [20, -4], [-16, -4]], { w: 0.8 }),
+        line(ovalPts(-26, 16, 9, 9), { fill: true }), line(ovalPts(26, 16, 9, 9), { fill: true })],
+      idle: ms => ({ dy: -1.5 * Math.abs(Math.sin(ms / 110)) }),
+      more(ctx, ms) { for (let j = 0; j < 3; j++) { const ph = (ms / 400 + j / 3) % 1; ctx.beginPath(); ctx.moveTo(-52 - ph * 8, -8 + j * 10); ctx.lineTo(-58 - ph * 8, -8 + j * 10); ctx.stroke(); } },
+    },
+    house: { s: () => [line([[-34, 40], [-34, -4], [0, -36], [34, -4], [34, 40], [-34, 40]], { fill: true }), line([[-8, 40], [-8, 16], [8, 16], [8, 40]], { w: 0.8 }), line([[18, -18], [18, -34], [26, -34], [26, -11]], { w: 0.8 })] },
+    wave: { s: () => [line(waveRow(-10, 9, 0)), line(waveRow(12, 9, 1.4))], idle: ms => ({ dx: 4 * Math.sin(ms / 600) }) },
+    bird: { s: () => [curve([[-40, -6], [-28, -18], [-18, -4], [-8, -18], [4, -6]]), curve([[10, 18], [18, 8], [26, 18], [34, 8], [42, 18]], { w: 0.8 })], idle: ms => ({ sy: 1 + 0.3 * Math.sin(ms / 140), dx: 3 * Math.sin(ms / 900) }) },
+    eye: {
+      s: () => [curve([[-46, 0], [-22, -24], [22, -24], [46, 0]]), curve([[46, 0], [22, 24], [-22, 24], [-46, 0]]), line(ovalPts(0, 0, 13, 13)), line(ovalPts(0, 0, 5, 5), { fill: true })],
+      idle: ms => ({ sy: blink(ms) }),
+    },
+    infinity: { s: () => [line(lemniscate)], idle: ms => ({ sc: 1 + 0.05 * Math.sin(ms / 500) }) },
+    grave: {
+      s: () => [line([[-26, 40], [-26, -14], ...ovalPts(0, -14, 26, 26, Math.PI, 0.5, 12).slice(1), [26, 40]], { fill: true }), line([[-42, 40], [42, 40]]),
+        line([[0, -20], [0, 16]], { w: 0.8 }), line([[-11, -8], [11, -8]], { w: 0.8 })],
+    },
+    sparkles: { s: () => [line(sparklePts(-14, 2, 30), { fill: true }), line(sparklePts(26, -26, 14)), line(sparklePts(28, 28, 10))], idle: ms => ({ sc: 1 + 0.08 * Math.sin(ms / 220) }) },
+    flower: {
+      s: () => [...Array.from({ length: 5 }, (_, k) => { const a = -Math.PI / 2 + k * TAU / 5; return line(ovalPts(15 * Math.cos(a), -14 + 15 * Math.sin(a), 11, 11, a + Math.PI, 1, 16)); }),
+        line(ovalPts(0, -14, 7, 7), { fill: true }), curve([[0, -2], [3, 22], [0, 46]]), curve([[1, 30], [14, 20], [22, 26], [1, 34]], { fill: true })],
+      idle: ms => ({ rot: 0.08 * Math.sin(ms / 700) }),
+    },
+    key: {
+      s: () => [line(ovalPts(-26, 0, 16, 16), { fill: true }), line(ovalPts(-26, 0, 5, 5), { w: 0.7 }), line([[-10, 0], [44, 0]]), line([[30, 0], [30, 13]], { w: 0.9 }), line([[40, 0], [40, 10]], { w: 0.9 })],
+      idle: ms => ({ rot: 0.1 * Math.sin(ms / 500) }),
+    },
+    door: {
+      s: () => [line([[-26, 44], [-26, -44], [26, -44], [26, 44]]), line([[-26, 44], [-26, -44], [14, -36], [14, 48], [-26, 44]], { fill: true }), line(ovalPts(6, 4, 2.5, 2.5), { fill: true })],
+      idle: ms => ({ sx: 1 - 0.06 * Math.abs(Math.sin(ms / 900)) }),
+    },
+    plane: {
+      s: () => [line([[-42, -6], [28, -6], [44, 0], [28, 6], [-42, 6], [-42, -6]], { fill: true }), line([[-4, -6], [10, -34], [18, -34], [12, -6]]), line([[-4, 6], [10, 32], [18, 32], [12, 6]]),
+        line([[-42, -6], [-48, -24], [-38, -24], [-30, -6]])],
+      idle: ms => ({ dy: 3 * Math.sin(ms / 500), rot: 0.04 * Math.sin(ms / 700) }),
+    },
+    rocket: {
+      s: () => [curve([[0, -46], [-14, -26], [-14, 22], [14, 22], [14, -26], [0, -46]], { fill: true }), line(ovalPts(0, -10, 6, 6), { w: 0.8 }),
+        line([[-14, 6], [-26, 30], [-14, 22]], { w: 0.9 }), line([[14, 6], [26, 30], [14, 22]], { w: 0.9 })],
+      idle: ms => ({ dx: 0.8 * Math.sin(ms / 30), dy: -2 * Math.abs(Math.sin(ms / 400)) }),
+      // a flame flickering under it
+      more(ctx, ms) { const f = 36 + 8 * Math.abs(Math.sin(ms / 60)); ctx.beginPath(); ctx.moveTo(-8, 26); ctx.lineTo(0, f); ctx.lineTo(8, 26); ctx.stroke(); },
+    },
+    ring: {
+      s: () => [line(ovalPts(0, 12, 26, 26)), line([[-12, -16], [-6, -28], [6, -28], [12, -16], [0, -4], [-12, -16]], { fill: true }), line(sparklePts(26, -32, 8), { w: 0.7 })],
+      idle: ms => ({ rot: 0.06 * Math.sin(ms / 600) }),
+    },
+    cup: {
+      s: () => [line([[-26, -12], [-22, 36], [18, 36], [22, -12], [-26, -12]], { fill: true }), curve([[22, 0], [38, -2], [38, 20], [20, 24]], { w: 0.9 })],
+      // steam rising
+      more(ctx, ms) {
+        for (let j = 0; j < 3; j++) {
+          const ph = (ms / 1600 + j / 3) % 1, x = -12 + j * 12;
+          ctx.save(); ctx.globalAlpha *= Math.sin(ph * Math.PI); ctx.lineWidth = 2.4; ctx.beginPath();
+          for (let k = 0; k <= 6; k++) { const y = -18 - k * 4 - ph * 10, xx = x + 4 * Math.sin(k * 1.1 + ph * 6); k ? ctx.lineTo(xx, y) : ctx.moveTo(xx, y); }
+          ctx.stroke(); ctx.restore();
+        }
+      },
+    },
+    glass: {
+      s: () => [curve([[-20, -42], [-22, -14], [-12, 2], [0, 6], [12, 2], [22, -14], [20, -42]], { fill: true }), line([[-20, -42], [20, -42]], { w: 0.7 }),
+        line([[-21, -20], [21, -20]], { w: 0.7 }), line([[0, 6], [0, 36]]), line([[-16, 40], [16, 40]])],
+      idle: ms => ({ rot: 0.08 * Math.sin(ms / 450) }),
+    },
+    lips: {
+      s: () => [curve([[-42, 0], [-22, -16], [-8, -12], [0, -6], [8, -12], [22, -16], [42, 0], [22, 20], [0, 24], [-22, 20], [-42, 0]], { fill: true }),
+        curve([[-40, 0], [-14, 3], [0, 0], [14, 3], [40, 0]], { w: 0.7 })],
+      idle: ms => ({ sc: 1 + 0.06 * Math.pow(Math.max(0, Math.sin(ms / 400)), 4) }),
+    },
+    smile: {
+      s: () => [line(ovalPts(0, 0, 40, 40), { fill: true }), line([[-13, -16], [-13, -6]]), line([[13, -16], [13, -6]]), curve([[-22, 8], [-12, 22], [12, 22], [22, 8]])],
+      idle: ms => ({ rot: 0.08 * Math.sin(ms / 350) }),
+    },
+    zzz: {
+      s: () => [[-22, 24, 14], [0, 2, 20], [26, -24, 26]].map(([x, y, z]) => line([[x - z / 2, y - z / 2], [x + z / 2, y - z / 2], [x - z / 2, y + z / 2], [x + z / 2, y + z / 2]])),
+      idle: ms => ({ dy: -4 * Math.sin(ms / 800), dx: 2 * Math.sin(ms / 600) }),
+    },
+    cat: {
+      s: () => [line(ovalPts(0, 8, 32, 28, -Math.PI / 2, 1), { fill: true }), line([[-28, -6], [-24, -36], [-8, -19]], { fill: true }), line([[28, -6], [24, -36], [8, -19]], { fill: true }),
+        line(ovalPts(-11, 2, 3, 4), { fill: true }), line(ovalPts(11, 2, 3, 4), { fill: true }), line([[-4, 14], [0, 18], [4, 14]], { w: 0.7 }),
+        line([[-14, 16], [-40, 12]], { w: 0.6 }), line([[-14, 20], [-40, 24]], { w: 0.6 }), line([[14, 16], [40, 12]], { w: 0.6 }), line([[14, 20], [40, 24]], { w: 0.6 })],
+      idle: ms => ({ sy: blink(ms + 900) < 1 ? 0.97 : 1, rot: 0.05 * Math.sin(ms / 800) }),
+    },
+    butterfly: {
+      s: () => [curve([[0, -4], [-20, -36], [-46, -26], [-30, 0], [0, -4]], { fill: true }), curve([[0, -4], [20, -36], [46, -26], [30, 0], [0, -4]], { fill: true }),
+        curve([[0, 2], [-26, 6], [-28, 32], [0, 8]], { fill: true }), curve([[0, 2], [26, 6], [28, 32], [0, 8]], { fill: true }), line([[0, -16], [0, 22]]),
+        curve([[0, -16], [-6, -30], [-12, -36]], { w: 0.6 }), curve([[0, -16], [6, -30], [12, -36]], { w: 0.6 })],
+      idle: ms => ({ sx: 1 - 0.4 * Math.abs(Math.sin(ms / 160)), dy: 3 * Math.sin(ms / 600) }),
+    },
+    camera: {
+      s: () => [line([[-44, -22], [44, -22], [44, 32], [-44, 32], [-44, -22]], { fill: true }), line([[-16, -22], [-10, -34], [10, -34], [16, -22]]),
+        line(ovalPts(0, 5, 17, 17)), line(ovalPts(0, 5, 6, 6), { w: 0.7 }), line([[28, -12], [36, -12]], { w: 0.8 })],
+      // a flash now and then
+      more(ctx, ms) { const t = ms % 2600; if (t < 160) { ctx.save(); ctx.globalAlpha *= 1 - t / 160; ctx.lineWidth = 2.6; for (let k = 0; k < 6; k++) { const a = k * TAU / 6; ctx.beginPath(); ctx.moveTo(32 + 8 * Math.cos(a), -38 + 8 * Math.sin(a)); ctx.lineTo(32 + 16 * Math.cos(a), -38 + 16 * Math.sin(a)); ctx.stroke(); } ctx.restore(); } },
+    },
+    train: {
+      s: () => [line([[-44, -12], [30, -12], [30, 24], [-44, 24], [-44, -12]], { fill: true }), line([[8, -12], [8, -36], [30, -36], [30, -12]]), line([[-32, -12], [-32, -30], [-22, -30], [-22, -12]]),
+        line(ovalPts(-30, 30, 8, 8), { fill: true }), line(ovalPts(-4, 30, 8, 8), { fill: true }), line(ovalPts(20, 30, 8, 8), { fill: true })],
+      idle: ms => ({ dy: -1.2 * Math.abs(Math.sin(ms / 120)) }),
+      // smoke puffs from the chimney
+      more(ctx, ms) { for (let j = 0; j < 3; j++) { const ph = (ms / 1400 + j / 3) % 1; ctx.save(); ctx.globalAlpha *= 1 - ph; ctx.lineWidth = 2.4; ctx.beginPath(); ctx.arc(-27 - ph * 14, -36 - ph * 14, 3 + ph * 6, 0, TAU); ctx.stroke(); ctx.restore(); } },
+    },
+    city: {
+      s: () => [line([[-48, 40], [-48, -4], [-32, -4], [-32, -24], [-18, -24], [-18, 10], [-6, 10], [-6, -40], [10, -40], [10, -6], [22, -6], [22, -22], [36, -22], [36, 4], [48, 4], [48, 40], [-48, 40]], { fill: true }),
+        ...[[-26, -14], [-26, 2], [2, -30], [2, -16], [2, -2], [28, -12], [28, 2]].map(([x, y]) => line([[x - 2, y], [x + 2, y]], { w: 0.8 }))],
+    },
+    mirror: {
+      s: () => [line(ovalPts(0, -8, 26, 34), { fill: true }), line([[0, 26], [0, 46]]), line([[-12, -26], [-18, -12]], { w: 0.7 }), line([[-6, -32], [-9, -26]], { w: 0.6 })],
+      idle: ms => ({ rot: 0.06 * Math.sin(ms / 700) }),
+    },
+    up: { s: () => [line([[0, 42], [0, -40]]), line(headPts(0, -42, -Math.PI / 2, 22))], idle: ms => ({ dy: -6 * Math.abs(Math.sin(ms / 300)) }) },
+    down: { s: () => [line([[0, -42], [0, 40]]), line(headPts(0, 42, Math.PI / 2, 22))], idle: ms => ({ dy: 6 * Math.abs(Math.sin(ms / 300)) }) },
+    back: {
+      s: () => [curve([[30, 40], [30, -4], ...ovalPts(8, -6, 22, 22, 0, -0.5, 10).slice(1), [-14, 18]]), line(headPts(-14, 22, Math.PI / 2, 16))],
+      idle: ms => ({ rot: 0.08 * Math.sin(ms / 400) }),
+    },
+    away: { s: () => [curve([[-44, 10], [-20, -4], [6, 6], [36, -4]]), line(headPts(40, -5, -0.3, 18))], idle: ms => ({ dx: 6 * Math.abs(Math.sin(ms / 300)) }) },
+  };
+  const ARROWS = new Set(["up", "down", "back", "away"]);
+  // Which words get which picture (a trailing * matches any ending).
+  // Which words get which picture (a trailing * matches any ending): English, then Polish (its words take many
+  // endings, so mostly stems; none that start other common words: ŚPIEW* before ŚPI, no ZABI* for ZABIERAĆ).
+  const DOODLE_WORDS = {
+    heart: "love, lover*, loving, loved, heart, hearts, kocha*, kocham, miłoś*, serc*, zakocha*",
+    broken: "broken, heartbreak*, heartbroken, złaman*",
+    flame: "fire, fires, burn*, flame*, blaze*, hot, ogień, ognia, ogniu, ogniem, płon*, gorąc*",
+    snow: "ice, icy, cold, freez*, frozen, snow*, winter, śnieg*, zima, zimą, zimno, zimny, zimna, mróz, mroz*, lód, lodu",
+    star: "star, stars, wish*, gwiazd*",
+    dream: "dream*, daydream*, marzeni*, marzę, marzyć, marzysz, marzy, marzył*, sen, sny, snu, śnię, śnisz, śnić",
+    moon: "moon, moonlight, night, nights, tonight, noc, nocy, nocą, noce, księżyc*",
+    sun: "sun, sunshine, sunlight, summer, sunny, daylight, słońc*, lato, latem",
+    rain: "rain*, storm*, deszcz*, burz*, ulew*",
+    bolt: "thunder*, lightning, electric*, piorun*, błyskawic*, grzmot*",
+    tear: "tears, tear, cry, cries, crying, cried, łzy, łza, łzami, łez, płacz*, płak*",
+    coin: "money, cash, rich, dollar*, paid, pay, pieniądz*, pieniędz*, kasa, kasy, kasę, kasą, hajs*, bogat*",
+    diamond: "diamond*, diament*, brylant*",
+    crown: "king, kings, queen*, crown*, król, króla, królem, królow*, korona, koronę",
+    note: "song, songs, sing, singing, sang, music, melody, radio, dance, dancing, piosenk*, śpiew*, muzyk*, tańcz*, taniec, tańca",
+    phone: "phone*, call, calling, called, text, texting, telefon*, dzwoni*, dzwoń",
+    car: "car, cars, drive, driving, drove, ride, riding, samochod*, samochód, auto, autem, jedziemy, jadę, jedź, jechać",
+    house: "home, house, dom, domu, domem, domy, domach, domów",
+    wave: "ocean*, sea, wave*, water, morze, morza, morzu, morzem, fala, fale, falami, woda, wody, wodzie, wodę",
+    bird: "fly, flying, wings, bird*, lecę, lecimy, lecieć, latać, latam, frunąć, skrzydł*, ptak*, ptasz*",
+    eye: "eye, eyes, oczy, oczu, oczami, oko",
+    infinity: "forever, infinite*, eternal*, wieczno*, wiecznie, nieskończon*",
+    grave: "dead, die, dying, died, grave*, kill*, śmierć, śmierci, umrze*, umiera*, umarł*, zabij*, zabić, zabił*, grób, grobu",
+    sparkles: "glow*, sparkl*, shine*, shining, glitter*, shimmer*, twinkl*, bright*, gold*, blask*, lśni*, złot*, świeci, świecisz, błyszcz*",
+    flower: "rose, roses, flower*, bloom*, róża, róże, róży, różę, kwiat*",
+    key: "key, keys, klucz*",
+    door: "door, doors, drzwi",
+    plane: "plane, planes, airplane*, jet, jets, flight*, samolot*",
+    rocket: "rocket*, space, spaceship*, galax*, planet*, universe, rakiet*, kosmos*, kosmicz*, galakty*, wszechświat*",
+    ring: "ring, rings, wedding*, marry, married, pierścion*, obrączk*, ślub*",
+    cup: "coffee, tea, kawa, kawy, kawę, kawka, kawkę, herbat*",
+    glass: "wine, champagne, drink*, drunk, cheers, bottle*, wino, winem, szampan*, pijan*, pijemy, piję, pić, napij*, wódk*",
+    lips: "kiss*, lips, usta, ust, ustami, całuj*, całus*, pocałun*, pocałuj*",
+    smile: "smile*, smiling, happy, laugh*, uśmiech*, szczęśliw*, śmiej*, śmiech*",
+    zzz: "sleep, sleeping, slept, asleep, sleepless, tired, spać, śpię, śpisz, śpi, śpimy, zasn*, zmęczon*, bezsenn*",
+    cat: "cat, cats, kitten*, kitty, kot, kota, koty, kotek, kotku",
+    butterfly: "butterfl*, motyl*",
+    camera: "camera*, photo, photos, photograph*, picture, pictures, zdjęci*, aparat*, fotk*, fotograf*",
+    train: "train, trains, station, pociąg*",
+    city: "city, cities, town, downtown, streets, miast*, mieście, ulic*",
+    mirror: "mirror*, reflection*, lustr*, odbici*",
+    up: "up, rise, rising, high, higher, above, wysoko, wyżej",
+    down: "down, fall, falling, fell, low, lower, below, spadam, spadać, spada*, nisko, upad*",
+    back: "back, again, return*, rewind, wracam, wróć, wracaj*, wrócę, wrócić, powrót*, znowu, znów",
+    away: "away, leave, leaving, gone, run, running, runaway, uciekam, uciekać, uciekn*, odejdź, odchodz*, odszed*, odeszł*",
+  };
+  const dwExact = new Map(), dwPrefix = [];
+  for (const [kind, list] of Object.entries(DOODLE_WORDS)) for (const raw of list.split(",")) {
+    const w = norm(raw);
+    if (/\*\s*$/.test(raw)) dwPrefix.push([w, kind]); else dwExact.set(w, kind);
+  }
+  dwPrefix.sort((a, b) => b[0].length - a[0].length);
+  const doodleOf = w => dwExact.get(w) || (dwPrefix.find(([p]) => w.startsWith(p)) || [])[1] || null;
+
+  // Props: pictures that read the words. A weekday (a calendar with its day circled and an arrow to it), "weekend"
+  // (Saturday and Sunday), a month (its page, a day circled), a time ("3 a.m.", "3am", "3:30 pm", "three o'clock",
+  // "midnight", "noon": a clock whose hands spin round to it). With night words in the block, a moon beside them.
+  const WEEKDAYS = ["MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY"];
+  // (no March or May: more often a verb than a month)
+  const MONTHS = ["JANUARY", "FEBRUARY", "", "APRIL", "", "JUNE", "JULY", "AUGUST", "SEPTEMBER", "OCTOBER", "NOVEMBER", "DECEMBER"];
+  const NUMBERS = ["ONE", "TWO", "THREE", "FOUR", "FIVE", "SIX", "SEVEN", "EIGHT", "NINE", "TEN", "ELEVEN", "TWELVE"];
+  const NIGHTISH = new Set(["NIGHT", "NIGHTS", "TONIGHT", "LATE", "MIDNIGHT", "MOON", "MOONLIGHT", "DARK", "NOC", "NOCY", "NOCĄ", "KSIĘŻYC", "CIEMNO", "CIEMNOŚĆ"]);
+  // Polish days and months, as sung (a day after "w" or "we" takes another ending: w piątek, we wtorek, w sobotę), each
+  // with its name to write on the calendar (the first); the calendar's initials in Polish then.
+  const PL_DAYS = ["PONIEDZIAŁEK PONIEDZIAŁKU PONIEDZIAŁKI", "WTOREK WTORKU WTORKI", "ŚRODA ŚRODĘ ŚRODY ŚRODZIE", "CZWARTEK CZWARTKU CZWARTKI",
+    "PIĄTEK PIĄTKU PIĄTKI", "SOBOTA SOBOTĘ SOBOTY SOBOCIE", "NIEDZIELA NIEDZIELĘ NIEDZIELI NIEDZIELE"].map(x => x.split(" "));
+  const PL_MONTHS = ["STYCZEŃ STYCZNIA STYCZNIU", "LUTY LUTEGO LUTYM", "MARZEC MARCA MARCU", "KWIECIEŃ KWIETNIA KWIETNIU", "MAJ MAJA MAJU",
+    "CZERWIEC CZERWCA CZERWCU", "LIPIEC LIPCA LIPCU", "SIERPIEŃ SIERPNIA SIERPNIU", "WRZESIEŃ WRZEŚNIA WRZEŚNIU", "PAŹDZIERNIK PAŹDZIERNIKA PAŹDZIERNIKU",
+    "LISTOPAD LISTOPADA LISTOPADZIE", "GRUDZIEŃ GRUDNIA GRUDNIU"].map(x => x.split(" "));
+  function timeAt(N, toks, i) {
+    const w = N[i], nx = N[i + 1] || "";
+    if (w === "MIDNIGHT") return { h: 12, m: 0, label: "12:00", night: true };
+    if (w === "NOON") return { h: 12, m: 0, label: "12:00", night: false };
+    let h, m = 0, ap = "", own = false;
+    const d = /^(\d{1,2})(\d{2})?(AM|PM)?$/.exec(w);
+    if (d) {
+      h = +d[1]; ap = d[3] || "";
+      if (d[2]) { if (!toks[i].w.includes(":")) return null; m = +d[2]; own = true; }
+    } else if (NUMBERS.includes(w)) h = NUMBERS.indexOf(w) + 1;
+    else return null;
+    if (!ap && !toks[i].brk && (nx === "AM" || nx === "PM")) ap = nx; // (not "the one, am I")
+    const oclock = !toks[i].brk && nx === "OCLOCK";
+    if (!ap && !oclock && !own) return null;
+    if (m > 59 || h > (ap ? 12 : 23) || (ap && h < 1)) return null;
+    const night = ap === "AM" ? h < 5 || h === 12 : ap === "PM" ? h >= 8 && h < 12 : h >= 20 || h < 5;
+    const label = oclock && !ap ? `${h} o'clock` : `${h}:${String(m).padStart(2, "0")}${ap ? " " + ap : ""}`;
+    return { h, m, label, night };
+  }
+  // A block's words -> what could be drawn: [{ i (the word), kind, prio (props 3, pictures 2, arrows 1), ... }].
+  function doodlesIn(toks) {
+    const N = toks.map(t => norm(t.w)), out = [];
+    const night = N.some(w => NIGHTISH.has(w));
+    N.forEach((w, i) => {
+      const wd = WEEKDAYS.findIndex(x => w === x || w === x + "S");
+      if (wd >= 0) return out.push({ i, kind: "cal", days: [wd], label: WEEKDAYS[wd], night, prio: 3 });
+      const pd = PL_DAYS.findIndex(x => x.includes(w));
+      if (pd >= 0) return out.push({ i, kind: "cal", days: [pd], label: PL_DAYS[pd][0], night, prio: 3, pl: true });
+      const pm = PL_MONTHS.findIndex(x => x.includes(w));
+      if (pm >= 0) return out.push({ i, kind: "cal", days: [], label: PL_MONTHS[pm][0], night, prio: 3, pl: true });
+      if (w.startsWith("WEEKEND")) return out.push({ i, kind: "cal", days: [5, 6], label: "WEEKEND", night, prio: 3 });
+      const mo = w ? MONTHS.indexOf(w) : -1;
+      if (mo >= 0) return out.push({ i, kind: "cal", days: [], label: MONTHS[mo], night, prio: 3 });
+      const tm = timeAt(N, toks, i);
+      if (tm) return out.push({ i, kind: "clock", ...tm, night: tm.night || night, prio: 3 });
+      const k = doodleOf(w);
+      if (k) out.push({ i, kind: k, prio: ARROWS.has(k) ? 1 : 2 });
+    });
+    return out;
+  }
+  const HAND = `"Ink Free", "Segoe Print", "Comic Sans MS", cursive`, MARK = "#FF4F5E";
+  const CAL_X = c => -39 + 13 * c;
+  // A prop's strokes (made once per doodle: they depend on its day, its time).
+  function propStrokes(d) {
+    const out = [];
+    if (d.kind === "cal") {
+      out.push(line([[-46, -34], [46, -34], [46, 44], [-46, 44], [-46, -34]], { fill: true }), line([[-46, -14], [46, -14]], { w: 0.8 }),
+        line([[-26, -44], [-26, -26]], { w: 1.2 }), line([[26, -44], [26, -26]], { w: 1.2 }));
+      for (const y of [16, 30]) for (let c = 0; c < 7; c++) out.push(line([[CAL_X(c) - 0.8, y], [CAL_X(c) + 0.8, y]], { w: 0.75 }));
+      if (d.night) out.push(line(moved(MOON, 44, -50, 0.26), { fill: true }));
+      // the day circled (a month: a day of it, by the seed), then the arrow to it
+      let tx, ty;
+      if (d.days.length) {
+        for (const c of d.days) out.push(line(ovalPts(CAL_X(c), 14, 8.5, 22, -1.9, 1.12), { w: 1.1, mark: true }));
+        tx = CAL_X(d.days[0]); ty = 40;
+      } else {
+        const c = d.seed % 7, y = d.seed % 2 ? 16 : 30;
+        out.push(line(ovalPts(CAL_X(c), y, 7.5, 7.5, -1.9, 1.15), { w: 1.1, mark: true }));
+        tx = CAL_X(c); ty = y + 10;
+      }
+      const dir = tx > 0 ? -1 : 1, from = [tx + dir * 30, 68];
+      const arc = bez(from, [from[0], 54], [tx + dir * 12, ty + 12], [tx + dir * 2, ty]);
+      const [a, b] = arc.slice(-2);
+      out.push(line(arc, { w: 1.1, mark: true }), line(headPts(b[0], b[1], Math.atan2(b[1] - a[1], b[0] - a[0]), 11), { w: 1.1, mark: true }));
+    } else if (d.kind === "clock") {
+      out.push(line(ovalPts(0, 0, 40, 40), { fill: true }));
+      for (let k = 0; k < 12; k++) { const a = k * TAU / 12, r0 = k % 3 ? 34 : 30; out.push(line([[r0 * Math.cos(a), r0 * Math.sin(a)], [38 * Math.cos(a), 38 * Math.sin(a)]], { w: k % 3 ? 0.6 : 0.9 })); }
+      if (d.night) out.push(line(moved(MOON, 42, -44, 0.26), { fill: true }));
+    }
+    return out;
+  }
+  // How much room each takes round its middle (units): [left, top, right, bottom].
+  const EXT = { cal: [-50, -62, 56, 72], clock: [-50, -56, 54, 66], car: [-70, -50, 50, 50] }, EXT_ICON = [-50, -50, 50, 50];
+  const doodleExt = kind => EXT[kind] || EXT_ICON;
+
+  // A doodle `d` ({ kind, x, y, k: px per unit, rot, t (when its word is sung), seed, color, ... }) at `ms`, gone
+  // by `t1`; (ox, oy): how far the block has moved (a shake); fade: how much shows (the music's moves).
+  function drawDoodle(ctx, d, ms, t1, ox = 0, oy = 0, fade = 1) {
+    const age = ms - d.t;
+    if (age < 0 || ms >= t1) return;
+    const prop = d.kind === "cal" || d.kind === "clock", def = DOODLES[d.kind] || {};
+    const strokes = d.strokes ??= prop ? propStrokes(d) : def.s();
+    const total = d.total ??= strokes.reduce((a, s) => a + s.len, 0);
+    // (drawn in by the time 45% of its time on screen has gone)
+    const dur = Math.max(300, Math.min(prop ? 1300 : 750, 0.45 * (t1 - d.t))), p = clamp01(age / dur);
+    const idle = (def.idle && def.idle(ms + d.seed % 5000)) || {};
+    const m = ctx.getTransform(), dev = Math.hypot(m.a, m.b) * d.k;
+    ctx.save();
+    ctx.globalAlpha *= fade * Math.min(1, age / 120, (t1 - ms) / 280);
+    ctx.translate(d.x + ox, d.y + oy);
+    ctx.rotate(d.rot + (idle.rot || 0));
+    ctx.scale(d.k * (0.7 + 0.3 * easeBack(age / 280)) * (idle.sc ?? 1), d.k * (0.7 + 0.3 * easeBack(age / 280)) * (idle.sc ?? 1));
+    if (idle.sx != null || idle.sy != null) { const py = idle.oy || 0; ctx.translate(0, py); ctx.scale(idle.sx ?? 1, idle.sy ?? 1); ctx.translate(0, -py); }
+    ctx.translate(idle.dx || 0, idle.dy || 0);
+    ctx.lineCap = ctx.lineJoin = "round"; ctx.setLineDash([]);
+    ctx.strokeStyle = ctx.fillStyle = d.color;
+    ctx.shadowColor = "rgba(0,0,0,0.55)"; ctx.shadowBlur = 5 * dev;
+    // drawn frame by frame: the wobble changes 7 times a second
+    const boil = Math.floor(ms / 140), wob = (i, k) => 0.8 * Math.sin(i * 0.9 + (boil + d.seed % 97) * (k ? 3.1 : 1.7) + k);
+    let left = p * total;
+    for (const s of strokes) {
+      if (left <= 0) break;
+      const upto = Math.min(s.len, left);
+      left -= s.len;
+      ctx.lineWidth = 4.6 * s.w;
+      ctx.strokeStyle = ctx.fillStyle = s.mark ? MARK : d.color;
+      ctx.beginPath();
+      let run = 0;
+      for (let i = 0; i < s.p.length; i++) {
+        const [x, y] = s.p[i];
+        if (i) { const [px, py] = s.p[i - 1], seg = Math.hypot(x - px, y - py); if (run + seg > upto) { const f = (upto - run) / seg; ctx.lineTo(px + (x - px) * f + wob(i, 0), py + (y - py) * f + wob(i, 1)); break; } run += seg; }
+        i ? ctx.lineTo(x + wob(i, 0), y + wob(i, 1)) : ctx.moveTo(x + wob(i, 0), y + wob(i, 1));
+      }
+      ctx.stroke();
+      if (s.fill && p >= 1) {
+        ctx.save(); ctx.shadowBlur = 0; ctx.globalAlpha *= 0.22 * clamp01((age - dur) / 300); ctx.fill(); ctx.restore();
+      }
+    }
+    ctx.shadowBlur = 3 * dev; ctx.strokeStyle = ctx.fillStyle = d.color;
+    if (def.more && p >= 1) { ctx.lineWidth = 3.4; def.more(ctx, ms + d.seed % 5000); }
+    if (d.kind === "cal") {
+      ctx.globalAlpha *= clamp01((p - 0.3) / 0.25);
+      ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.font = `bold 15px ${HAND}`;
+      const w = ctx.measureText(d.label).width;
+      if (w > 84) ctx.font = `bold ${Math.floor(15 * 84 / w)}px ${HAND}`;
+      ctx.fillText(d.label, 0, -24);
+      ctx.font = `10px ${HAND}`;
+      (d.pl ? "PWŚCPSN" : "MTWTFSS").split("").forEach((ch, c) => ctx.fillText(ch, CAL_X(c), 2));
+    } else if (d.kind === "clock") {
+      // the hands spin round to the time sung, then tick
+      const e = easeBack(clamp01((age - 250) / 1300)), tick = Math.floor(ms / 1000) % 60;
+      const ha = ((d.h % 12) + d.m / 60) / 12 * TAU - Math.PI / 2 - (1 - e) * TAU / 4;
+      const ma = d.m / 60 * TAU - Math.PI / 2 - (1 - e) * TAU * 2;
+      const sa = tick / 60 * TAU - Math.PI / 2;
+      ctx.globalAlpha *= clamp01(age / 400);
+      ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(20 * Math.cos(ha), 20 * Math.sin(ha)); ctx.stroke();
+      ctx.lineWidth = 3.4; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(31 * Math.cos(ma), 31 * Math.sin(ma)); ctx.stroke();
+      if (p >= 1) { ctx.lineWidth = 1.4; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(33 * Math.cos(sa), 33 * Math.sin(sa)); ctx.stroke(); }
+      ctx.beginPath(); ctx.arc(0, 0, 3.5, 0, TAU); ctx.fill();
+      ctx.globalAlpha *= clamp01((p - 0.5) / 0.3);
+      ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.font = `bold 14px ${HAND}`;
+      ctx.fillText(d.label, 0, 56);
+    }
+    ctx.restore();
+  }
+
+  // What a block can draw: its doodles, props first, then pictures, then arrows (the commonest words), a kind once (a
+  // broken heart says "heart" already), at most `most`.
+  // ok: the kinds the song still lets it draw (pictureBudget), or null for any.
+  function doodlePick(toks, most, ok = null) {
+    const found = doodlesIn(toks).filter(f => !ok || ok.has(f.kind)), seen = new Set();
+    if (found.some(f => f.kind === "broken")) seen.add("heart");
+    return found.sort((a, b) => b.prio - a.prio || a.i - b.i).filter(f => !seen.has(f.kind) && seen.add(f.kind)).slice(0, most);
+  }
+  // A doodle as an item of a style's layout (`pic`): its ink is its box, so the engine's fit keeps it in the area as it
+  // does the words; it comes in with its word and is drawn by the style's paint (paintPic). size: px for 100 units.
+  const picItem = (f, word, cx, cy, size, rnd, px) => ({ word, text: "", cx, cy, px, rot: (rnd() - 0.5) * 0.25, tinted: true,
+    pic: { ...f, x: 0, y: 0, k: size / 100, rot: 0, seed: Math.floor(rnd() * 1e6) } });
+  // (lettersOnly's pass, for a glow or a ghost of the letters: it puts fillText on the context itself; no pictures or pen
+  // marks in it)
+  const lettersPass = ctx => Object.prototype.hasOwnProperty.call(ctx, "fillText");
+  function paintPic(ctx, it, look, color, st) {
+    if (lettersPass(ctx)) return;
+    const d = it.pic;
+    d.t = it.t;
+    // in the line's tint, lighter (a thin line in the tint itself reads as dim), or its keyword's colour
+    d.color = look.plain && it.tinted && isHex(st.colors.accent) ? mixHex(st.colors.accent, WHITE, 0.3) : isHex(color) ? color : WHITE;
+    // (gone with the block: in a music break it stays as long as the words do)
+    drawDoodle(ctx, d, look.now ?? it.t, st.brk ? Math.max(st.t1, st.brk.be) : st.t1);
+  }
+  // A pen mark under or round a word (Notebook's), drawn on once it is written: a wavy underline in the tint, or a loop
+  // round it in the marker's red.
+  function scribble(ctx, it, look, st) {
+    if (lettersPass(ctx)) return;
+    const p = clamp01(((look.now ?? it.t) - it.t - 280) / 380);
+    if (p <= 0) return;
+    const [l, t, r, b] = it.ink, px = it.px, ph = (it.word || 0) * 1.7;
+    const pts = it.mark === "circle" ? ovalPts((l + r) / 2, (t + b) / 2, (r - l) / 2 + px * 0.22, (b - t) / 2 + px * 0.2, -2.2, 1.1, 40)
+      : Array.from({ length: 17 }, (_, i) => [l - px * 0.05 + (r - l + px * 0.1) * i / 16, b + px * 0.14 + px * 0.03 * Math.sin(i * 1.3 + ph)]);
+    const upto = p * (pts.length - 1), n = Math.floor(upto);
+    ctx.save();
+    ctx.lineCap = ctx.lineJoin = "round"; ctx.setLineDash([]);
+    ctx.strokeStyle = it.mark === "circle" ? MARK : isHex(st.colors.accent) ? mixHex(st.colors.accent, WHITE, 0.25) : WHITE;
+    ctx.lineWidth = px * 0.05; ctx.shadowColor = "rgba(0,0,0,0.5)"; ctx.shadowBlur = px * 0.08; ctx.shadowOffsetY = 0;
+    ctx.beginPath(); ctx.moveTo(...pts[0]);
+    for (let i = 1; i <= n; i++) ctx.lineTo(...pts[i]);
+    if (n < pts.length - 1) { const [x0, y0] = pts[n], [x1, y1] = pts[n + 1], f = upto - n; ctx.lineTo(x0 + (x1 - x0) * f, y0 + (y1 - y0) * f); }
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Notebook: the line handwritten in lower case, as notes on a page: rows from the left, each word a little off the
+  // line and turned, written on from the left. The words it has a picture for (doodlePick: two, one in a line under 4
+  // words) get it drawn in the margin beside their row as they are sung (the margin nearer the word, the other if the
+  // first picture has it), the word underlined to tie them; a line without one gets the word that stands out (shouted, the hook, else
+  // its longest) underlined or circled, most of the time. Leans to blocks with pictures (`doodle`: leanOf, castOf).
+  styles.notebook = {
+    kind: "line", energy: "calm", most: 14, font: HAND, beatHollow: false, doodle: true,
+    layout(L) {
+      const n = L.words.length, rows = L.rowsOf(0, n, 3, 15).map(r => ({ ...r, f: 1 }));
+      const items = L.placeRows(rows, L.base, "left");
+      // lower case, packed again along each row (narrower than the capitals placeRows measured)
+      const byRow = new Map();
+      for (const it of items) (byRow.get(it.row) || byRow.set(it.row, []).get(it.row)).push(it);
+      for (const row of byRow.values()) {
+        let x = Math.min(...row.map(it => it.cx - it.w / 2));
+        for (const it of row) {
+          it.key = it.text; it.text = it.text.toLocaleLowerCase();
+          const w = L.width(it.text, it.px, it.font, it.weight), cx = x + w / 2;
+          it.cy += (cx - it.cx) * Math.tan(it.rot || 0); // (a tag row keeps its slope)
+          it.cx = cx; it.w = w;
+          x += w + L.width(" ", it.px, it.font, it.weight);
+        }
+      }
+      for (const it of items) { it.rot = (it.rot || 0) + (L.rnd() - 0.5) * 5 * DEG; it.cy += (L.rnd() - 0.5) * it.px * 0.1; it.color = "main"; }
+      const x0 = Math.min(...items.map(it => it.cx - it.w / 2)), x1 = Math.max(...items.map(it => it.cx + it.w / 2));
+      const picks = doodlePick(L.marks, n >= 4 ? 2 : 1, L.kinds).filter(f => items.some(it => it.word === f.i));
+      const sides = [];
+      picks.forEach(f => {
+        const it = items.find(x => x.word === f.i), prop = f.kind === "cal" || f.kind === "clock";
+        const size = it.px * (prop ? 2.1 : 1.45), e = doodleExt(f.kind), kk = size / 100;
+        // the margin nearer its word, unless the other picture has it
+        let right = it.cx >= (x0 + x1) / 2;
+        if (sides.includes(right)) right = !right;
+        sides.push(right);
+        const cx = right ? x1 + it.px * 0.35 - e[0] * kk : x0 - it.px * 0.35 - e[2] * kk;
+        items.push(picItem(f, f.i, cx, it.cy - (e[1] + e[3]) / 2 * kk, size, L.rnd, it.px));
+        it.mark = "under";
+      });
+      if (!picks.length && n >= 2 && L.rnd() < 0.75) {
+        let best = -1, most = 0;
+        for (let i = 0; i < n; i++) {
+          const tk = L.marks[i], s = tk.aside ? 0 : (tk.bang ? 100 : 0) + (tk.hook ? 50 : 0) + (L.words[i].length >= 3 ? L.words[i].length : 0);
+          if (s > most) { most = s; best = i; }
+        }
+        const it = items.find(x => x.word === best);
+        if (it) it.mark = L.marks[best].bang || L.rnd() < 0.4 ? "circle" : "under";
+      }
+      return { items, tilt: (L.rnd() - 0.5) * 5 * DEG, zoom: 0.025 };
+    },
+    animate(it, ms) {
+      const age = ms - it.t;
+      if (age < 0) return null;
+      if (it.pic) return { now: ms, pad: it.pic.k * 14 };
+      return { now: ms, reveal: easeOut(age / 320), alpha: Math.min(1, age / 60), pad: it.px * 0.45 };
+    },
+    paint(ctx, it, look, color, st) {
+      if (it.pic) return paintPic(ctx, it, look, color, st);
+      const [l] = it.ink;
+      ctx.save();
+      if (look.reveal < 1) { ctx.beginPath(); ctx.rect(l - it.px, -it.px * 2, (it.ink[2] - l + it.px) * look.reveal + it.px * 0.1, it.px * 4); ctx.clip(); }
+      heavy(ctx, look, color, it.text);
+      ctx.fillStyle = ctx.strokeStyle = color; ctx.lineWidth = it.px * 0.025; ctx.lineJoin = "round";
+      ctx.fillText(it.text, 0, 0); ctx.strokeText(it.text, 0, 0);
+      ctx.restore();
+      if (it.mark) scribble(ctx, it, look, st);
+    },
+  };
+
+  // Rebus: the line as a picture puzzle. The words it has a picture for (the block's first two kinds, doodlePick; up
+  // to 4 words) are drawn instead of written, big, in the tint, each with its word small under it (a calendar or a
+  // clock says it itself, and a clock takes the "a.m." after its number); the other words in a heavy rounded sans
+  // around them, popping in as they are sung. Only for a block with a picture (`needs`: 2, a prop or a picture, not
+  // an arrow alone), and only now and then: a `guest` isn't dealt like the other styles, planOf's guestPass gives it
+  // a block it suits at times, so it stays a moment and not a habit.
+  styles.rebus = {
+    // (roomy: where its pictures leave the words small in a flat or small area, the block goes to another style)
+    kind: "line", energy: "mid", most: 12, needs: 2, guest: true, roomy: true, font: ROUND, weight: "bold", beatHollow: false,
+    layout(L) {
+      const n = L.words.length, px = L.base * 1.05, N = L.words.map(norm);
+      const kinds = new Set(doodlePick(L.marks, 2, L.kinds).map(f => f.kind));
+      const pics = new Map(doodlesIn(L.marks).filter(f => kinds.has(f.kind)).slice(0, 4).map(f => [f.i, f]));
+      const hide = new Set();
+      for (const [i, f] of pics) if (f.kind === "clock" && /^\d+$|^[A-Z]+$/.test(N[i]) && !L.marks[i].brk && /^(AM|PM|OCLOCK)$/.test(N[i + 1] || "")) hide.add(i + 1);
+      const sp = L.width(" ", px), rows = [];
+      for (const r of L.rowsOf(0, n, 3, 14)) {
+        const us = [];
+        for (let i = r.from; i < r.to; i++) {
+          if (hide.has(i)) continue;
+          const f = pics.get(i);
+          if (f) {
+            const prop = f.kind === "cal" || f.kind === "clock", size = px * (prop ? 2.3 : 1.9), e = doodleExt(f.kind), k = size / 100;
+            const hh = (e[3] - e[1]) / 2 * k, lw = prop ? 0 : L.width(L.words[i], px * 0.34);
+            us.push({ i, f, size, e, k, hh, w: Math.max((e[2] - e[0]) * k, lw), up: hh, down: hh + (prop ? 0 : px * 0.5), gap: sp * 1.3 });
+          } else us.push({ i, w: L.width(L.words[i], px), up: px * 0.45, down: px * 0.45, gap: sp });
+        }
+        if (!us.length) continue;
+        rows.push({ us, w: us.reduce((a, u, j) => a + u.w + (j ? Math.max(u.gap, us[j - 1].gap) : 0), 0), up: Math.max(...us.map(u => u.up)), down: Math.max(...us.map(u => u.down)) });
+      }
+      const total = rows.reduce((a, r) => a + r.up + r.down, 0) + px * 0.12 * (rows.length - 1);
+      const items = [];
+      let y = -total / 2;
+      for (const r of rows) {
+        y += r.up;
+        let x = -r.w / 2;
+        r.us.forEach((u, j) => {
+          if (j) x += Math.max(u.gap, r.us[j - 1].gap);
+          const cx = x + u.w / 2;
+          if (u.f) {
+            items.push(picItem(u.f, u.i, cx - (u.e[0] + u.e[2]) / 2 * u.k, y - (u.e[1] + u.e[3]) / 2 * u.k, u.size, L.rnd, px));
+            if (u.down > u.hh) items.push({ word: u.i, text: L.words[u.i], cx, cy: y + u.hh + px * 0.25, px: px * 0.34, color: "accent", label: true });
+          } else items.push({ word: u.i, text: L.words[u.i], cx, cy: y, px, rot: (L.rnd() - 0.5) * 4 * DEG, color: "main" });
+          x += u.w;
+        });
+        y += r.down + px * 0.12;
+      }
+      return { items, tilt: (L.rnd() - 0.5) * 4 * DEG, zoom: 0.04 };
+    },
+    animate(it, ms) {
+      const age = ms - it.t;
+      if (age < 0) return null;
+      if (it.pic) return { now: ms, pad: it.pic.k * 14 };
+      if (it.label) { const a = age - 450; return a < 0 ? null : { alpha: Math.min(1, a / 200), dy: -(1 - easeOut(a / 260)) * it.px * 0.8, pad: it.px * 0.2 }; }
+      return { sc: 0.55 + 0.45 * easeBack(age / 260), alpha: Math.min(1, age / 70), pad: it.px * 0.12 };
+    },
+    paint(ctx, it, look, color, st) {
+      if (it.pic) return paintPic(ctx, it, look, color, st);
+      face(ctx, it, look, color);
+    },
+  };
+
+  // ---------------------------------------------------------------------------------------------------------------
   // The engine.
   // ---------------------------------------------------------------------------------------------------------------
 
@@ -2709,7 +3323,7 @@
     neon: { font: UI, weight: "600", glow: true, tint: 0.55 },
     outline: { font: UI, weight: "800", hollow: true },
     karaoke: { font: UI, weight: "700", sweep: true, tint: 0 },
-    western: { font: SLAB, weight: "bold", tint: 0.2 }, pendulum: { font: SLAB, weight: "bold", tint: 0.2 },
+    western: { font: SLAB, weight: "bold", tint: 0.2 },
     sticker: { font: ROUND, weight: "bold", band: true }, marker: { font: UI, weight: "700", band: true },
     drip: { font: UI, weight: "800", band: true }, ribbon: { font: UI, weight: "700", band: true, upper: true, track: 0.04 },
     manga: { font: HEAVY, weight: "italic 900", tint: 0.25 }, afterburn: { font: UI, weight: "italic 800", tint: 0.3 },
@@ -2813,7 +3427,7 @@
     const useAll = names.length ? names : Object.keys(styles).filter(n => BEAT || !BEAT_STYLES.has(n));
     let stencil;
     const mask = () => stencil ??= { canvas: new OffscreenCanvas(2048, 512) };
-    let use = useAll;
+    let use = useAll, deal = useAll;
     // "shape" (the default): the song decides (shapeOf, castOf); "line": a new style each line; "song": one per song.
     const SHAPE = useAll.length > 1 && o.mix !== "line" && o.mix !== "song";
     const meas = document.createElement("canvas").getContext("2d");
@@ -2883,7 +3497,7 @@
       if (song.lines !== keyLines) { keyLines = song.lines; songKey = soundKeyOf(song); }
       return songKey;
     };
-    const suits = (name, cu) => { const S = styles[name]; return (!S.cjk || cu.cjk) && (!S.most || cu.n <= S.most) && (!S.slow || cu.dur / Math.max(1, cu.n) >= S.slow); };
+    const suits = (name, cu) => { const S = styles[name]; return (!S.cjk || cu.cjk) && (!S.most || cu.n <= S.most) && (!S.slow || cu.dur / Math.max(1, cu.n) >= S.slow) && (!S.needs || (cu.doodle || 0) >= S.needs); };
     // How each part of a song plays: [beat (times the area's Beat), held words (times Held words)]. The verse holds
     // back, the chorus lifts, the bridge stands apart, the last chorus is the peak and the outro winds down. (Not the
     // size: most blocks fill the area, and the fit takes a bigger one back down to it.)
@@ -2921,6 +3535,7 @@
         let s = 2 - 1.5 * off;
         if (th && th.styles.includes(name)) s += off ? 0.4 : 1.2; // the theme leans within the energy, barely across it
         if (S.cjk) s += 2.5; // a style made for the song's script gets a part of the song
+        if (S.doodle) s += 2 * group.filter(cu => cu.doodle >= 2).length / m; // pictures, for a part with things to draw
         s += 1.2 * (lean[name] || 0); // the sound's family
         s += 1.65 * (P.personality?.lean[name] || 0);
         if (S.kind === "word") s += n <= 5 && per >= 300 ? 0.8 : n >= 8 ? -3 : -0.5;
@@ -2932,7 +3547,7 @@
         const group = chunks.filter(cu => cu.n && castRole(cu.role) === role);
         if (!group.length) continue;
         const rnd = random(hash(`${tag}\0${role}\0cast`));
-        const ranked = use.map(n => [n, score(n, role, group, rnd)]).sort((a, b) => b[1] - a[1]).map(x => x[0]);
+        const ranked = deal.map(n => [n, score(n, role, group, rnd)]).sort((a, b) => b[1] - a[1]).map(x => x[0]);
         const free = ranked.filter(n => !taken.has(n));
         const pool = (free.length ? free : ranked).slice(0, POOL[role]);
         if (!pool.some(n => styles[n].kind !== "word")) { // a style for the whole line, for long blocks
@@ -2945,7 +3560,7 @@
       const hands = {}, deals = {};
       let prev = null;
       chunks.forEach(cu => {
-        if (!cu.n) { cu.style = use[0]; return; } // nothing to show (a line of only punctuation)
+        if (!cu.n) { cu.style = deal[0]; return; } // nothing to show (a line of only punctuation)
         const role = cast[castRole(cu.role)] ? castRole(cu.role) : cast.verse ? "verse" : Object.keys(cast)[0], pool = cast[role];
         const ref = cu.ref != null ? chunks[cu.ref] : null;
         if (ref && castRole(ref.role) === castRole(cu.role) && suits(ref.style, cu)) { cu.style = prev = ref.style; return; }
@@ -2961,10 +3576,44 @@
         hand.forEach((n, k) => { const l = n !== prev && suits(n, cu) ? leanOf(styles[n], cu) : -Infinity; if (l > -2 && l > most) { most = l; i = k; } });
         if (i >= 0) { cu.style = hand.splice(i, 1)[0]; prev = cu.style; return; }
         cu.style = pool.find(n => n !== prev && suits(n, cu) && leanOf(styles[n], cu) > -2) || pool.find(n => suits(n, cu))
-          || use.filter(n => suits(n, cu)).sort((a, b) => leanOf(styles[b], cu) - leanOf(styles[a], cu))[0] || pool[0];
+          || deal.filter(n => suits(n, cu)).sort((a, b) => leanOf(styles[b], cu) - leanOf(styles[a], cu))[0] || pool[0];
         prev = cu.style;
       });
       return cast;
+    }
+    // A guest style (Rebus) isn't dealt like the others: now and then it takes a block it suits (one with a picture),
+    // 3 blocks or more after the last it took, most times for a prop (a calendar, a clock: 70%), less for a picture
+    // (45%); a chorus coming back takes it again where it had it. A moment, not a habit.
+    function guestPass(chunks, tag) {
+      const guests = use.filter(n => styles[n].guest);
+      if (!guests.length || deal === use) return;
+      let last = -9;
+      chunks.forEach((cu, c) => {
+        if (!cu.n) return;
+        const ref = cu.ref != null ? chunks[cu.ref] : null;
+        if (ref) { if (guests.includes(ref.style) && suits(ref.style, cu)) { cu.dealt = cu.style; cu.style = ref.style; last = c; } return; }
+        const g = guests.filter(n => suits(n, cu));
+        if (!g.length || c - last < 3) return;
+        const r = random(hash(`${tag}\0${cu.seed}\0guest`));
+        if (r() < (cu.doodle >= 3 ? 0.7 : 0.45)) { cu.dealt = cu.style; cu.style = g[Math.floor(r() * g.length)]; last = c; }
+      });
+    }
+    // Pictures wear out: a song draws each kind in 2 blocks at most (a chorus coming back counts), so a song full of
+    // "star" or "night" doesn't draw the same star again and again; the blocks after just have their words. Counted
+    // where a picture style draws it (Notebook: 2 a block, 1 under 4 words; Rebus: its first 2 kinds). A Rebus block
+    // left with nothing to draw goes back to the style it was dealt.
+    function pictureBudget(chunks, toks) {
+      const used = {};
+      for (const cu of chunks) {
+        if (!cu.n) continue;
+        const ts = toks.slice(cu.from, cu.to).flat(), found = doodlesIn(ts);
+        const ok = new Set(found.map(f => f.kind).filter(k => (used[k] || 0) < 2));
+        let S = styles[cu.style];
+        if (S.needs && cu.dealt && !found.some(f => ok.has(f.kind) && f.prio >= S.needs)) { cu.style = cu.dealt; S = styles[cu.style]; }
+        if (!(S.doodle || S.needs)) continue;
+        cu.kinds = ok;
+        for (const f of doodlePick(ts, S.needs ? 2 : cu.n >= 4 ? 2 : 1, ok)) used[f.kind] = (used[f.kind] || 0) + 1;
+      }
     }
     function planOf(song) {
       const lines = song.lines;
@@ -2982,6 +3631,8 @@
       const vert = script === "ja" || script === "zh";
       use = vert ? useAll : useAll.filter(n => !styles[n].cjk);
       if (!use.length) use = useAll;
+      // (a guest style is not dealt: guestPass)
+      deal = use.filter(n => !styles[n].guest); if (!deal.length) deal = use;
       markRepeats(toks);
       const hook = markHook(toks, song.title);
       const chunks = [], chunkOf = [];
@@ -3009,6 +3660,8 @@
         cu.dur = (c + 1 < chunks.length ? chunks[c + 1].t : lines[cu.to - 1].t + 5000) - cu.t;
         const ts = toks.slice(cu.from, cu.to).flat();
         cu.bang = ts.some(t => t.bang); cu.hook = ts.some(t => t.hook);
+        // what it could draw (Notebook's and Rebus's pictures): 3 a prop (a calendar, a clock), 2 a picture, 1 an arrow
+        cu.doodle = doodlesIn(ts).reduce((a, d) => Math.max(a, d.prio), 0);
         // mostly Japanese or Chinese letters: a block a `cjk` style suits
         const all = ts.map(t => t.w).join(""); cu.cjk = vert && (all.match(CJK_ALL) || []).length >= 0.5 * lettersIn(all).length;
       });
@@ -3041,25 +3694,25 @@
         profile.cast = castOf(chunks, profile, th, tag);
         profile.tint = tint;
       } else if (use.length === 1 || o.mix === "song") {
-        const one = use[use.length === 1 ? 0 : hash(`${tag}\0style`) % use.length];
+        const one = deal[deal.length === 1 ? 0 : hash(`${tag}\0style`) % deal.length];
         for (const cu of chunks) cu.style = one;
       } else {
         let hand = [], round = 0, prev = null;
         const used = {};
         chunks.forEach(cu => {
-          if (!cu.n) { cu.style = use[0]; return; } // nothing to show (a line of only punctuation)
+          if (!cu.n) { cu.style = deal[0]; return; } // nothing to show (a line of only punctuation)
           let name = cu.ref != null && suits(chunks[cu.ref].style, cu) ? chunks[cu.ref].style : null;
           if (!name) {
             if (!hand.length) {
               const rnd = random(hash(`${tag}\0${round++}\0deck`));
-              hand = [...use];
+              hand = [...deal];
               for (let i = hand.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [hand[i], hand[j]] = [hand[j], hand[i]]; }
               if (hand[0] === prev) [hand[0], hand[1]] = [hand[1], hand[0]];
             }
             let i = -1, most = -Infinity;
             hand.forEach((x, k) => { const l = x !== prev && suits(x, cu) ? leanOf(styles[x], cu) : -Infinity; if (l > -2 && l > most) { most = l; i = k; } });
             if (i < 0) { // no card left this round suits it: the least used style that does, else the next card anyway
-              const ok = use.filter(x => x !== prev && suits(x, cu)).sort((a, b) => (used[a] || 0) - (used[b] || 0) || leanOf(styles[b], cu) - leanOf(styles[a], cu));
+              const ok = deal.filter(x => x !== prev && suits(x, cu)).sort((a, b) => (used[a] || 0) - (used[b] || 0) || leanOf(styles[b], cu) - leanOf(styles[a], cu));
               name = ok[0] || hand[0];
               i = hand.indexOf(name);
             } else name = hand[i];
@@ -3068,6 +3721,8 @@
           cu.style = name; used[name] = (used[name] || 0) + 1; prev = name;
         });
       }
+      if (SHAPE || o.mix !== "song") guestPass(chunks, tag); // (one style per song: that one only)
+      pictureBudget(chunks, toks);
       // A fixed style and the per-line mix can also recognise a returning chorus without changing their cast.
       if (BEAT && !SHAPE && (personality || chunks.some(c => c.ref != null))) {
         const { roles } = shapeOf(lines, toks);
@@ -3103,7 +3758,7 @@
     function layout(song, ci, W, H, part) {
       const spot = lastSpot, st = layoutAs(song, ci, W, H, null, part);
       if (!st || !st.S.roomy) return st;
-      const cu = planOf(song).chunks[ci], alt = use.filter(n => !styles[n].roomy && suits(n, cu));
+      const cu = planOf(song).chunks[ci], alt = deal.filter(n => !styles[n].roomy && suits(n, cu));
       if (!alt.length) return st;
       const other = alt.includes("classic") ? "classic" : alt[hash(`${song.title}\0${cu.seed}`) % alt.length];
       const mine = textPx(st), after = lastSpot;
@@ -3259,6 +3914,7 @@
         words, marks: toks, t0, t1, end, times, W, H, base: o.size * 3.4, rnd, pick, width, family: fam,
         lines: segs.map(([a, b]) => [a, b]), // each line's words [from, past the last]
         ownFont: !!(o.family && o.family()) && !S.keepFont, // the area has a font set: styles keep to it
+        kinds: cu.kinds || null, // the pictures the song still lets this block draw (pictureBudget)
         // Rows of words [from, to): at most `most` words or `letters` letters (a longer word gets a row of its own); a
         // row ends where a phrase does (a comma, a full stop, the end of a line...).
         rowsOf(from, to, most = 2, letters = 13) {
@@ -3360,6 +4016,12 @@
           else if (tk.ask && !tk.quote && !it.sized) it.weight = "300"; // lighter letters are narrower: it still fits
         }
         it.t ??= times[it.word] ?? t0; it.rot ??= 0; it.font ??= fam;
+        if (it.pic) { // a picture (Notebook's, Rebus's: picItem): its box, its keyword's colour
+          const e = doodleExt(it.pic.kind), k = it.pic.k, kc = keywordOf(words[it.word]);
+          it.ink = e.map(v => v * k); it.w = it.ink[2] - it.ink[0]; it.kw = null;
+          if (kc && isHex(kc.color) && !whitish(kc.color)) it.color = kc.color;
+          continue;
+        }
         if (HELD && holds[it.word] && one && it.t === holds[it.word].t) {
           const h = it.hold = holds[it.word];
           it.holdEnd = it.end != null && it.end - h.end < 350 ? Math.max(h.t + (h.end - h.t) * 0.6, Math.min(h.end, it.end - 300)) : h.end;
@@ -4185,11 +4847,6 @@
         case "parallax": a.dx += it.depth * it.px * 0.13 * k; break;
         case "vhs": a.tear = Math.max(a.tear, 0.23 * k); break;
         case "elastic": a.sc *= 1 + 0.085 * k; a.beatY *= 1 - 0.19 * k; break;
-        case "pendulum": { // the swing pushed on, about the same pivot (other offsets, as a keyword's shake, kept)
-          const r0 = a.rot || 0; a.rot = r0 + 0.13 * k * (it.word % 2 ? -1 : 1);
-          a.dx = (a.dx || 0) - a.length * (Math.sin(a.rot) - Math.sin(r0)); a.dy = (a.dy || 0) + a.length * (Math.cos(a.rot) - Math.cos(r0));
-          break;
-        }
         case "soundwave": a.amplitude += 0.19 * k; break;
         case "manga": a.rays = Math.max(a.rays, k); break;
         case "slash": a.gap = Math.max(a.gap, 0.14 * k); break;
@@ -4474,6 +5131,6 @@
 
   // Styles made for the beat: in an area's automatic mix (all styles) only with the Beat on (renderer); the text editor
   // marks them (info().beatStyles).
-  const BEAT_STYLES = new Set(["kinetic", "split", "negative", "afterburn", "mosaic", "magnet", "manga", "slash", "stardust", "gravity", "tunnel", "credits", "parallax", "vhs", "elastic", "pendulum", "soundwave"]);
+  const BEAT_STYLES = new Set(["kinetic", "split", "negative", "afterburn", "mosaic", "magnet", "manga", "slash", "stardust", "gravity", "tunnel", "credits", "parallax", "vhs", "elastic", "soundwave"]);
   window.LaioLyrics = { beatStyles: [...BEAT_STYLES], renderer, styles, lineAt, SAFE, setKeywords, keywordOf, EFFECTS, toksOf, listenerOf, shapeOf, THEMES, soundOf, soundLean, soundKeyOf, setPersonality, personalityStatus, glossWanted, setGloss };
 })();

@@ -14,7 +14,7 @@ const TextZones = (() => {
   const svg = (tag, attrs = {}) => { const e = document.createElementNS(SVG, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); return e; };
   const SHOW = { lyrics: "Lyrics", title: "Song title", artist: "Artist", song: "Title · artist" };
   const FONTS = ["Impact", "Arial Black", "Bahnschrift", "Segoe UI Black", "Segoe UI", "Consolas", "Georgia", "Trebuchet MS", "Comic Sans MS"];
-  const STYLE_LABEL = { classic: "Classic", side: "Side word", oneword: "One word", karaoke: "Karaoke", outline: "Outline", glitch: "Glitch", typewriter: "Typewriter", giant: "Giant", neon: "Neon", cinema: "Cinema", echo: "Echo", stacked: "Stacked", ribbon: "Ribbon", orbit: "Orbit", western: "Western", sticker: "Sticker", tracking: "Tracking", drip: "Drip", marker: "Marker", shatter: "Shatter", wide: "Wide", spread: "Spread", headline: "Headline", kinetic: "Kinetic", split: "Split", negative: "Negative", afterburn: "Afterburn", mosaic: "Mosaic", magnet: "Magnet", manga: "Manga", stardust: "Stardust", slash: "Slash", tunnel: "Tunnel", gravity: "Gravity", credits: "Credits", parallax: "Parallax", vhs: "VHS", elastic: "Elastic", pendulum: "Pendulum", soundwave: "Soundwave", vertical: "Vertical (Japanese, Chinese)" };
+  const STYLE_LABEL = { classic: "Classic", side: "Side word", oneword: "One word", karaoke: "Karaoke", outline: "Outline", glitch: "Glitch", typewriter: "Typewriter", giant: "Giant", neon: "Neon", cinema: "Cinema", echo: "Echo", stacked: "Stacked", ribbon: "Ribbon", orbit: "Orbit", western: "Western", sticker: "Sticker", tracking: "Tracking", drip: "Drip", marker: "Marker", shatter: "Shatter", wide: "Wide", spread: "Spread", headline: "Headline", kinetic: "Kinetic", split: "Split", negative: "Negative", afterburn: "Afterburn", mosaic: "Mosaic", magnet: "Magnet", manga: "Manga", stardust: "Stardust", slash: "Slash", tunnel: "Tunnel", gravity: "Gravity", credits: "Credits", parallax: "Parallax", vhs: "VHS", elastic: "Elastic", soundwave: "Soundwave", notebook: "Notebook", rebus: "Rebus", vertical: "Vertical (Japanese, Chinese)" };
   let host = null;
   let ed = null; // { device, data, zones, sel, demo, root, img, svg, panel, iw, ih, note }
 
@@ -172,7 +172,8 @@ const TextZones = (() => {
     ["Clean", ["classic", "side", "karaoke", "outline", "typewriter", "cinema", "stacked", "headline", "marker", "credits", "tracking", "wide"]],
     ["Bold", ["oneword", "giant", "echo", "western", "sticker", "spread", "split", "manga", "slash", "elastic", "shatter"]],
     ["Glow and retro", ["neon", "glitch", "vhs", "drip", "afterburn", "negative", "ribbon", "mosaic"]],
-    ["Motion and space", ["orbit", "kinetic", "magnet", "tunnel", "gravity", "parallax", "pendulum", "stardust", "soundwave"]],
+    ["Motion and space", ["orbit", "kinetic", "magnet", "tunnel", "gravity", "parallax", "stardust", "soundwave"]],
+    ["Pictures", ["notebook", "rebus"]],
     ["Japanese and Chinese", ["vertical"]],
   ];
   const STYLE_INFO = {
@@ -195,7 +196,9 @@ const TextZones = (() => {
     tunnel: "Words approach from the distance and fly past.", gravity: "Words drop into rows, bounce and lift away.",
     credits: "Rows roll upward like film credits.", parallax: "Two layers of rows drifting apart.",
     vhs: "Words on worn tape: scanlines and colour bleed.", elastic: "A rounded word springs wide and settles.",
-    pendulum: "A word swinging from a pivot.", soundwave: "A word over bars of the music's live sound.",
+    soundwave: "A word over bars of the music's live sound.",
+    notebook: "Handwritten notes, with little drawings in the margin for the words that have one: a heart by \"love\", a calendar by \"Friday\".",
+    rebus: "Now and then a word becomes its picture: I ♥ you. Only on lines with something to draw.",
     vertical: "Japanese or Chinese only: columns read top to bottom.",
   };
   const TABS = { lyrics: [["area", "Area"], ["look", "Look"], ["styles", "Styles"], ["motion", "Motion"]], other: [["area", "Area"], ["look", "Look"]] };

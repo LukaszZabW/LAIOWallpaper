@@ -164,12 +164,20 @@ gets the one that suits it best (the first dealt among equals), by what kind of 
 | energy | styles | suits |
 |---|---|---|
 | loud | `oneword`, `giant`, `echo`, `western`, `sticker`, `glitch`, `drip`, `shatter`, `spread`, `split`, `afterburn`, `manga`, `slash`, `elastic` | a line with `!` or the hook; less a slow line (0.6 s a word or more) |
-| calm | `karaoke`, `outline`, `typewriter`, `cinema`, `orbit`, `tracking`, `marker`, `wide`, `magnet`, `stardust`, `credits`, `pendulum` | a slow line (0.5 s a word or more) without `!` |
-| mid | `classic`, `side`, `neon`, `stacked`, `ribbon`, `headline`, `vertical`, `kinetic`, `mosaic`, `negative`, `tunnel`, `gravity`, `parallax`, `vhs`, `soundwave` | anything |
+| calm | `karaoke`, `outline`, `typewriter`, `cinema`, `orbit`, `tracking`, `marker`, `wide`, `magnet`, `stardust`, `credits`, `notebook` | a slow line (0.5 s a word or more) without `!` |
+| mid | `classic`, `side`, `neon`, `stacked`, `ribbon`, `headline`, `vertical`, `kinetic`, `mosaic`, `negative`, `tunnel`, `gravity`, `parallax`, `vhs`, `soundwave`, `rebus` | anything |
 
 `most` and `slow` (see Writing a style) still rule a style out altogether. A style made for a script (`cjk`: `vertical`)
 is left out of other songs altogether, and in a song in that script leans hard to its blocks: it ranks high for a part
 of the song and comes up whenever it is dealt.
+
+Notebook and Rebus draw pictures for some words (see Pictures). Notebook leans to blocks with a word it can draw (a
+weekday, a time, a month, a picture word: +2; an arrow word: +1), and in Follow the song a part with many of them
+ranks it higher. Rebus is a guest: it is never dealt. Now and then it takes a block with a prop or a picture
+(not an arrow alone): 70% of the time for a calendar or a clock, 45% for a picture, at least 3 blocks after the
+last, and a chorus coming back takes it again where it had it. In ordinary lyrics that is a block or two a song.
+With one style per song (`mix: "song"`) there are no guests; chosen alone, Rebus takes every block, drawing where
+it can.
 
 ## Punctuation and repeats
 
@@ -239,7 +247,7 @@ song. A song without `tr` draws exactly as before; a text area with `"subtitles"
   - Glitch and VHS: a bold monospace font with a colour split. Split: Segoe UI bold with the split.
   - Neon: a glow of the tint, half the tint in the white. Tunnel: a lighter glow.
   - Outline: hollow letters in the tint. Karaoke: fills with the tint as the line is sung.
-  - Western and Pendulum: the slab serif. Sticker, Marker, Drip and Ribbon: on a band of the tint, the words dark on
+  - Western: the slab serif. Sticker, Marker, Drip and Ribbon: on a band of the tint, the words dark on
     a light band (Ribbon in capitals).
   - Manga, Afterburn and Slash: heavy italics. Elastic: the rounded font.
   - Giant, Headline and Soundwave: condensed capitals. Wide and Tracking: capitals spaced wide, as their own words.
@@ -523,12 +531,13 @@ the PC plays, not only Spotify, and the full mix: it can't tell when a word is s
 | `parallax` | Large foreground rows and smaller tinted rows drift in opposite directions. Beats nudge the two layers apart. |
 | `vhs` | Monospaced words with scanlines, colour bleed and a rolling strip of tape distortion that jumps on beats. |
 | `elastic` | Each rounded word springs from narrow to wide and settles. Beats stretch and squash it again. |
-| `pendulum` | A word swings from a pivot. Each new word starts on the opposite side and beats push the swing. |
 | `soundwave` | A word opens vertically over 64 bars showing the stereo average of each frequency band. Beats raise the bars. Without an audio feed, a timed wave fills in. |
+| `notebook` | handwritten lower case (Ink Free), as notes: rows from the left, each word a little off the line and turned, written on from the left. The words it has a picture for (two, one in a line under 4 words) get it drawn in the margin beside their row as they are sung, on the side nearer the word, the word underlined in the tint; a line without one gets the word that stands out (shouted, the hook, else its longest) underlined or circled in red, most of the time |
+| `rebus` | the line as a picture puzzle: the words it has a picture for (the block's first two kinds, up to 4 words) are drawn instead of written, big, in the tint, each with its word small under it (a calendar or a clock says it itself, and a clock takes the "a.m." after its number); the other words in a heavy rounded sans, popping in as they are sung. A guest (see Picking a style) |
 | `vertical` | Japanese or Chinese only: written top to bottom in columns read right to left, as on Japanese posters and music videos, bold or light; each line of the block starts a column (a long one carries on in the next, between phrases, a phrase up to 2 longer than the column kept whole); characters come down into place one by one as their phrase is sung; columns line up at the top, step down, or sit centred; `ー` and Latin words turn on their side, small kana sit high and right; the phrase with the most kanji in the tint |
 
-Split, Negative, Afterburn, Mosaic, Magnet, Manga, Stardust, Slash, Tunnel, Gravity, Credits, Parallax, VHS, Elastic,
-Pendulum and Soundwave follow Kinetic's selection rule. You can select them explicitly
+Split, Negative, Afterburn, Mosaic, Magnet, Manga, Stardust, Slash, Tunnel, Gravity, Credits, Parallax, VHS, Elastic
+and Soundwave follow Kinetic's selection rule. You can select them explicitly
 with Beat off. Automatic mixes include them with sound enabled and Beat on. They shrink away on a beat exit.
 
 In Follow the song, Impact and Raw favour Manga and Slash, Dream and Intimate favour Stardust,
@@ -536,10 +545,39 @@ Electric favours Slash and Tunnel, Cinematic favours Tunnel and Stardust, Flow f
 and Playful favours Gravity and Manga.
 
 Cinematic and Intimate also favour Credits. Parallax suits Cinematic, Dream and Flow, while VHS suits Raw
-and Electric. Elastic gets a boost from Impact and Playful, Pendulum from Playful and Dream, and Soundwave
+and Electric. Elastic gets a boost from Impact and Playful, and Soundwave
 from Impact, Electric and Flow. With sound and Beat on, personality also affects a pinned style.
 For example, Impact makes Gravity land faster and bounce higher than Dream. The influence slider blends
 these changes with the ordinary animation, and the same motion eases off in bridges and outros.
+
+## Pictures
+
+Notebook and Rebus draw little hand-drawn pictures for some words, drawn in stroke by stroke as the word is sung, as if
+by a pen, wobbling a little while they stay, as if drawn frame by frame (`DOODLES`, `drawDoodle` in
+`lyricsengine.js`):
+
+- **Props** read the words: a weekday is a calendar with its day circled in red and an arrow to it, "weekend" both
+  days, a month its page with a day circled; a time ("3 a.m.", "3am", "3:30 pm", "three o'clock", "midnight",
+  "noon") a clock whose hands spin round to it, its time under it. With night words in the block, a small moon by
+  them.
+- **Pictures**: a heart (love), a broken heart, a flame (fire, burn), snow, a star (star, wish), a moon (night), a
+  thought cloud (dream), the sun, rain, a bolt, a tear, a coin (money), a diamond, a crown, a note (song, dance), a
+  phone (call), a car (drive), a house (home), a wave (ocean), a bird (fly), an eye (eyes), infinity (forever), a
+  grave, sparkles (shine, gold), a flower, a key, a door, a plane, a rocket (space, planet), a ring (wedding), a cup
+  (coffee, tea), a wine glass (wine, drink), lips (kiss), a smiley (smile, happy, laugh), zzz (sleep, tired), a cat,
+  a butterfly, a camera (photo, picture), a train, a city skyline, a mirror.
+- **Arrows**: up, down, back, away.
+- **Polish**: the same pictures for Polish words, mostly by their stems as Polish words take many endings (kocham,
+  miłość, serce, noc, ogień, deszcz, łzy, gwiazdy, marzenia, śpiewam, wracam do domu...), and Polish days and months
+  as sung (w piątek, w sobotę, w grudniu), on a calendar with its name and Polish initials (P W Ś C P S N). `DOODLE_WORDS`,
+  `PL_DAYS`, `PL_MONTHS`.
+
+A block's pictures are its props first, then pictures, then arrows (the commonest words), each kind once.
+
+Pictures wear out (`pictureBudget`): a song draws each kind in 2 blocks at most, a chorus coming back included, so a
+song that keeps singing "star" or "night" shows the star twice and then just its words. Very common words aren't
+pictures at all ("see", "look", "always", "free"). A Rebus block left with nothing to draw goes back to the style it
+was dealt.
 
 ## Writing a style
 
@@ -611,6 +649,12 @@ The style supplies:
 - `most`, `slow`, optional: the most words a block may have for this style, and the fewest ms a word (on average)
   it needs (one-word-at-a-time styles). Blocks it doesn't suit get another style; the card waits for one it suits.
   Preferences only: with one style chosen, or `mix: "song"`, every block gets it.
+- `needs`, optional: the least a block must have to draw (its `cu.doodle`: 3 a prop, 2 a picture, 1 an arrow) for
+  the style to suit it. `doodle`: the style leans to blocks with something to draw. `guest`: never dealt; the guest
+  pass gives it a block it suits now and then (Rebus).
+- An item with `pic` (`picItem`: a doodle, `{ kind, k (px per unit), seed, ... }` from `doodlesIn`) is a picture:
+  its ink is the doodle's box, so the fit keeps it in the area; it takes its word's keyword colour; the style's paint
+  draws it with `paintPic` (`look.now` from its `animate`: the ms to draw at).
 
 Words reach a style as capitals with punctuation off (`L.words`); `L.marks[k]` has word k's marks (see Punctuation
 and repeats). The engine applies them to items showing one word, so a style needn't.
