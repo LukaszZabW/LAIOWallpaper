@@ -89,6 +89,7 @@ internal sealed partial class HostController : Form
         pause.Start();
         UpdateApi();
         StartUpdates();
+        StartSpicetifyWatch();
     }
 
     // ---------------------------------------------------------------- build / recovery
@@ -151,6 +152,15 @@ internal sealed partial class HostController : Form
             songFeed.SendTo(w);
             // A scene loaded with the text editor's draft is up: it gets the editor's last state (outlines, preview).
             if (draftLoading.Remove(w) && editorLast.TryGetValue(w, out var last)) w.Post(last);
+        };
+        w.GlossRequest += async (w, words) =>
+        {
+            try
+            {
+                var m = await songFeed.GlossAsync(words);
+                if (m != null && !w.IsDisposed) w.Post(m);
+            }
+            catch (Exception ex) { Log.Write($"song feed: word translation: {ex.GetType().Name}"); } // (an async void handler: nothing may get out)
         };
         w.BrowserProcessDied += _ => BeginInvoke(async () => { Log.Write("browser process died; new environment"); env = null; menu?.Close(); await BuildAsync("browser process died"); });
         w.Show();
@@ -425,6 +435,7 @@ internal sealed partial class HostController : Form
             case "updatecheck": return await CheckUpdateNowAsync();
             case "updateinstall": return await InstallUpdateAsync(fromTray: false);
             case "updatepage": Shell(Updater.ReleasesPage); return null;
+            case "spicetifyfix": return await FixSpicetifyAsync();
             default: throw new InvalidOperationException($"unknown command {cmd}");
         }
     }
@@ -846,6 +857,7 @@ internal sealed partial class HostController : Form
     {
         songFeed.Lookups = config.LyricsLookups;
         songFeed.Configure(config.SongServer, config.SongPort);
+        songFeed.SetTranslation(config.TranslateLyrics ? config.TranslateTo : null, config.DeepLKey, config.TranslateAs);
     }
 
     object PersonalityDto() => new { mode = config.LyricPersonality, influence = config.LyricInfluence, learning = config.LyricLearning };
@@ -872,6 +884,13 @@ internal sealed partial class HostController : Form
         on = config.SongPort > 0, port = config.SongPort, listening = songFeed.Listening > 0,
         heardSecondsAgo = songFeed.LastHeard is { } t ? (int?)Math.Max(0, (DateTime.UtcNow - t).TotalSeconds) : null,
         lookups = config.LyricsLookups, server = config.SongServer,
+        spicetify = SpicetifyDto(),
+        // (the DeepL key itself never goes out: only whether there is one)
+        translate = new
+        {
+            on = config.TranslateLyrics, to = config.TranslateTo, how = config.TranslateAs, deepl = config.DeepLKey != null, note = songFeed.TranslateNote, songs = songFeed.Translated,
+            languages = Translator.Targets.Select(t => new { code = t.Code, name = t.Name }),
+        },
     };
 
     /// <summary>Each monitor with the web page it shows, if any (a page drawn over the monitor's wallpaper).</summary>
@@ -1126,6 +1145,20 @@ internal sealed partial class HostController : Form
                 config.SongPort = on.GetBoolean() ? (config.SongPort > 0 ? config.SongPort : 7651) : 0;
             if (sg.TryGetProperty("lookups", out var lk) && lk.ValueKind is JsonValueKind.True or JsonValueKind.False)
                 config.LyricsLookups = lk.GetBoolean();
+            // translate: subtitles on or off; translateTo: their language; deeplKey: a DeepL key, "" = none (Google)
+            if (sg.TryGetProperty("translate", out var tr) && tr.ValueKind is JsonValueKind.True or JsonValueKind.False)
+                config.TranslateLyrics = tr.GetBoolean();
+            if (sg.TryGetProperty("translateAs", out var ta) && ta.ValueKind == JsonValueKind.String)
+                config.TranslateAs = ta.GetString() is "words" or "line" ? ta.GetString()! : throw new InvalidOperationException("translateAs is \"words\" or \"line\".");
+            if (sg.TryGetProperty("translateTo", out var tt) && tt.ValueKind == JsonValueKind.String)
+                config.TranslateTo = Translator.IsTarget(tt.GetString()) ? tt.GetString()! : throw new InvalidOperationException("That language isn't offered.");
+            if (sg.TryGetProperty("deeplKey", out var dk) && dk.ValueKind is JsonValueKind.String or JsonValueKind.Null)
+            {
+                var k = (dk.ValueKind == JsonValueKind.Null ? "" : dk.GetString() ?? "").Trim();
+                if (k.Length > 0 && !System.Text.RegularExpressions.Regex.IsMatch(k, @"^[A-Za-z0-9-]{20,}(:fx)?$"))
+                    throw new InvalidOperationException("That doesn't look like a DeepL key (it looks like 1a2b3c4d-…:fx).");
+                config.DeepLKey = k.Length > 0 ? k : null;
+            }
             if (sg.TryGetProperty("server", out var sv) && sv.ValueKind is JsonValueKind.String or JsonValueKind.Null)
             {
                 var url = (sv.ValueKind == JsonValueKind.Null ? "" : sv.GetString() ?? "").Trim().TrimEnd('/');
@@ -1134,7 +1167,8 @@ internal sealed partial class HostController : Form
                 config.SongServer = url.Length > 0 ? url : null;
             }
             ConfigureSong();
-            changes.Add($"songs from Spotify {(config.SongPort > 0 ? "on" : "off")}; lyrics lookups {(config.LyricsLookups ? "on" : "off")}; song server {(config.SongServer != null ? "set" : "none")}");
+            changes.Add($"songs from Spotify {(config.SongPort > 0 ? "on" : "off")}; lyrics lookups {(config.LyricsLookups ? "on" : "off")}; song server {(config.SongServer != null ? "set" : "none")}; " +
+                $"translations {(config.TranslateLyrics ? $"into {config.TranslateTo} by {(config.DeepLKey != null ? "DeepL" : "Google")}, {config.TranslateAs}" : "off")}");
         }
         if (changes.Count > 0) Log.Write($"menu: program settings: {string.Join("; ", changes)}");
         settingsSave.Stop(); settingsSave.Start();
@@ -1203,7 +1237,7 @@ internal sealed partial class HostController : Form
     // Stop the watchdog before the wallpapers are torn down, or it sees them "orphaned" and rebuilds during exit.
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
-        closing = true; watchdog.Stop(); displayDebounce.Stop(); updateTimer.Stop();
+        closing = true; watchdog.Stop(); displayDebounce.Stop(); updateTimer.Stop(); spicetifyTimer.Stop();
         StopApi();
         FlushSettings();
         Log.Write($"exit; input stats: moves={input.Moves} clicks={input.Clicks} iconClicks={input.IconClicks} wheels={input.Wheels}");

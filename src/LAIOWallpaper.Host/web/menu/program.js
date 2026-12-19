@@ -388,6 +388,24 @@ const Program = (() => {
     body.append(inputRow("Song server", s.server, "Leave empty: none", s.server ? "Change" : "Use",
       v => now({ song: { server: v } }, true),
       "Only if you run a server that sends the song too (Trakt Revampt's /api/spotify/stream). Empty it to stop."));
+    renderTranslate(body, s);
+  }
+
+  /** Subtitles: a translation under lyrics sung in another language, by Google or (with a key) DeepL. The key never
+   *  comes back from the host: only whether there is one. */
+  function renderTranslate(body, s) {
+    const { el, switchRow, selectRow } = Settings.ui;
+    const tr = s.translate || { on: false, to: "en", languages: [] };
+    body.append(switchRow("Translate lyrics in other languages", tr.on, v => now({ song: { translate: v } }, true),
+      `Shows translations of lyrics sung in another language (Japanese, Korean, Chinese, Spanish…), styled to go with each lyrics style. Each song's lyrics go to ${tr.deepl ? "DeepL" : "Google Translate"} once; the translations are kept on this PC.`));
+    if (!tr.on) return;
+    body.append(selectRow("Translate into", (tr.languages || []).map(l => [l.code, l.name]), tr.to, v => now({ song: { translateTo: v } }, true)));
+    body.append(selectRow("Show", [["words", "Under each word"], ["line", "Under the lyrics, a line at a time"]], tr.how || "words", v => now({ song: { translateAs: v } }, true),
+      "Under each word: each word's own meaning by it, word for word (星が → the stars), for lyrics in another script than yours (Japanese, Korean, Chinese, Russian…); other lyrics, and styles whose words stand in columns or on a ring, show the line under them. Under the lyrics: the whole line's translation, which reads better."));
+    body.append(inputRow("DeepL key", "", tr.deepl ? "A key is set (type a new one, or empty to use Google)" : "Leave empty: Google Translate", tr.deepl ? "Change" : "Use",
+      v => now({ song: { deeplKey: v } }, true),
+      "Optional. Google Translate needs no key, but it's an unofficial way in and may refuse at times. A DeepL API key (free at deepl.com/pro-api: 500,000 characters a month) gives better translations."));
+    if (tr.note) body.append(el("div", "dr-note warn", tr.note));
   }
 
   const modes = { auto: "Automatic", off: "Off", impact: "Impact", electric: "Electric", raw: "Raw",
@@ -477,9 +495,45 @@ const Program = (() => {
   function songStatus() {
     const n = $("prSong"), s = data && data.song;
     if (!n || !s) return;
-    n.textContent = !s.listening ? `Can't listen for Spotify on port ${s.port}: another program is using it. Change "songPort" in the config, and "laiowallpaper:url" in the extension to match.`
+    // Spotify can't send (Spicetify undone by a Spotify update, the extension missing, nothing heard while it plays):
+    // what's wrong, and a button that applies Spicetify again (Spotify restarts), with how that went.
+    const sp = s.spicetify || {};
+    if (sp.problem || sp.fixing || sp.result) {
+      const { el } = Settings.ui;
+      const parts = [];
+      if (sp.problem) parts.push(el("div", null, sp.text));
+      if (sp.result) parts.push(el("div", sp.failed ? "warn-text" : null, sp.result));
+      if (sp.canFix || sp.fixing) {
+        const fix = el("button", "btn primary", sp.fixing ? "Applying Spicetify…" : "Fix it: apply Spicetify again");
+        fix.disabled = !!sp.fixing;
+        fix.addEventListener("click", async () => {
+          fix.disabled = true; fix.textContent = "Applying Spicetify…";
+          try { s.spicetify = await host.call("spicetifyfix", {}); } catch (e) { host.toast(e.message || String(e), true); }
+          songStatus();
+        });
+        const btns = el("div", "sp-btns"); btns.append(fix);
+        parts.push(btns, el("div", "hint", "Spotify closes and opens again. Runs Spicetify's \"backup apply\" (or \"apply\"), and puts the LAIOWallpaper extension back if it's missing."));
+      }
+      if (sp.problem) { n.replaceChildren(...parts); n.classList.add("warn"); return; }
+      n.classList.remove("warn");
+      n.replaceChildren(...parts, el("div", null, songLine(s)));
+      return;
+    }
+    n.classList.remove("warn");
+    n.textContent = songLine(s);
+  }
+
+  function songLine(s) {
+    return !s.listening ? `Can't listen for Spotify on port ${s.port}: another program is using it. Change "songPort" in the config, and "laiowallpaper:url" in the extension to match.`
       : s.heardSecondsAgo == null ? "Not heard from Spotify yet. Is Spotify open with the extension installed? It sends when a song starts, and every 30 s while one plays."
       : `Spotify is sending: last heard ${s.heardSecondsAgo < 60 ? `${s.heardSecondsAgo} s` : `${Math.round(s.heardSecondsAgo / 60)} min`} ago.`;
+  }
+
+  /** The host's "spicetify" event: a problem found or gone, or the fix moved on. */
+  function onSpicetify(sp) {
+    if (!open_ || !data || !data.song) return;
+    data.song.spicetify = sp;
+    songStatus();
   }
 
   /** A web page on a monitor (a dashboard such as Trakt Revampt's), drawn over its wallpaper. The menu remembers the last
@@ -601,5 +655,5 @@ const Program = (() => {
     }, 3000);
   }
 
-  return { init, open, close, onUpdate, get isOpen() { return open_; } };
+  return { init, open, close, onUpdate, onSpicetify, get isOpen() { return open_; } };
 })();

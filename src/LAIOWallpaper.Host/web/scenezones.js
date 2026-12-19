@@ -14,7 +14,8 @@
 //     bright parts of the wallpaper; backdropStrength: its darkness, 10-100 (70)
 //   lyrics: styles, mix, colors, lead, as for "lyricsPop" (lyricsengine.js); cover: false (the song's cover doesn't
 //     choose the tint; by default a colourful cover picks the zone's colour nearest its own, or with no colors set,
-//     gives the tint itself); held: "off" or "big" (held words,
+//     gives the tint itself); subtitles: false (no translation under the lyrics, with "Translate lyrics" on);
+//     held: "off" or "big" (held words,
 //     normal by default); beat: "off" or "strong" (words kick on the drum beat, subtle by default; needs sound);
 //     breaks: "off" or "leave" (music breaks: a pause in the singing of 4 s or more with music playing; by default the
 //     line's words leave on the music's strong beats and come back in their places as others leave, until the singing
@@ -182,7 +183,7 @@
         clock.z = z;
         const st = { z, g, missing, clock, shown: prev?.shown ?? "", from: prev?.from ?? "", at: prev?.at ?? 0 };
         if (z.show === "lyrics") st.r = same && prev.r ? prev.r : window.LaioLyrics.renderer(
-          { size: z.size, family: () => family(z.font), colors: z.colors, styles: z.styles, mix: z.mix, audio: z.sound ? hear : null, held: z.held, beat: z.beat, breaks: z.breaks, cover: z.cover }, cur, () => pos(clock.z));
+          { size: z.size, family: () => family(z.font), colors: z.colors, styles: z.styles, mix: z.mix, audio: z.sound ? hear : null, held: z.held, beat: z.beat, breaks: z.breaks, cover: z.cover, subtitles: z.subtitles }, cur, () => pos(clock.z));
         return st;
       });
       dirty = true;

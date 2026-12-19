@@ -7,7 +7,13 @@
      ?held=off|big and ?beat=off|strong set those two; ?audio=fake feeds a made-up 120 BPM kick drum as the sound
      (no sound is played); ?long: lines with words spelled long ("sooo") and short lines held long; ?breaks=off|leave
      sets the music breaks (they need ?audio=fake); ?gaps: every 6th line is followed by a 12 s music break, half of them
-     marked with a "♪" line (the song already pauses 6 s after every 5th line). -->
+     marked with a "♪" line (the song already pauses 6 s after every 5th line); ?tr: made-up Japanese and Korean lines
+     with an English translation each, as the host sends them with "Translate lyrics" on (subtitles; ?tr=off: the same
+     lines with the subtitles off; ?tr=words: the same lines with a made-up translation under each word instead, as
+     with "Show: under each word", one of them very long and one word without any; &late=1500: the answer 1.5 s after
+     the page asks, &late=fail: the host says the service failed). glossCheck() lays out every line
+     of every style and counts glosses that run into other words, or other words' glosses (glossCheck(names, true): at rest,
+     the words where they were laid out, without their motion). -->
 <html><head><meta charset="utf-8"><title>Lyrics preview</title>
 <style>
   body { margin: 0; background: #111; color: #ddd; font: 13px "Segoe UI", sans-serif; }
@@ -56,6 +62,15 @@ const LONG = [
   "hold me now", "forever", "and i keep on running from the shadows", "ohhh", "never let me go", "turn it up",
 ];
 if (new URLSearchParams(location.search).has("long")) TEXT.splice(0, TEXT.length, ...LONG);
+// ?tr: made-up lines in Japanese and Korean, each with its translation ("x"), long and short.
+const TR = [
+  ["夜の街を走る", "Running through the city at night"], ["ねえ", "Hey"], ["君の声がまだ聞こえる", "I can still hear your voice"],
+  ["星が落ちる前に 手を伸ばして 何度でも", "Before the stars fall, reach out your hand, again and again"], ["오늘 밤", "Tonight"],
+  ["우리는 끝까지 달려갈 거야", "We'll keep running to the very end"], ["ラララ", "La la la"], ["忘れないで", "Don't forget"],
+  ["창문 너머로 비가 내려 너를 생각해", "Rain falls past the window and I think of you"], ["♪", null],
+];
+const TRQ = q.get("tr");
+if (TRQ != null) TEXT.splice(0, TEXT.length, ...TR.map(x => x[0]));
 // ?audio=fake: bands like the host's, a kick drum every 500 ms (bands 1-6) over a steady bed with a little noise.
 const FAKE = q => { const sp = { left: new Float32Array(64), right: new Float32Array(64) }; return () => {
   const t = performance.now(), ph = (t % 500) / 500, kick = Math.exp(-ph * 9);
@@ -68,7 +83,7 @@ const FAST = new URLSearchParams(location.search).has("fast");
 const lines = []; let t = 1000;
 const GAPS = new URLSearchParams(location.search).has("gaps");
 for (let i = 0; i < 32; i++) {
-  lines.push({ t, w: TEXT[i % TEXT.length] });
+  lines.push({ t, w: TEXT[i % TEXT.length], ...(TRQ != null && TR[i % TR.length][1] ? { x: TR[i % TR.length][1] } : {}) });
   if (GAPS && i % 6 === 5) { if (i % 12 === 5) lines.push({ t: t + 2500, w: "♪" }); t += 12000; continue; }
   t += (FAST ? [600, 900, 500, 1100, 700] : [2000, 1200, 3500, 2600, 6000])[i % 5];
 }
@@ -83,12 +98,25 @@ LaioLyrics.setKeywords([
   { words: "sky", color: "#A8D8FF", effect: "rise" }, { words: "up", effect: "big", color: "#FFFFFF" }, { words: "young", effect: "rainbow" },
   { words: "hold", effect: "pulse", color: "#FF4FA3" }, { words: "down", effect: "shake", color: "#FF2A2A" }, { words: "nothing", effect: "glitch" },
 ]);
-const song = { playing: true, title: "Preview Song", artist: "The Placeholders", sync: "LINE_SYNCED", lines };
+const song = { playing: true, title: "Preview Song", artist: "The Placeholders", sync: "LINE_SYNCED", lines, ...(TRQ != null ? { tr: "test" } : {}), ...(TRQ === "words" ? { gloss: "test:en" } : {}) };
+// (made-up word translations, as the host answers; 君の has none, 何度でも a very long one)
+const GL = { "夜の": "Night's", "街を": "the city", "走る": "run", "ねえ": "hey", "声がまだ": "voice still", "聞こえる": "I can hear it",
+  "星が": "The stars", "落ちる": "fall", "前に": "before", "手を": "hand", "伸ばして": "reach out", "何度でも": "as many times as you could ever possibly like",
+  "오늘": "today", "밤": "night", "우리는": "we", "끝까지": "to the end", "달려갈": "will run", "거야": "it is", "ラララ": "la la la", "忘れないで": "don't forget",
+  "창문": "window", "너머로": "beyond", "비가": "rain", "내려": "falls", "너를": "you", "생각해": "think of" };
+// (&late=ms: the answer comes that long after the page asks, as the host's does; &late=fail: the host says the
+// service failed, with no words)
+if (TRQ === "words") {
+  const want = LaioLyrics.glossWanted({ gloss: song.gloss, lines }) || [], late = q.get("late");
+  const answer = () => LaioLyrics.setGloss(late === "fail" ? { gloss: song.gloss, map: {}, failed: true } : { gloss: song.gloss, map: Object.fromEntries(want.map(w => [w, GL[w] ?? ""])) });
+  if (late) setTimeout(answer, late === "fail" ? 1500 : +late || 0); else answer();
+}
+const SUBS = TRQ === "off" ? { subtitles: false } : {};
 
 let pos = 0, playing = true, last = performance.now(), r;
 const make = () => {
   const style = document.getElementById("style").value, font = document.getElementById("font").value.trim();
-  r = LaioLyrics.renderer({ ...OPTS, size: SIZE, family: () => (font ? `"${font}"` : null), styles: style ? [style] : [] }, () => song, () => pos);
+  r = LaioLyrics.renderer({ ...OPTS, ...SUBS, size: SIZE, family: () => (font ? `"${font}"` : null), styles: style ? [style] : [] }, () => song, () => pos);
 };
 for (const n of Object.keys(LaioLyrics.styles)) document.getElementById("style").add(new Option(n, n));
 document.getElementById("style").onchange = document.getElementById("font").onchange = make;
@@ -127,7 +155,7 @@ window.check = (names = Object.keys(LaioLyrics.styles), edge = 0.03) => {
   const report = {};
   for (const name of names) {
     let p = 0;
-    const rr = LaioLyrics.renderer({ ...OPTS, size: SIZE, styles: [name] }, () => song, () => p);
+    const rr = LaioLyrics.renderer({ ...OPTS, ...SUBS, size: SIZE, styles: [name] }, () => song, () => p);
     const res = { frames: 0, hits: 0, lines: [], minFit: 1 };
     lines.forEach((ln, li) => {
       const end = li + 1 < lines.length ? lines[li + 1].t : ln.t + 5000;
@@ -151,6 +179,32 @@ window.check = (names = Object.keys(LaioLyrics.styles), edge = 0.03) => {
   return report;
 };
 
+// Every style, every line, at rest (2 s in): glosses whose box runs into another word's ink or another gloss.
+window.glossCheck = (names = Object.keys(LaioLyrics.styles), rest = false) => {
+  const out = {};
+  for (const name of names) {
+    let p = 0;
+    const rr = LaioLyrics.renderer({ ...OPTS, ...SUBS, size: SIZE, styles: [name] }, () => song, () => p);
+    const res = { lines: 0, glossed: 0, hits: [] };
+    lines.forEach((ln, li) => {
+      p = ln.t + 2000;
+      const g = rr.glosses(W, H, rest);
+      if (!g) return;
+      res.lines++;
+      if (g.words.some(w => w.gl)) res.glossed++;
+      for (const a of g.words) if (a.gl) for (const b of g.words) {
+        if (a === b || a.word === b.word) continue;
+        const hit = (r, q) => r[0] < q[2] - 0.5 && q[0] < r[2] - 0.5 && r[1] < q[3] - 0.5 && q[1] < r[3] - 0.5;
+        if (hit(a.gl, b.ink) || (b.gl && hit(a.gl, b.gl))) res.hits.push(`${li}: ${a.text} / ${b.text}`);
+      }
+    });
+    res.hits = [...new Set(res.hits)];
+    out[name] = res;
+  }
+  document.getElementById("out").textContent = JSON.stringify(out, null, 1);
+  return out;
+};
+
 // Every style drawing line `li` at `into` ms after it starts, stacked into the page (for a screenshot).
 window.sheet = (li = 4, into = 1500) => {
   const names = Object.keys(LaioLyrics.styles), k = 0.25;
@@ -158,7 +212,7 @@ window.sheet = (li = 4, into = 1500) => {
   const x = sc.getContext("2d");
   names.forEach((n, i) => {
     let p = lines[li].t + into;
-    const rr = LaioLyrics.renderer({ ...OPTS, size: SIZE, styles: [n] }, () => song, () => p);
+    const rr = LaioLyrics.renderer({ ...OPTS, ...SUBS, size: SIZE, styles: [n] }, () => song, () => p);
     const ox = (i % 2) * W * k, oy = Math.floor(i / 2) * H * k;
     x.setTransform(1, 0, 0, 1, 0, 0);
     x.fillStyle = i % 3 ? "#2a3350" : "#3b2c45"; x.fillRect(ox, oy, W * k, H * k);

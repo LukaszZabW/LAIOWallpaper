@@ -111,7 +111,8 @@
     if (d.t === "settings") applySettings(d);
     else if (d.t === "audio") { spectrum.left.set(d.l); spectrum.right.set(d.r); spectrum.src = d.s || null; }
     else if (d.t === "personality") window.LaioLyrics?.setPersonality(d.settings);
-    else if (d.t === "song") { lastSong = d; zones?.update(d); }
+    else if (d.t === "song") { lastSong = d; zones?.update(d); const gw = window.LaioLyrics?.glossWanted(d); if (gw) window.chrome?.webview?.postMessage({ t: "song", cmd: "gloss", words: gw }); }
+    else if (d.t === "gloss") window.LaioLyrics?.setGloss(d); // (word translations: glossWanted asked for them)
     else if (d.t === "keywords") window.LaioLyrics?.setKeywords(d.list);
     else if (d.t === "zones" || d.t === "editor") editorMessage(d).then(r => window.chrome?.webview?.postMessage({ t: "editor", id: d.id, ...r }),
       err => window.chrome?.webview?.postMessage({ t: "editor", id: d.id, error: String(err && err.message || err) }));

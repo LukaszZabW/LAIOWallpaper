@@ -101,7 +101,8 @@
     if (d && d.t === "audio") { spectrum.left.set(d.l); spectrum.right.set(d.r); spectrum.src = d.s || null; window.laioScene.audioMessages++; }
     else if (d && d.t === "settings") { window.laioScene.settingsMessages++; window.laioScene.lastSettings = d; applySettings(d); }
     else if (d && d.t === "media" && media) { window.laioScene.mediaMessages = (window.laioScene.mediaMessages || 0) + 1; media.update(d); }
-    else if (d && d.t === "song") { window.laioScene.songMessages = (window.laioScene.songMessages || 0) + 1; lastSong = d; widgets?.update(d); zones?.update(d); }
+    else if (d && d.t === "song") { window.laioScene.songMessages = (window.laioScene.songMessages || 0) + 1; lastSong = d; widgets?.update(d); zones?.update(d); const gw = window.LaioLyrics?.glossWanted(d); if (gw) window.chrome?.webview?.postMessage({ t: "song", cmd: "gloss", words: gw }); }
+    else if (d && d.t === "gloss") window.LaioLyrics?.setGloss(d); // (word translations: glossWanted asked for them)
     else if (d && d.t === "keywords") window.LaioLyrics?.setKeywords(d.list);
     else if (d && d.t === "personality") window.LaioLyrics?.setPersonality(d.settings);
     else if (d && (d.t === "zones" || d.t === "editor")) editorMessage(d).then(r => window.chrome?.webview?.postMessage({ t: "editor", id: d.id, ...r }),

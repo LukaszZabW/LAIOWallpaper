@@ -13,7 +13,9 @@ namespace LAIOWallpaper.Host;
 /// "words" says they are in; they come a moment after the lyrics, looked up in the background. "age" is how long ago
 /// (ms) the position was taken, so a page that gets the state later (it just loaded, or was paused) still finds the
 /// right line. A song whose Spotify lyrics have no times (UNSYNCED) gets LRCLIB's timed lines instead, when an entry
-/// surely matches (WordTimings.LinesAsync), marked "from": "lrclib". Runs while the config lets songs in ("songPort", "songServer"); the server feed reconnects after errors. The port answers
+/// surely matches (WordTimings.LinesAsync), marked "from": "lrclib". With translations on (Translation), lyrics in
+/// another language get each line's translation as its "x", and "tr" (the service) on the state, a moment after the
+/// lyrics (Translator); "lang" is the lyrics' language as Spotify gives it. Runs while the config lets songs in ("songPort", "songServer"); the server feed reconnects after errors. The port answers
 /// only Spotify's own pages (Origin https://xpui.app.spotify.com) and local programs (no Origin), never other websites.
 /// What plays (titles, lyrics) is never logged.
 /// </summary>
@@ -53,9 +55,43 @@ internal sealed class SongFeed : IDisposable
     // Playing, and nothing heard for this long (the extension sends at least every 30 s while playing), or well past
     // the song's end: Spotify has gone (quit, crashed, the PC slept), so the song is taken as stopped.
     static readonly TimeSpan GoneAfter = TimeSpan.FromSeconds(95);
+    string? trKey, trFor;       // the song, lines, language and service the translation is for (Translator.KeyOf)
+    string?[]? trLines;         // its lines (null per line: none)
+    string? translating;        // the one being translated
+    string? trFailedKey;        // one that failed, and when; asked again after 10 minutes, unless refused for good
+    DateTime trFailedAt;        // (a bad key, DeepL's month used up) until the settings change
+    bool trFailedForGood;
 
     /// <summary>Look words' times and untimed songs' lines up on LRCLIB (the config's "lyricsLookups").</summary>
     public bool Lookups { get; set; } = true;
+    /// <summary>The language lyrics are translated into ("en"...), or null: none (the config's "translateLyrics",
+    /// "translateTo").</summary>
+    public string? TranslateTo { get; private set; }
+    /// <summary>How: "words" (each word's own translation by it, asked by the pages: GlossAsync; the state gets
+    /// "gloss": "service:language:the song's language", GlossMarker) or "line" (each line's, as "x").</summary>
+    public string TranslateAs { get; private set; } = "words";
+    string? glossFailed; DateTime glossFailedAt; bool glossFailedForGood;
+    /// <summary>A DeepL API key: DeepL translates instead of Google.</summary>
+    string? deeplKey;
+    /// <summary>Why the last translation didn't come (null: it did, or none was asked), for Program settings.</summary>
+    public string? TranslateNote { get; private set; }
+    /// <summary>Songs translated since the program started (from the cache or the service).</summary>
+    public int Translated { get; private set; }
+
+    /// <summary>Translations on (to: a language) or off (null), by Google or (with a key) DeepL. The song now gets
+    /// them at once, or loses them.</summary>
+    public void SetTranslation(string? to, string? deepl, string mode = "words")
+    {
+        if (to == TranslateTo && deepl == deeplKey && mode == TranslateAs) return;
+        TranslateTo = to; deeplKey = deepl; TranslateAs = mode; glossFailed = null;
+        trFailedKey = null; trFailedForGood = false; TranslateNote = null; translating = null;
+        if (last == null) return;
+        if (last["lines"] is JsonArray la) foreach (var l in la.OfType<JsonObject>()) l.Remove("x");
+        last.Remove("tr"); last.Remove("gloss");
+        Translate(last);
+        broadcast(Message());
+    }
+
     /// <summary>The port the extension posts to, while listening (0: not).</summary>
     public int Listening => listener != null ? port : 0;
     /// <summary>When the extension last posted (UTC), since the port opened.</summary>
@@ -98,7 +134,7 @@ internal sealed class SongFeed : IDisposable
 
     public void Stop()
     {
-        run?.Cancel(); run?.Dispose(); run = null; server = null; port = 0; lookingUp = null; filling = null;
+        run?.Cancel(); run?.Dispose(); run = null; server = null; port = 0; lookingUp = null; filling = null; translating = null;
         quiet?.Dispose(); quiet = null; trackUri = ""; failedKey = null;
         try { listener?.Stop(); } catch { }
         listener = null;
@@ -230,10 +266,11 @@ internal sealed class SongFeed : IDisposable
         string Str(string k) => o[k]?.GetValueKind() == JsonValueKind.String ? o[k]!.GetValue<string>() : "";
         long Num(string k) => o[k]?.GetValueKind() == JsonValueKind.Number ? (long)o[k]!.GetValue<double>() : 0;
         var lines = new JsonArray();
-        string? sync = null;
+        string? sync = null, lang = null;
         if (o["lyrics"] is JsonObject ly && ly["lines"] is JsonArray la)
         {
             sync = ly["syncType"]?.GetValueKind() == JsonValueKind.String ? ly["syncType"]!.GetValue<string>() : null;
+            lang = ly["language"]?.GetValueKind() == JsonValueKind.String ? ly["language"]!.GetValue<string>() : null;
             foreach (var l in la)
                 if (l is JsonObject lo && lo["startTimeMs"]?.GetValueKind() == JsonValueKind.Number)
                     lines.Add(new JsonObject { ["t"] = (long)lo["startTimeMs"]!.GetValue<double>(), ["w"] = lo["words"]?.GetValueKind() == JsonValueKind.String ? lo["words"]!.GetValue<string>() : "" });
@@ -263,15 +300,18 @@ internal sealed class SongFeed : IDisposable
         // an event without lyrics for the same song keeps the ones it has.
         bool gotLyrics = lines.Count > 0;
         if (!gotLyrics && !newSong && last!["from"] == null && last["lines"] is JsonArray had && had.Count > 0) { lines = (JsonArray)had.DeepClone(); sync = (string?)last["sync"]; }
+        if (!gotLyrics && !newSong) lang ??= (string?)last!["lang"];
         bool lyricsNow = gotLyrics && !newSong && !(last!["lines"] is JsonArray h2 && h2.Count > 0);
         last = new JsonObject
         {
             ["t"] = "song", ["playing"] = playing, ["title"] = Str("name"), ["artist"] = Str("artist"),
             ["progressMs"] = Num("progressMs"), ["durationMs"] = Num("durationMs"), ["sync"] = sync, ["lines"] = lines,
         };
+        if (lang != null) last["lang"] = lang;
         anchor = at;
         Cover(last, Str("albumArt"));
         if (sync == "UNSYNCED" && lines.Count > 0) Fill(last, lines); else Words(last);
+        Translate(last);
         if (lyricsNow) Log.Write($"song feed: lyrics arrived: {lines.Count} lines, {sync ?? "?"}");
         if (newSong) Log.Write($"song feed: {(playing ? "playing" : "not playing")}; lyrics: {(lines.Count > 0 ? $"{lines.Count} lines, {sync ?? "?"}" : "none")}");
         broadcast(Message());
@@ -385,9 +425,125 @@ internal sealed class SongFeed : IDisposable
                     Log.Write(fill == null ? "song feed: lyrics have no times, and LRCLIB has no timed lyrics that match"
                         : $"song feed: lyrics have no times; LRCLIB's: {fill.Count} lines, word times for {r.Lines!.Words.Count(w => w != null)}{(r.Fresh ? "" : " (cached)")}");
                 if (last != null && (string?)last["sync"] == "UNSYNCED" && last["lines"] is JsonArray now && FillKeyOf(last, now) == key && fill != null)
-                { UseFill(last); broadcast(Message()); }
+                { UseFill(last); Translate(last); broadcast(Message()); }
             }, null);
         }, stop);
+    }
+
+    // Which translation the state's lines want (null: none: translations off, no timed lines, or lyrics already in the
+    // language), and its pieces.
+    (string Key, List<string> Lines, string Lang, string Service)? TrOf(JsonObject s)
+    {
+        if (TranslateTo is not { } to || (string?)s["sync"] != "LINE_SYNCED" || s["lines"] is not JsonArray la || la.Count == 0) return null;
+        var lines = la.Select(l => (string?)l?["w"] ?? "").ToList();
+        var lang = (string?)s["lang"] ?? "";
+        if (!Translator.Wants(lang, to, lines)) return null;
+        var service = deeplKey != null ? "deepl" : "google";
+        return (Translator.KeyOf(service, to, (string?)s["title"] ?? "", (string?)s["artist"] ?? "", lines), lines, lang, service);
+    }
+
+    // Each line's translation as its "x", "tr" on the state, as Words does for times: at once when known, else
+    // translated in the background and sent when in (only to the song still playing).
+    void Translate(JsonObject s)
+    {
+        if (TrOf(s) is not { } w || s["lines"] is not JsonArray la) return;
+        // (words: the pages ask for their words; the lines' translations too, for styles that show those instead)
+        if (TranslateAs == "words") s["gloss"] = GlossMarker(w);
+        if (w.Key == trKey) { ApplyTr(s, la); return; }
+        if (w.Key == translating || run == null || w.Key == trFailedKey && (trFailedForGood || DateTime.UtcNow - trFailedAt < TimeSpan.FromMinutes(10))) return;
+        translating = w.Key;
+        var stop = run.Token;
+        string to = TranslateTo!; var key = deeplKey;
+        _ = Task.Run(async () =>
+        {
+            Translator.Result? r = null; bool fresh = false; string? note = null; bool forGood = false;
+            try { (r, fresh) = await Translator.GetAsync(w.Key, w.Lines, w.Lang, to, key, stop); }
+            catch (OperationCanceledException) when (stop.IsCancellationRequested) { return; }
+            catch (Translator.Refused ex) { note = ex.Message; forGood = !ex.Retry; }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
+            { note = $"Couldn't reach {(key != null ? "DeepL" : "Google Translate")}; trying again in 10 minutes."; }
+            ui.Post(_ =>
+            {
+                if (translating != w.Key || stop.IsCancellationRequested) return;
+                translating = null;
+                if (r == null)
+                {
+                    trFailedKey = w.Key; trFailedAt = DateTime.UtcNow; trFailedForGood = forGood; TranslateNote = note;
+                    Log.Write($"song feed: translation ({w.Service}): {(forGood ? "refused" : "failed; will ask again")}");
+                    return;
+                }
+                trKey = w.Key; trFor = w.Service; trLines = r.Lines; TranslateNote = null; Translated++;
+                Log.Write($"song feed: translated {r.Lines.Count(l => l != null)} of {r.Lines.Length} lines ({w.Service}{(fresh ? $", from {(r.From.Length > 0 ? r.From : "?")}" : ", cached")})");
+                if (last != null && last["lines"] is JsonArray now && TrOf(last)?.Key == w.Key) { ApplyTr(last, now); broadcast(Message()); }
+            }, null);
+        }, stop);
+    }
+
+    /// <summary>A page's words (as its lyrics engine splits the song's lines) translated each on its own, as the
+    /// message for it: {t:"gloss", gloss: "service:language", map: {word: translation}}; null when translations are
+    /// off, set to lines, or the song needs none, or the service can't be reached (TranslateNote says why).</summary>
+    public async Task<string?> GlossAsync(string[] words)
+    {
+        if (TranslateAs != "words" || last == null || TrOf(last) is not { } w || run == null) return null;
+        var marker = GlossMarker(w);
+        var from = Translator.LangOf(w.Lang, w.Lines);
+        // (refused or unreachable: not asked again for 10 minutes, a key refused until the settings change; the
+        // dictionary still answers, and the page shows the line's subtitle for what it can't)
+        var service = $"{w.Service}:{TranslateTo}";
+        bool offline = glossFailed == service && (glossFailedForGood || DateTime.UtcNow - glossFailedAt < TimeSpan.FromMinutes(10));
+        Dictionary<string, string[]> known; int asked; Exception? error;
+        var stop = run.Token;
+        try
+        {
+            (known, asked, error) = await Translator.WordsAsync(words, from, TranslateTo!, deeplKey, offline, stop);
+            // (a word's meaning goes by the lines it is sung in: their translations, coming at the same time for a song
+            // new to it; 10 s at most)
+            for (int i = 0; i < 50 && trKey != w.Key && translating == w.Key; i++) await Task.Delay(200, stop);
+        }
+        catch (OperationCanceledException) { return null; }
+        var lines = trKey == w.Key && trLines is { } tl && tl.Length == w.Lines.Count ? tl : null;
+        int other = 0;
+        var chosen = known.ToDictionary(kv => kv.Key, kv =>
+        {
+            if (kv.Value.Length < 2 || lines == null) return kv.Value.FirstOrDefault() ?? "";
+            var sung = w.Lines.Select((l, i) => (l, i)).Where(x => lines[x.i] != null && x.l.Contains(kv.Key, StringComparison.Ordinal)).Select(x => lines[x.i]!);
+            var pick = Translator.Pick(kv.Value, sung, TranslateTo!);
+            if (pick != kv.Value[0]) other++;
+            return pick;
+        });
+        if (other > 0) Log.Write($"song feed: {other} of {known.Count} words took another meaning, by their lines");
+        if (asked > 0) { Log.Write($"song feed: translated {asked} new words ({w.Service}{(from.Length > 0 ? $", song in {from}" : "")})"); Translated++; }
+        if (error is Translator.Refused rf)
+        {
+            TranslateNote = rf.Message; glossFailed = service; glossFailedAt = DateTime.UtcNow; glossFailedForGood = !rf.Retry;
+            Log.Write($"song feed: word translation ({w.Service}): refused");
+        }
+        else if (error != null)
+        {
+            TranslateNote = $"Couldn't reach {(deeplKey != null ? "DeepL" : "Google Translate")}."; glossFailed = service; glossFailedAt = DateTime.UtcNow; glossFailedForGood = false;
+            Log.Write($"song feed: word translation ({w.Service}): {error.GetType().Name}");
+        }
+        else if (!offline) { TranslateNote = null; glossFailed = null; }
+        var m = new JsonObject { ["t"] = "gloss", ["gloss"] = marker, ["map"] = new JsonObject(chosen.Select(kv => KeyValuePair.Create(kv.Key, (JsonNode?)kv.Value))) };
+        if (offline || error != null) m["failed"] = true; // (words left out: none to come for now)
+        return m.ToJsonString();
+    }
+
+    // Which glosses a page has: the service, the language they're in and the song's (a word in Chinese characters
+    // alone means one thing in a Japanese song and another in a Chinese one).
+    string GlossMarker((string Key, List<string> Lines, string Lang, string Service) w)
+    {
+        var from = Translator.LangOf(w.Lang, w.Lines);
+        return $"{w.Service}:{TranslateTo}:{(from.Length > 0 ? from : "auto")}";
+    }
+
+    void ApplyTr(JsonObject s, JsonArray la)
+    {
+        if (trLines == null || trLines.Length != la.Count) return;
+        int n = 0;
+        for (int i = 0; i < la.Count; i++)
+            if (trLines[i] is { } x && la[i] is JsonObject l) { l["x"] = x; n++; }
+        if (n > 0) s["tr"] = trFor;
     }
 
     void UseFill(JsonObject s)

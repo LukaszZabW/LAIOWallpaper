@@ -319,6 +319,16 @@ internal sealed class HostConfig
     /// <summary>Look lyrics up on LRCLIB (lrclib.net) by the song's title, artist and length: when each word is sung,
     /// and timed lines for songs whose Spotify lyrics have none. false = never (lines come in at the song's pace).</summary>
     public bool LyricsLookups { get; set; } = true;
+    /// <summary>Show a translation under lyrics sung in another language (Japanese, Korean...): each song's lines go to
+    /// Google Translate once (or DeepL, with DeepLKey), and are kept on this PC. Off by default.</summary>
+    public bool TranslateLyrics { get; set; }
+    /// <summary>The language translations are in (Translator.Targets: "en", "de", "pl"...).</summary>
+    public string TranslateTo { get; set; } = "en";
+    /// <summary>How translations show: "words" (each word's by it, the side by the style) or "line" (the line's,
+    /// under the lyrics).</summary>
+    public string TranslateAs { get; set; } = "words";
+    /// <summary>A DeepL API key (a free one ends in ":fx"): DeepL translates instead of Google. Left out = Google.</summary>
+    [JsonPropertyName("deeplKey")] public string? DeepLKey { get; set; }
     public string LyricPersonality { get; set; } = "auto";
     public int LyricInfluence { get; set; } = 70;
     public bool LyricLearning { get; set; } = true;
@@ -401,6 +411,9 @@ internal sealed class HostConfig
         if (cfg.LyricKeywords is { } lk && lk.ValueKind != JsonValueKind.Array) cfg.LyricKeywords = null;
         if (cfg.SongServer != null && !(Uri.TryCreate(cfg.SongServer, UriKind.Absolute, out var song) && song.Scheme is "http" or "https")) cfg.SongServer = null;
         if (cfg.SongPort is not (0 or (>= 1024 and <= 65535))) cfg.SongPort = 7651;
+        if (!Translator.IsTarget(cfg.TranslateTo)) cfg.TranslateTo = "en";
+        if (cfg.TranslateAs is not ("words" or "line")) cfg.TranslateAs = "words";
+        cfg.DeepLKey = string.IsNullOrWhiteSpace(cfg.DeepLKey) ? null : cfg.DeepLKey.Trim();
         cfg.LyricPersonality = PersonalityMode(cfg.LyricPersonality);
         cfg.LyricInfluence = Math.Clamp(cfg.LyricInfluence, 0, 100);
         cfg.DefaultFps = Math.Clamp(cfg.DefaultFps, 5, 240);

@@ -61,6 +61,21 @@ notification: click it, the tray menu's **Update to…** or **Update** under Pro
 The extension only talks to LAIOWallpaper on this PC (`http://127.0.0.1:7651`) and to Spotify for the lyrics.
 **Program settings → Spotify and lyrics** shows whether Spotify is sending, and can switch songs off.
 
+Each Spotify update undoes Spicetify, and with it the extension. LAIOWallpaper notices: when Spotify runs without
+the extension, it shows a notification and a note in **Program settings → Spotify and lyrics**. Click either, and it
+applies Spicetify again for you (`spicetify backup apply`, putting the extension back if it's missing). Spotify
+restarts once.
+
+**Translate lyrics in other languages** (off by default) shows translations of lyrics sung in another language,
+such as Japanese, Korean or Spanish. Pick the language under **Translate into**, and under **Show** how:
+- **Under each word** (the default): each word's own meaning under it, word for word (星が → the stars), moving
+  with it. Where a word can mean more than one thing, the meaning that fits its line's translation is picked. This is for lyrics in another script than yours, such as Japanese, Korean, Chinese or Russian.
+  Other lyrics, and styles whose words stand in columns or on a ring, show the whole line under the lyrics instead.
+- **Under the lyrics:** the whole line's translation, which reads better.
+
+Both are styled to go with each lyrics style. Translations come from Google Translate, which needs no key. Paste a DeepL API key (free at
+[deepl.com/pro-api](https://www.deepl.com/pro-api)) to use DeepL instead.
+
 Under **Visual personality**, try **Impact** or **Dream** to see a change right away. **Automatic** learns
 from a full play and applies the profile the next time the song plays. Use a lyric area with sound and Beat on.
 **Follow the song** also lets the profile influence the choice of styles. The measurements stay on your PC.
@@ -75,6 +90,11 @@ To take the extension out again, run `extension\install-extension.cmd -Remove` i
   **Program settings → Look up when each word is sung**; lines then come in at the song's pace.
 - **Spotify's lyrics**: fetched by the extension inside Spotify, with Spotify's own sign-in, as Spotify's lyrics view
   does.
+- **Google Translate or DeepL**: only with **Translate lyrics in other languages** on (it's off by default), and only
+  for songs whose lyrics are in another language. Each song's lyrics are sent once, and with **Under each word** its
+  words one by one as well (a word already translated for another song isn't sent again). The translations stay on
+  your PC.
+  Google's free endpoint needs no key. DeepL is used instead when you give it your DeepL key.
 - **GitHub**: when it starts and then once a day, LAIOWallpaper asks this repository's releases whether a newer
   version is out. A version found at start is downloaded and installed by itself; one found later is only announced
   in the tray until you click **Update**. Under **Program settings → Updates**, **Update by itself when the program

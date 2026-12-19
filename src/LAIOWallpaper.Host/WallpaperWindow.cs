@@ -29,6 +29,8 @@ internal sealed class WallpaperWindow : Form
     public bool NeedsAudio => Config.Type == "scene" || Config.Background?.Type == "scene" || (Config.Type == "video" && HasSceneWidgets);
     /// <summary>A scene page asked for the current media ("hello") or pressed a media button ("playPause", ...).</summary>
     public event Action<WallpaperWindow, string>? MediaRequest;
+    /// <summary>The scene or video page asked for its lyrics' words translated, each on its own ({t:"song", cmd:"gloss"}).</summary>
+    public event Action<WallpaperWindow, string[]>? GlossRequest;
     /// <summary>The scene page asked for the song playing now ({t:"song", cmd:"hello"}): it has scene widgets.</summary>
     public event Action<WallpaperWindow>? SongRequest;
     string? widgetsJson;
@@ -255,7 +257,15 @@ internal sealed class WallpaperWindow : Form
                 && r.TryGetProperty("id", out var idv) && idv.TryGetInt32(out var eid) && editorWaits.TryGetValue(eid, out var wait))
             { wait.TrySetResult(a.WebMessageAsJson); return; }
             if (!r.TryGetProperty("cmd", out var c)) return;
-            if (t.GetString() == "song") { if (c.GetString() == "hello" && HasSceneWidgets) SongRequest?.Invoke(this); return; }
+            if (t.GetString() == "song")
+            {
+                if (c.GetString() == "hello" && HasSceneWidgets) SongRequest?.Invoke(this);
+                // {t:"song", cmd:"gloss", words:[...]}: the lyrics engine's words, to translate each (own pages only)
+                else if (c.GetString() == "gloss" && ownPage && HasSceneWidgets && r.TryGetProperty("words", out var ws) && ws.ValueKind == System.Text.Json.JsonValueKind.Array)
+                    GlossRequest?.Invoke(this, ws.EnumerateArray().Where(x => x.ValueKind == System.Text.Json.JsonValueKind.String).Select(x => x.GetString()!)
+                        .Where(x => x.Length is > 0 and <= 60).Distinct().Take(1000).ToArray());
+                return;
+            }
             if (t.GetString() != "media") return;
             var cmd = c.GetString();
             if (cmd is "hello" or "play" or "pause" or "playPause" or "skipNext" or "skipPrevious") MediaRequest?.Invoke(this, cmd);

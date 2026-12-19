@@ -138,13 +138,19 @@
 
   // Japanese and Chinese: written without spaces between words, so a run of them is split into phrases here, each
   // coming in as one word. Japanese: a phrase ends where kana gives way to kanji, katakana or Latin letters (夜の |
-  // 街を | 走り | 抜けて), a long run of kana after a particle (わたしは | あなたを | まっている); Chinese: the browser's
+  // 街を | 走り抜けて), a long run of kana after a particle (わたしは | あなたを | まっている), but a verb made of two
+  // stays one (走り抜けて, 想い出す, 舞い上がる: a verb's stem, kanji and one kana as り い き, then a verb, kanji and
+  // kana that end as a verb does, not a particle: 白い | 空は stays two); Chinese: the browser's
   // word breaks, a lone character kept with a short word before it, or ending the run (我爱你 | 一万年). Opening marks start a phrase,
   // other marks end one. Korean has spaces: left as it is.
   const CJK = /[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}]/u, KANA = /[\p{sc=Hiragana}\p{sc=Katakana}]/u;
   const LETTER = /[\p{L}\p{N}]/u, P_OPEN = /[「『（【〈《(\[{“]/u;
   const P_AFTER = new Set("の を に が は へ と で も や ね よ か から まで より けど".split(" "));
   const ZH_FUNC = new Set([..."的了吗呢吧着过们地得么啊呀嘛"]);
+  // (a verb's stem, 走り 想い 抜け; then a verb: kanji, and kana ending as one, る す く て た ない ます..., a ね よ after it
+  // too; one in two kanji at most each, so 白い花 or 赤い糸を stay apart)
+  const JA_STEM = /^\p{sc=Han}{1,2}[いきぎしちびみりえけげせぜてべめれ]$/u;
+  const JA_VERB = /^\p{sc=Han}{1,2}(?!(?:の|を|に|が|は|へ|と|で|も|や|か|から|まで|より)$)\p{sc=Hiragana}*(?:[うくぐすつぬぶむる]|て|で|た|だ|ない|ます|たい)(?:よ|ね|さ|わ|ぞ|の)?$/u;
   const cjkClass = (ch, prev) => (/[ーゝゞヽヾ]/u.test(ch) ? prev || "h" : /\p{sc=Hiragana}/u.test(ch) ? "h" : /\p{sc=Katakana}/u.test(ch) ? "k"
     : /\p{sc=Han}/u.test(ch) ? "H" : LETTER.test(ch) ? "L" : P_OPEN.test(ch) ? "o" : "c");
   let segJa = null, segZh = null; // (made when first needed)
@@ -160,6 +166,7 @@
       cur += ch; pc = c;
     }
     if (cur) out.push(cur);
+    if (kana) for (let i = out.length - 2; i >= 0; i--) if (JA_STEM.test(out[i]) && JA_VERB.test(out[i + 1])) out.splice(i, 2, out[i] + out[i + 1]);
     return out.flatMap(p => {
       const core = lettersIn(p);
       if (/\p{sc=Latin}/u.test(core) || core.length <= (kana ? 7 : 4) || typeof Intl === "undefined" || !Intl.Segmenter) return [p];
@@ -1950,7 +1957,8 @@
       const y = 1 - slide(it.start) - slide(it.next);
       const roll = clamp01((ms - it.start) / Math.max(1, Math.min(it.next, st.t1) - it.start));
       const focus = 1 - Math.abs(y), sung = easeOut((ms - it.t) / 210);
-      return { dy: it.px * (y * 1.15 + (0.5 - roll) * (0.14 + 0.12 * f)), alpha: (0.26 + 0.74 * focus) * (0.55 + 0.45 * sung),
+      // (rows 1.15 words apart; glossed, 1.65: room for the glosses)
+      return { dy: it.px * (y * (st.glossed ? 1.65 : 1.15) + (0.5 - roll) * (0.14 + 0.12 * f)), alpha: (0.26 + 0.74 * focus) * (0.55 + 0.45 * sung),
         color: ms < it.t ? "flash" : "main", pad: it.px * 0.08 };
     },
   };
@@ -2687,6 +2695,84 @@
   //      held ("off" | "big"; else normal), beat ("off" | "strong"; else subtle), breaks ("off" | "leave"; else words leave
   //      and come back), cover (false: no tints from the song's cover) }
   // getSong(): { playing, title, artist, sync, lines: [{t, w}] }; nowMs(): the song position to draw.
+  // Subtitles' look by the block's style (renderer's drawSub): font (the area's own font comes first), weight, tint
+  // (how much of the line's tint is in the white), glow (in the tint), split (a colour split), hollow (an outline in
+  // the tint), band (on a band of the tint), sweep (fills with the tint as the line is sung), type (typed in),
+  // upper (capitals), track (letter spacing, of the size). Any style not here: SUB_PLAIN.
+  const SUB_PLAIN = { font: UI, weight: "600" };
+  const SUB_SERIF = { font: `Georgia, "Times New Roman", serif`, weight: "italic 600", tint: 0.08 };
+  const SUB_MONO = { font: `Consolas, "Courier New", monospace`, weight: "bold", split: true, tint: 0.1 };
+  const SUB_LOOKS = {
+    cinema: SUB_SERIF, credits: SUB_SERIF, stardust: { ...SUB_SERIF, glow: true, tint: 0.3 },
+    typewriter: { font: `Consolas, "Courier New", monospace`, weight: "600", type: true, tint: 0.05 },
+    glitch: SUB_MONO, vhs: SUB_MONO, split: { ...SUB_PLAIN, weight: "700", split: true },
+    neon: { font: UI, weight: "600", glow: true, tint: 0.55 },
+    outline: { font: UI, weight: "800", hollow: true },
+    karaoke: { font: UI, weight: "700", sweep: true, tint: 0 },
+    western: { font: SLAB, weight: "bold", tint: 0.2 }, pendulum: { font: SLAB, weight: "bold", tint: 0.2 },
+    sticker: { font: ROUND, weight: "bold", band: true }, marker: { font: UI, weight: "700", band: true },
+    drip: { font: UI, weight: "800", band: true }, ribbon: { font: UI, weight: "700", band: true, upper: true, track: 0.04 },
+    manga: { font: HEAVY, weight: "italic 900", tint: 0.25 }, afterburn: { font: UI, weight: "italic 800", tint: 0.3 },
+    slash: { font: UI, weight: "italic 800", tint: 0.2 }, elastic: { font: ROUND, weight: "bold", tint: 0.25 },
+    giant: { font: CONDENSED, weight: "", upper: true, track: 0.03 }, headline: { font: CONDENSED, weight: "", upper: true, track: 0.03 },
+    soundwave: { font: CONDENSED, weight: "", upper: true, track: 0.03 },
+    wide: { font: UI, weight: "600", upper: true, track: 0.18 }, tracking: { font: UI, weight: "600", upper: true, track: 0.22 },
+    magnet: { font: UI, weight: "700", tint: 0.25 }, gravity: { font: UI, weight: "800" }, tunnel: { font: UI, weight: "800", glow: true, tint: 0.35 },
+    parallax: { font: UI, weight: "800" },
+  };
+
+  // Word glosses (translations "under each word", SongFeed.GlossAsync): the song says which ({gloss: "service:to"}),
+  // the page asks the host for its words' (glossWanted) and hands the answers here (setGloss), for every renderer
+  // on the page. A word is glossed when it has letters of another script than Latin and than the language it goes
+  // into (Japanese, Korean, Chinese, Cyrillic... into English; Korean into Japanese): word for word, Latin-script
+  // languages read as noise ("Bajo la luz" as "low the light"), so their songs keep the line's subtitle.
+  // (marker: "service:to:from", the song's language last, as a word in Chinese characters alone means one thing
+  // in a Japanese song and another in a Chinese one; failed: the host's last answer said the service refused or
+  // couldn't be reached, so words it left out won't come for now)
+  const GLOSS = { marker: null, map: new Map(), version: 0, asked: new Map(), failed: false };
+  const OWN_SCRIPT = { ja: /[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}]/u, zh: /\p{sc=Han}/u, ko: /\p{sc=Hangul}/u, ru: /\p{sc=Cyrillic}/u, uk: /\p{sc=Cyrillic}/u };
+  function glossable(w, to) {
+    const other = [...String(w)].filter(c => /\p{L}/u.test(c) && !/\p{sc=Latin}/u.test(c));
+    if (!other.length) return false;
+    const own = OWN_SCRIPT[to];
+    return !own || other.some(c => !own.test(c));
+  }
+  const glossTarget = marker => (typeof marker === "string" && marker.split(":")[1]) || null;
+  // A song message ({t:"song"}): the words to ask the host for, or null. Each word is asked once a song's service and
+  // language (again after 60 s without an answer: the host was busy or offline).
+  function glossWanted(d) {
+    if (!d || typeof d.gloss !== "string" || !Array.isArray(d.lines)) return null;
+    if (d.gloss !== GLOSS.marker) { GLOSS.marker = d.gloss; GLOSS.map = new Map(); GLOSS.asked = new Map(); GLOSS.failed = false; GLOSS.version++; }
+    const to = glossTarget(d.gloss), now = Date.now(), out = [];
+    for (const l of d.lines) for (const t of toksOf(l && l.w)) {
+      const w = t.w;
+      if (w.length > 60 || GLOSS.map.has(w) || now - (GLOSS.asked.get(w) || 0) < 60000 || !glossable(w, to) || out.includes(w)) continue;
+      out.push(w); GLOSS.asked.set(w, now);
+    }
+    return out.length ? out.slice(0, 1000) : null;
+  }
+  // The host's answer ({t:"gloss", gloss, map: {word: translation, "" where the same}, failed?: words left out
+  // won't come for now}).
+  function setGloss(m) {
+    if (!m || m.gloss !== GLOSS.marker || !m.map || typeof m.map !== "object") return;
+    for (const [k, v] of Object.entries(m.map)) if (typeof v === "string") GLOSS.map.set(k, v);
+    GLOSS.failed = !!m.failed;
+    GLOSS.version++;
+  }
+  // As shown: no full stop at the end, a capital letter only where the translation needs one (German nouns, "I").
+  function tidyGloss(s, to) {
+    let t = String(s).trim().replace(/[.。]+$/u, "");
+    if (to !== "de" && /^\p{Lu}\p{Ll}/u.test(t) && !/^I(\b|')/.test(t)) t = t[0].toLocaleLowerCase() + t.slice(1);
+    return t;
+  }
+  // Where a style's words get theirs: "under" (the default), "over" (Drip: its drops fall down from the letters), or
+  // "line" (the line's subtitle instead: words standing up in columns, or on a ring).
+  const GLOSS_SIDE = { vertical: "line", orbit: "line", drip: "over" };
+  // What a style draws past its letters, [above, below] (its slip of paper, band, tile, drops, bars), in words'
+  // heights: a gloss goes beyond that, and the next word clears it.
+  const GLOSS_PAD = { typewriter: [0.24, 0.24], ribbon: [0.3, 0.3], sticker: [0.26, 0.26], marker: [0.14, 0.14], negative: [0.2, 0.2],
+    mosaic: [0.24, 0.24], drip: [0.06, 0.95], soundwave: [0.34, 0.34], headline: [0.08, 0.08] };
+
   function renderer(o, getSong, nowMs) {
     const given = (o.colors || []).map(c => String(c).toUpperCase()).join() === OLD_COLORS ? [] : o.colors || [];
     const own = given.filter(c => isHex(c) && !whitish(c)), tints = own.length ? own : TINTS;
@@ -3290,6 +3376,7 @@
         it.ink = [-(m.actualBoundingBoxLeft || m.width / 2), -(m.actualBoundingBoxAscent || it.px * 0.45),
           m.actualBoundingBoxRight || m.width / 2, m.actualBoundingBoxDescent || it.px * 0.45];
       }
+      if (glossNow) st.glossed = glossLay(st, toks, glossNow);
       st.washes = st.items.filter(it => it.kw && !it.kw.own).map(it => ({ item: it, t: it.t + SWITCH, color: it.kw.color && isHex(it.kw.color) ? it.kw.color : null, effect: it.kw.effect }))
         .filter((w, k, all) => all.findIndex(x => x.item.word === w.item.word) === k); // a word drawn as several items washes once
       // A music break after the block (breaks): the singing ends (bs: the last word sung, a held one let go) 4 s or
@@ -3346,6 +3433,150 @@
       return st;
     }
 
+    // Glosses for the block's words (glossable: another script's): each word's on one of its items, under it (or over,
+    // by GLOSS_SIDE) at 30% of its size, in the style's subtitle font (SUB_LOOKS), as wide as the word and half the
+    // space to its neighbours in the row (a lone word: up to twice its own width); rows of words move apart where a
+    // gloss would touch the row below (the block stays centred). A word drawn as copies (echo): on the biggest copy;
+    // as pieces in a row (its letters): under them all. A gloss moves, turns and fades with its word, as it's drawn
+    // in the word's own place (paintItem). [any glossed]
+    function glossLay(st, toks, to) {
+      const look = SUB_LOOKS[st.name] || SUB_PLAIN, side = GLOSS_SIDE[st.name] || "under";
+      const fam = (o.family && o.family()) || look.font || UI, weight = look.weight === "bold" || look.weight === "900" ? "700" : "600";
+      const flat = it => Math.abs(it.rot || 0) < 0.35;
+      const byWord = new Map();
+      for (const it of st.items) if (it.word != null && toks[it.word] && it.text) (byWord.get(it.word) || byWord.set(it.word, []).get(it.word)).push(it);
+      const hosts = [];
+      for (const [i, its] of byWord) {
+        const w = toks[i].w;
+        if (!glossable(w, to)) continue;
+        let host, x0, x1;
+        if (its.length === 1 || its.every(it => it.text === its[0].text)) {
+          host = its.reduce((a, b) => (b.px >= a.px ? b : a));
+          x0 = -host.w / 2; x1 = host.w / 2;
+        } else {
+          host = its[0];
+          if (!its.every(it => flat(it) && Math.abs((it.rot || 0) - (host.rot || 0)) < 0.05 && Math.abs(it.cy - host.cy) < host.px * 0.3)) continue;
+          x0 = Math.min(...its.map(it => it.cx - it.w / 2)) - host.cx; x1 = Math.max(...its.map(it => it.cx + it.w / 2)) - host.cx;
+        }
+        // (30% of the word, at least a quarter of the block's own size, so small words' glosses stay readable, at most 45%)
+        const gp = Math.max(10, Math.min(Math.max(host.px * 0.3, st.base * 0.25), st.base * 0.45)), r = host.rot || 0, pads = GLOSS_PAD[st.name] || [0, 0];
+        // (a word standing up, as side's first: its gloss on the outer side, away from the words beside it)
+        const sd = Math.abs(r) > 1 ? (r < 0 ? "over" : "under") : side;
+        host.gl = { word: w, to, px: gp, x: (x0 + x1) / 2, span: x1 - x0, side: sd, fam, weight, upper: !!look.upper, glow: !!look.glow, maxW: Math.max(x1 - x0, gp * 3) };
+        host.gl.y = sd === "over" ? host.ink[1] - host.px * pads[0] - gp * 0.75 : host.ink[3] + host.px * pads[1] + gp * 0.75;
+        hosts.push(host);
+      }
+      if (!hosts.length) return false;
+      // rows: the flat items by height
+      const rows = [];
+      for (const it of st.items.filter(flat).sort((a, b) => a.cy - b.cy)) {
+        const r = rows.find(r => Math.abs(r.cy - it.cy) < Math.max(r.px, it.px) * 0.3);
+        if (r) r.items.push(it); else rows.push({ cy: it.cy, px: it.px, items: [it] });
+      }
+      // widths: half the gap to the next word either side in its row
+      for (const h of hosts) {
+        if (!flat(h)) { h.gl.maxW = Math.max(h.gl.span, h.gl.px * 4); continue; }
+        const row = rows.find(r => r.items.includes(h)), c = h.cx + h.gl.x, half = h.gl.span / 2;
+        let room = Infinity;
+        for (const o2 of row ? row.items : []) {
+          if (o2 === h || o2.word === h.word) continue;
+          const oc = o2.cx, ow = (o2.gl ? Math.max(o2.w, o2.gl.span) : o2.w) / 2;
+          const gap = Math.abs(oc - c) - ow - half;
+          if (gap >= -h.px * 0.05) room = Math.min(room, half + Math.max(0, gap) / 2);
+        }
+        h.gl.maxW = room === Infinity ? Math.max(h.gl.span * 2, h.gl.px * 8) : Math.max(h.gl.span, room * 2);
+      }
+      // the gloss's ink: its text's width where known by now, else a little wider than its word, five letters' height
+      // at least; then that's all it may take when the host's answer comes (the block isn't laid out again: it would
+      // move): a longer one is cut short
+      const glW = h => {
+        const raw = GLOSS.map.get(h.gl.word);
+        if (!raw) return (h.gl.capW = Math.min(h.gl.maxW, Math.max(h.gl.span * 1.15, h.gl.px * 5)));
+        subMeas.font = `${h.gl.weight} ${h.gl.px}px ${h.gl.fam}`;
+        return Math.min(h.gl.maxW, subMeas.measureText(h.gl.upper ? raw.toLocaleUpperCase() : raw).width);
+      };
+      const PAD = GLOSS_PAD[st.name] || [0, 0];
+      const ext = it => { // [left, top, right, bottom] around its centre, what the style draws and gloss included
+        const [l, t, r, b] = [it.ink[0], it.ink[1] - it.px * PAD[0], it.ink[2], it.ink[3] + it.px * PAD[1]];
+        if (!it.gl) return [l, t, r, b];
+        const g = it.gl, w2 = glW(it) / 2;
+        return [Math.min(l, g.x - w2), Math.min(t, g.y - g.px * 0.7), Math.max(r, g.x + w2), Math.max(b, g.y + g.px * 0.7)];
+      };
+      // (as placed: a word tilted a little, as a row of the stairs or a word shouted, rises at one end)
+      const turned = it => {
+        const [l, t, r, b] = ext(it), c = Math.cos(it.rot || 0), s = Math.sin(it.rot || 0);
+        const pts = [[l, t], [r, t], [l, b], [r, b]].map(([u, v]) => [u * c - v * s, u * s + v * c]);
+        return [Math.min(...pts.map(q => q[0])), Math.min(...pts.map(q => q[1])), Math.max(...pts.map(q => q[0])), Math.max(...pts.map(q => q[1]))];
+      };
+      // apart: top to bottom, each word (and all below it) moves down until it clears the glosses under the words
+      // above it, and its own gloss over it the words above, by a gap; then the block is centred again. (Word by
+      // word, not by heights: a style's rows of very different sizes, a big word under small ones, overlap in
+      // height.) A row a style laid out (placeRows' `row`) moves whole, so its band or slip stays under all of it.
+      const flatItems = st.items.filter(flat), units = [];
+      for (const it of flatItems) {
+        const u = it.row != null ? units.find(u => u.row === it.row) : null;
+        if (u) u.items.push(it); else units.push({ row: it.row ?? null, items: [it] });
+      }
+      const topOf = u => Math.min(...u.items.map(it => it.cy + it.ink[1]));
+      units.sort((a, b) => topOf(a) - topOf(b));
+      let acc = 0;
+      units.forEach((unit, k) => {
+        let need = 0;
+        for (const lo of unit.items) {
+          const el = turned(lo);
+          for (let j = 0; j < k; j++) for (const up of units[j].items) {
+            if (up.word === lo.word || !((up.gl && up.gl.side === "under") || (lo.gl && lo.gl.side === "over"))) continue;
+            const eu = turned(up);
+            if (up.cx + eu[2] <= lo.cx + el[0] || lo.cx + el[2] <= up.cx + eu[0]) continue; // side by side
+            // (only a word below: its top under the other's middle; words in one place, shown one at a time as
+            // oneword's, or rows a style moves itself as credits', stay)
+            if (lo.cy + lo.ink[1] < up.cy + (up.ink[1] + up.ink[3]) / 2) continue;
+            need = Math.max(need, up.cy + eu[3] + Math.max(up.px, lo.px) * 0.1 - (lo.cy + el[1]));
+          }
+        }
+        if (need > 0.5) { for (let j = k; j < units.length; j++) for (const it of units[j].items) it.cy += need; acc += need; }
+      });
+      if (acc) for (const it of st.items) it.cy -= acc / 2;
+      for (const h of hosts) h.inkG = ext(h);
+      return true;
+    }
+    // A word's gloss, in the word's own place (paintItem's), fitted to its room once per answer from the host:
+    // smaller to 72% before it is cut short ("…").
+    function glossFit(g) {
+      const raw = GLOSS.map.get(g.word);
+      if (!raw) return null;
+      let f = g.fit;
+      if (!f || f.v !== GLOSS.version) {
+        let text = tidyGloss(raw, g.to);
+        if (g.upper) text = text.toLocaleUpperCase();
+        let font = "";
+        const most = Math.min(g.maxW, g.capW ?? Infinity);
+        for (const k of [1, 0.86, 0.72]) {
+          font = `${g.weight} ${Math.max(9, g.px * k).toFixed(1)}px ${g.fam}`; subMeas.font = font;
+          if (subMeas.measureText(text).width <= most) break;
+        }
+        if (subMeas.measureText(text).width > most) {
+          while (text.length > 1 && subMeas.measureText(text + "…").width > most) text = text.slice(0, -1);
+          text = text.trimEnd() + "…";
+        }
+        subMeas.font = font;
+        f = g.fit = { v: GLOSS.version, text, font, w: subMeas.measureText(text).width };
+      }
+      return f.text ? f : null;
+    }
+    function paintGloss(ctx, st, it, color) {
+      const g = it.gl, f = glossFit(g);
+      if (!f) return;
+      ctx.save();
+      ctx.font = f.font; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.filter = "none";
+      ctx.globalAlpha *= 0.92;
+      if (g.glow) { ctx.shadowColor = isHex(st.colors.accent) ? st.colors.accent : "rgba(0,0,0,0.6)"; ctx.shadowBlur = g.px * 0.6; ctx.shadowOffsetY = 0; }
+      else { ctx.shadowColor = "rgba(0,0,0,0.65)"; ctx.shadowBlur = g.px * 0.35; ctx.shadowOffsetY = g.px * 0.06; }
+      ctx.fillStyle = isHex(color) ? mixHex(color, WHITE, 0.6) : WHITE;
+      C2D.fillText.call(ctx, f.text, g.x, g.y);
+      ctx.restore();
+    }
+
     // Grows box [x0, y0, x1, y1] to the ink of item `it` at each [ms, tl?] (tl: leaving from then), shadow included.
     function inkOf(st, it, at, beatRoom, box) {
       const sx = st.brk ? { ...st, t1: Math.max(st.t1, st.brk.be) } : st;
@@ -3353,7 +3584,7 @@
         const a = tl == null ? look(st, it, ms) : leaveLook(look(sx, it, tl), it, ms, tl, st.brk.kind);
         if (!a) continue;
         const sc = (a.sc ?? 1) * beatRoom, pad = (a.pad || 0) + (a.halo || 0) + Math.abs(a.ghost || 0) + it.px * 0.16 + Math.abs(a.split || 0) + (BEAT ? it.px * 0.2 : 0), r = it.rot + (a.rot || 0); // the beat: room for its glow too
-        const [l, t, rr, b] = it.ink, c = Math.cos(r), s = Math.sin(r), px = pad + (a.padX || 0); // padX: sideways only
+        const [l, t, rr, b] = it.inkG || it.ink, c = Math.cos(r), s = Math.sin(r), px = pad + (a.padX || 0); // padX: sideways only (inkG: its gloss too)
         const pb = pad + (a.rain != null ? it.px : 0); // a keyword's rain falls about a word's height below it
         for (const [u, v] of [[l - px, t - pad], [rr + px, t - pad], [l - px, b + pb], [rr + px, b + pb]]) {
           const X = it.cx + (a.dx || 0) + (u * c - v * s) * sc, Y = it.cy + (a.dy || 0) + (u * s + v * c) * sc;
@@ -3398,6 +3629,206 @@
       return role || st.colors.main;
     }
 
+    // Subtitles: the host translated the song's lyrics (song.tr, each line's "x": Program settings, "Translate lyrics").
+    // The translation of the line being sung shows in a calm row under the block, upright, in the block's style's way
+    // (SUB_LOOKS), wherever the block went; the room for it (st.room, at the area's bottom) is kept out of the block's
+    // fit, so the block moves up and fits as before, and the row always has room under it. Only for all of the lyrics
+    // or their main part: not side words, an echo, a block leaving, a gap or a music break. Off with o.subtitles === false; a song without "tr" draws as it always did.
+    const SUBS = o.subtitles !== false, SUB_BOTTOM = 0.055;
+    const subMeas = document.createElement("canvas").getContext("2d");
+    const subIdx = (song, cu) => { const out = []; for (let i = cu.from; i < cu.to; i++) { const x = song.lines[i]?.x; if (typeof x === "string" && x.trim()) out.push(i); } return out; };
+    // Words into rows of at most `max` px at `font`: [rows] (a word longer than a row stays whole; Japanese and
+    // Chinese, written without spaces, break between any two characters, as they do).
+    const SUB_CJK = /[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}]/u;
+    function subRows(text, font, max, track = 0) {
+      subMeas.font = font;
+      const wd = s => subMeas.measureText(s).width + track * s.length;
+      const rows = []; let row = "";
+      const units = String(text).split(/(\s+)/).flatMap(w => (SUB_CJK.test(w) ? [...w] : [w])).filter(w => w !== "");
+      for (const u of units) {
+        if (/^\s+$/.test(u)) { if (row) row += " "; continue; }
+        const t = row + u;
+        if (row.trim() && wd(t.trimEnd()) > max) { rows.push(row.trimEnd()); row = u; } else row = t;
+      }
+      row = row.trimEnd();
+      if (row) rows.push(row);
+      return { rows, wd };
+    }
+    // The room under a block for its subtitles: type 7.5% of the area's height (at most 5% of its width, 44 px), in
+    // as many rows as the longest translation of the block needs at 88% of the width (2 at most: a longer one gets
+    // smaller type), 5.5% of the area under them; at most 30% of the area. None below 12 px (unreadable).
+    function subRoomOf(song, cu, W, H, part) {
+      if (!SUBS || !song.tr || (part && part !== "main") || !cu) return null;
+      const idx = subIdx(song, cu);
+      if (!idx.length) return null;
+      let px = Math.round(Math.min(H * 0.075, W * 0.05, 44));
+      const longest = idx.map(i => song.lines[i].x).reduce((a, b) => (b.length > a.length ? b : a), "");
+      let rows = subRows(longest, `600 ${px}px ${UI}`, W * 0.88).rows.length;
+      if (rows > 2) { px = Math.max(12, Math.round(px * 0.82)); rows = Math.min(2, subRows(longest, `600 ${px}px ${UI}`, W * 0.88).rows.length); }
+      // (its rows, a gap above them, and 5.5% of the area below: the subtitle doesn't move, so it needs a little less
+      // than the block's 6%, but its shadow and a heavy font reach a little below its line)
+      const roomOf = p => rows * p * 1.3 + p * 0.35 + H * SUB_BOTTOM;
+      if (roomOf(px) > H * 0.3) px = Math.floor((H * (0.3 - SUB_BOTTOM)) / (rows * 1.3 + 0.35));
+      if (px < 12) return null;
+      return { px, rows, room: roomOf(px), idx };
+    }
+    // Glosses for block `cu`: the language they go into, when the song has them (and the page their words), the
+    // style takes them, and the block has a word to gloss with one known or still to come (none come after the
+    // host said the service failed; none where every word is the same in both languages): else the line's subtitle.
+    function glossFor(song, cu) {
+      if (!SUBS || !cu || !song.gloss || song.gloss !== GLOSS.marker || GLOSS_SIDE[cu.style] === "line") return null;
+      const to = glossTarget(song.gloss);
+      let any = false, coming = false;
+      for (const l of planOf(song).toks.slice(cu.from, cu.to)) for (const t of l) {
+        if (!glossable(t.w, to)) continue;
+        const g = GLOSS.map.get(t.w);
+        if (g) return to;
+        any = true;
+        if (g == null && !GLOSS.failed) coming = true;
+      }
+      return any && coming ? to : null;
+    }
+    let glossNow = null; // (layoutAs: the language glosses go into, while laying out a block with them)
+    function layoutIn(song, ci, W, H, part) {
+      const cu = planOf(song).chunks[ci], to = glossFor(song, cu);
+      if (to) {
+        const spot = lastSpot;
+        glossNow = to;
+        let st = null;
+        try { st = layout(song, ci, W, H, part); } finally { glossNow = null; }
+        // (glosses under 11 px on screen can't be read: a small area, a block shrunk to fit)
+        const small = st && st.glossed && Math.min(...st.items.filter(it => it.gl).map(it => it.gl.px)) * st.fit < 11;
+        if (st && st.glossed && !small) { st.room = 0; st.sub = null; return st; }
+        lastSpot = spot; // (laid out by a style without them, as a small area's, or too small: the line's subtitle instead)
+      }
+      const R = subRoomOf(song, cu, W, H, part);
+      const st = layout(song, ci, W, R ? H - R.room : H, part);
+      if (st) { st.room = R ? R.room : 0; st.sub = R; }
+      return st;
+    }
+    // Where block `st`'s words are on screen at rest (laid out, before and after their motion: a style's words can
+    // come from far off, and its reach covers that), as its middle across, the middle of its height and half of each;
+    // kept on it.
+    function restOf(st, W, H) {
+      if (st.rest) return st.rest;
+      const ox = W / 2 + st.jx, oy = (H - (st.room || 0)) / 2 + st.jy, k = st.fit * (1 + st.zoom);
+      const c = Math.cos(st.tilt), s = Math.sin(st.tilt);
+      // (what the style draws past the letters, as Drip's drops and Marker's stroke: GLOSS_PAD's)
+      const [pt, pb] = GLOSS_PAD[st.name] || [0, 0];
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (const it of st.items) {
+        const [l, t0, r, b0] = it.inkG || it.ink, pad = it.px * 0.16, cr = Math.cos(it.rot), sr = Math.sin(it.rot);
+        const t = t0 - it.px * pt, b = b0 + it.px * pb;
+        for (const [u, v] of [[l - pad, t - pad], [r + pad, t - pad], [l - pad, b + pad], [r + pad, b + pad]]) {
+          const lx = it.cx + u * cr - v * sr - st.cx, ly = it.cy + u * sr + v * cr - st.cy;
+          const X = ox + (lx * c - ly * s) * k, Y = oy + (lx * s + ly * c) * k;
+          x0 = Math.min(x0, X); x1 = Math.max(x1, X); y0 = Math.min(y0, Y); y1 = Math.max(y1, Y);
+        }
+      }
+      if (!isFinite(x0)) { const [rx, ry] = st.reach || [W / 2, 0]; return (st.rest = { bx: ox, by: oy, rx, ry }); }
+      return (st.rest = { bx: (x0 + x1) / 2, by: (y0 + y1) / 2, rx: (x1 - x0) / 2, ry: (y1 - y0) / 2 });
+    }
+    function drawSub(ctx, W, H, st, ms, song, B) {
+      const R = st.sub;
+      if (!R || !Array.isArray(song.lines)) return;
+      const lines = song.lines;
+      // the line being sung: the last of the block's to have started (before the first: the first)
+      let li = -1;
+      for (const i of R.idx) if (lines[i] && lines[i].t <= ms) li = i;
+      if (li < 0) li = R.idx[0];
+      const line = lines[li], text = line && typeof line.x === "string" ? line.x.trim() : "";
+      if (!text) return;
+      const lt = Math.max(st.t0, line.t);
+      let alpha = clamp01((ms - lt) / 260) * clamp01((st.t1 - ms) / 180 + (st.brk ? 1 : 0));
+      if (B) alpha *= 1 - clamp01((ms - st.brk.bs) / 500); // a music break: the words go, and so does it
+      if (alpha <= 0.01) return;
+      const look = SUB_LOOKS[st.name] || SUB_PLAIN;
+      const fam = (o.family && o.family()) || look.font || UI;
+      // With the block, wherever it went (one of nine spots): just under its words at rest, centred on them, at most as
+      // wide as they are and a half (and no less than 45% of the area); never lower than at the area's bottom, where
+      // its room is.
+      // (a narrow block, as Vertical's columns, has rows to spare under it: up to 3 then, as they fit)
+      const { bx, by, rx, ry } = restOf(st, W, H);
+      const bandK = look.band ? 0.25 : 0, floorY = H - H * SUB_BOTTOM;
+      let px = R.px, font, fit, most = R.rows;
+      const max = Math.min(W * 0.88, Math.max(W * 0.45, rx * 2 * 1.5)), track = look.track ? px * look.track : 0;
+      for (;;) { // smaller until it fits its rows (a line longer than the block's longest is rare: the block's own)
+        font = `${look.weight || "600"} ${px}px ${fam}`;
+        fit = subRows(look.upper ? text.toLocaleUpperCase() : text, font, max, track);
+        const top = Math.min(by + ry + px * 0.3, floorY - R.rows * px * 1.3);
+        most = Math.max(R.rows, Math.min(3, Math.floor((floorY - top - px * bandK) / (px * 1.3))));
+        if (fit.rows.length <= most || px <= 12) break;
+        px = Math.max(12, Math.round(px * 0.9));
+      }
+      let rows = fit.rows;
+      if (rows.length > most) { rows = rows.slice(0, most); rows[most - 1] += "…"; }
+      // (rows down from just under the block; at the lowest, up from 5.5% of the area above its bottom)
+      // (a band, and its shadow, reach further down: a quarter of a letter higher)
+      const lineH = px * 1.3, low = floorY - (rows.length - 0.5) * lineH - px * bandK;
+      const y0 = Math.min(low, by + ry + px * 0.3 + lineH * 0.5);
+      // (sideways: on the block's middle, kept 6% in from the area's sides, band and all: by the whole line, so a
+      // typed one doesn't move as it's typed)
+      const wide = Math.max(...rows.map(r => fit.wd(r))) + (look.band ? px * 0.7 : 0);
+      const x = wide >= W * 0.88 ? W / 2 : Math.min(Math.max(bx, W * 0.06 + wide / 2), W * 0.94 - wide / 2);
+      // (typewriter: its letters typed in, about 28 ms each)
+      if (look.type) {
+        let left = Math.max(0, Math.floor((ms - lt) / 28));
+        rows = rows.map(r => { const s = r.slice(0, left); left = Math.max(0, left - r.length - 1); return s; });
+      }
+      const accent = st.colors.accent, ink = mixHex(WHITE, accent, look.tint ?? 0.15);
+      // karaoke: the row fills with the tint as the line is sung (to the next line's start, 4 s at most)
+      const nextT = li + 1 < lines.length ? lines[li + 1].t : line.t + 4000;
+      const sung = look.sweep ? clamp01((ms - line.t) / Math.max(400, Math.min(nextT - line.t, 6000) * 0.9)) : 0;
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.font = font; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      if (track && "letterSpacing" in ctx) ctx.letterSpacing = `${track}px`;
+      const total = rows.reduce((a, r) => a + fit.wd(r), 0);
+      let done = 0;
+      rows.forEach((r, k) => {
+        const y = y0 + k * lineH, w = fit.wd(r);
+        if (look.band) { // a band of the tint behind the row, the words dark on it (a light tint) or white
+          const pad = px * 0.35, h = px * 1.15;
+          ctx.save();
+          ctx.shadowColor = "rgba(0,0,0,0.35)"; ctx.shadowBlur = px * 0.25; ctx.shadowOffsetY = px * 0.06;
+          ctx.fillStyle = accent;
+          ctx.beginPath();
+          if (ctx.roundRect) ctx.roundRect(x - w / 2 - pad, y - h / 2, w + pad * 2, h, px * 0.22); else ctx.rect(x - w / 2 - pad, y - h / 2, w + pad * 2, h);
+          ctx.fill();
+          ctx.restore();
+          ctx.fillStyle = lum(accent) > 0.55 ? "#141414" : WHITE;
+          ctx.fillText(r, x, y);
+          return;
+        }
+        ctx.shadowColor = look.glow ? accent : "rgba(0,0,0,0.65)";
+        ctx.shadowBlur = px * (look.glow ? 0.45 : 0.2); ctx.shadowOffsetY = look.glow ? 0 : px * 0.05;
+        if (look.split) { // a colour split, a hair either side
+          ctx.save(); ctx.shadowColor = "transparent"; ctx.globalAlpha = alpha * 0.55;
+          ctx.fillStyle = "#ff3b6b"; ctx.fillText(r, x - px * 0.06, y);
+          ctx.fillStyle = "#3bf0ff"; ctx.fillText(r, x + px * 0.06, y);
+          ctx.restore();
+        }
+        if (look.hollow) {
+          ctx.lineWidth = Math.max(1, px * 0.07); ctx.lineJoin = "round"; ctx.strokeStyle = accent;
+          ctx.strokeText(r, x, y);
+          ctx.shadowColor = "transparent"; ctx.fillStyle = "rgba(255,255,255,0.18)";
+        } else ctx.fillStyle = ink;
+        ctx.fillText(r, x, y);
+        if (look.sweep && sung > 0) { // the sung part again, in the tint
+          const part = clamp01((sung * total - done) / Math.max(1, w));
+          if (part > 0) {
+            ctx.save();
+            ctx.beginPath(); ctx.rect(x - w / 2 - px, y - lineH, (w + px) * part + (part >= 1 ? px : 0), lineH * 2); ctx.clip();
+            ctx.shadowColor = "transparent"; ctx.fillStyle = mixHex(accent, WHITE, 0.2);
+            ctx.fillText(r, x, y);
+            ctx.restore();
+          }
+        }
+        done += w;
+      });
+      ctx.restore();
+    }
+
     function current(W, H, part) {
       const song = getSong();
       if (!song || !song.playing || song.sync !== "LINE_SYNCED" || !Array.isArray(song.lines) || !song.lines.length) return null;
@@ -3407,8 +3838,8 @@
       let cj = ci;
       if (BRK) while (cj > 0 && !ch[cj].n) cj--;
       curGap = cj !== ci;
-      const k = `${song.title}\0${song.artist}\0${cj}\0${ch[cj].t}\0${W | 0}x${H | 0}\0${kwVersion}\0${song.words || ""}\0${part || ""}\0${visualVersion}\0${playNo}`;
-      if (k !== key) { key = k; cur = layout(song, cj, W, H, part); if (cur) Object.assign(cur, { ci: cj, W, H, part }); }
+      const k = `${song.title}\0${song.artist}\0${cj}\0${ch[cj].t}\0${W | 0}x${H | 0}\0${kwVersion}\0${song.words || ""}\0${part || ""}\0${visualVersion}\0${playNo}\0${SUBS && song.tr || ""}\0${glossFor(song, ch[cj]) || ""}`;
+      if (k !== key) { key = k; cur = layoutIn(song, cj, W, H, part); if (cur) Object.assign(cur, { ci: cj, W, H, part }); }
       return cur;
     }
     // The block whose words show at the song's time now (in an empty line with music breaks on: the block before it),
@@ -3452,7 +3883,7 @@
       const k = `${song.title}\0${song.artist}\0${ci}\0${W | 0}x${H | 0}\0${at}\0${how}\0${part || ""}`;
       if (!past || past.k !== k) {
         // the block as this area drew it last (its music break with it), else laid out again
-        const st = cur && cur.ci === ci && cur.W === W && cur.H === H && cur.part === part ? cur : layout(song, ci, W, H, part);
+        const st = cur && cur.ci === ci && cur.W === W && cur.H === H && cur.part === part ? cur : layoutIn(song, ci, W, H, part);
         if (!st) return false;
         const B = st === cur && st.brk && st.brk.state;
         if (B && B.done) { past = { k, gone: true }; return false; }
@@ -3487,7 +3918,7 @@
       if (ms < at) return false;
       const b = blockAt(st, 1, ms);
       ctx.save();
-      ctx.translate(W / 2 + st.jx + b.dx, H / 2 + st.jy + b.dy); ctx.rotate(st.tilt + b.rot);
+      ctx.translate(W / 2 + st.jx + b.dx, (H - (st.room || 0)) / 2 + st.jy + b.dy); ctx.rotate(st.tilt + b.rot); // (room: subtitles under it)
       ctx.scale(b.zoom * st.fit, b.zoom * st.fit);
       ctx.translate(-st.cx, -st.cy);
       let any = false;
@@ -3650,6 +4081,7 @@
       if (!st) return false;
       if (live && BEAT) currentVisual = plan.visual;
       let ms = msOverride ?? nowMs();
+      const ms0 = ms;
       // A music break: the words leave on strong beats, and come back in their places as others leave (B.ev). In an
       // empty line there is nothing to draw but one.
       // (played back to before a break's moves: it is worked out again)
@@ -3667,7 +4099,7 @@
       const b = blockAt(st, Math.min(1, (ms - st.t0) / Math.max(1, st.t1 - st.t0)), ms);
       if (mv) { b.zoom *= Math.min(mv.zoom, 1 + beatMost(st.S, st.beatK)); b.dx += mv.dx; }
       ctx.save();
-      ctx.translate(W / 2 + st.jx + b.dx, H / 2 + st.jy + b.dy); ctx.rotate(st.tilt + b.rot);
+      ctx.translate(W / 2 + st.jx + b.dx, (H - (st.room || 0)) / 2 + st.jy + b.dy); ctx.rotate(st.tilt + b.rot); // (room: subtitles under it)
       ctx.scale(b.zoom * st.fit, b.zoom * st.fit);
       ctx.translate(-st.cx, -st.cy);
       // A section landing, exit or break already owns the movement. Never stack a word kick on a block kick.
@@ -3684,6 +4116,7 @@
         paintItem(ctx, sx, it, a, ms, snd);
       }
       ctx.restore();
+      if (st.sub) drawSub(ctx, W, H, st, ms0, getSong(), B);
       return true;
     }
     // How much the music drives it (snd.drive, 0-1; Strong counts 0.3 more after the ballad cutoff): under 0.15 none; under 0.5
@@ -3890,6 +4323,7 @@
         });
         ctx.globalAlpha = g0;
       }
+      if (it.gl) paintGloss(ctx, st, it, color);
       if (a.hSpark != null) { // a loud style's held word letting go: a ring of sparks flying out from it
         const [l, t, r, b] = it.ink, d = easeOut(a.hSpark), n = 12, cx = (l + r) / 2, cy = (t + b) / 2;
         ctx.shadowColor = "transparent"; ctx.fillStyle = color;
@@ -4006,8 +4440,27 @@
       // The line playing's layout, for tests: { style, pace, t0, t1, times: [t...], held: [[text, ms held]...], reach: [x, y], fit, center }.
       info(W, H) {
         const st = current(W, H);
-        return st && { style: st.name, pace, t0: st.t0, t1: st.t1, times: st.items.map(it => it.t), held: st.items.filter(it => it.hold).map(it => [it.text, it.hold.end - it.hold.t]), reach: st.reach, fit: st.fit, center: [W / 2 + st.jx, H / 2 + st.jy],
+        return st && { style: st.name, pace, t0: st.t0, t1: st.t1, times: st.items.map(it => it.t), held: st.items.filter(it => it.hold).map(it => [it.text, it.hold.end - it.hold.t]), reach: st.reach, fit: st.fit, center: [W / 2 + st.jx, (H - (st.room || 0)) / 2 + st.jy], sub: st.sub ? { px: st.sub.px, rows: st.sub.rows, room: st.sub.room } : null,
           brk: st.brk && { bs: st.brk.bs, be: st.brk.be, kind: st.brk.kind, on: !!st.brk.state, off: st.brk.state ? st.brk.state.off.length : 0, moves: st.brk.state ? st.brk.state.moves : 0 } };
+      },
+      // The line playing's words and glosses where they are now, for tests: { words: [{ word, text, ink: [x0, y0,
+      // x1, y1], gl: [...] or null }] } in the block's own frame (before its tilt and fit).
+      glosses(W, H, rest) {
+        const st = current(W, H);
+        if (!st) return null;
+        const ms = nowMs(), words = [];
+        const boxOf = (it, a, [l, t, r, b]) => {
+          const rot = it.rot + (a.rot || 0), c = Math.cos(rot), s = Math.sin(rot), sc = a.sc ?? 1, X = it.cx + (a.dx || 0), Y = it.cy + (a.dy || 0);
+          const pts = [[l, t], [r, t], [l, b], [r, b]].map(([u, v]) => [X + (u * c - v * s) * sc, Y + (u * s + v * c) * sc]);
+          return [Math.min(...pts.map(q => q[0])), Math.min(...pts.map(q => q[1])), Math.max(...pts.map(q => q[0])), Math.max(...pts.map(q => q[1]))];
+        };
+        for (const it of st.items) {
+          const a = rest ? {} : look(st, it, ms);
+          if (!a || (a.alpha ?? 1) < 0.05) continue;
+          const f = it.gl && glossFit(it.gl), g = it.gl;
+          words.push({ word: it.word, text: it.text, ink: boxOf(it, a, it.ink), gl: f ? boxOf(it, a, [g.x - f.w / 2, g.y - g.px * 0.55, g.x + f.w / 2, g.y + g.px * 0.55]) : null });
+        }
+        return { style: st.name, glossed: !!st.glossed, words };
       },
       // The song's plan, for tests: its hook and blocks { from, to, n, style, ref }, and every line's words as drawn.
       plan() {
@@ -4022,5 +4475,5 @@
   // Styles made for the beat: in an area's automatic mix (all styles) only with the Beat on (renderer); the text editor
   // marks them (info().beatStyles).
   const BEAT_STYLES = new Set(["kinetic", "split", "negative", "afterburn", "mosaic", "magnet", "manga", "slash", "stardust", "gravity", "tunnel", "credits", "parallax", "vhs", "elastic", "pendulum", "soundwave"]);
-  window.LaioLyrics = { beatStyles: [...BEAT_STYLES], renderer, styles, lineAt, SAFE, setKeywords, keywordOf, EFFECTS, toksOf, listenerOf, shapeOf, THEMES, soundOf, soundLean, soundKeyOf, setPersonality, personalityStatus };
+  window.LaioLyrics = { beatStyles: [...BEAT_STYLES], renderer, styles, lineAt, SAFE, setKeywords, keywordOf, EFFECTS, toksOf, listenerOf, shapeOf, THEMES, soundOf, soundLean, soundKeyOf, setPersonality, personalityStatus, glossWanted, setGloss };
 })();

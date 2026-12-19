@@ -29,6 +29,8 @@
   <ItemGroup>
     <None Include="web\**\*" CopyToOutputDirectory="PreserveNewest" />
     <None Include="config.example.json" CopyToOutputDirectory="PreserveNewest" />
+    <!-- the Spotify extension, for Program settings' Spicetify fix to put back -->
+    <None Include="..\..\extension\laiowallpaper.js" Link="extension\laiowallpaper.js" CopyToOutputDirectory="PreserveNewest" />
     <EmbeddedResource Include="app.ico" LogicalName="app.ico" />
   </ItemGroup>
 

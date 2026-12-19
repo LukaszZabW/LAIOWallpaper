@@ -192,8 +192,10 @@ Japanese and Chinese marks count as their Latin twins: `、。` end a phrase, `�
 
 - **Phrases.** Japanese and Chinese are written without spaces between words, so a run of them is split into phrases,
   each coming in as one word (`toksOf`, `phrasesOf`). Japanese: a phrase ends where kana gives way to kanji, katakana or
-  Latin letters (夜の | 街を | 走り | 抜けて); a long run of kana (8 letters or more) after a particle, with 2 letters
-  or more still to come (わたしは | あなたを | まっている). Chinese: the browser's word breaks (`Intl.Segmenter`), a
+  Latin letters (夜の | 街を | 走り抜けて); a long run of kana (8 letters or more) after a particle, with 2 letters
+  or more still to come (わたしは | あなたを | まっている). A verb made of two stays one: a verb's stem (one or two
+  kanji and one kana, as 走り 想い 舞い) and then a verb (one or two kanji and kana that end as a verb does, not a
+  particle alone) are one phrase: 走り抜けて, 想い出す, 舞い上がる, but 白い | 空は and 赤い | 糸を. Chinese: the browser's word breaks (`Intl.Segmenter`), a
   lone character kept with a short word before it or ending the run (我爱你 | 一万年). Opening marks start a phrase,
   other marks end one. Korean has spaces between words: left as it is.
 - **Fonts.** The styles' fonts have none of these letters, so after each style's own come Windows' fonts for the
@@ -210,6 +212,89 @@ Japanese and Chinese marks count as their Latin twins: `、。` end a phrase, `�
   mostly in those letters.
 - The host's word times (LRCLIB) split lines by spaces, so a Japanese or Chinese line rarely matches them; its phrases
   keep the engine's estimate.
+
+## Subtitles
+
+With **Translate lyrics in other languages** on (Program settings), the host translates lyrics sung in another
+language (SongFeed.cs, Translator.cs) and sends each line's translation as its `x`, with `tr` (the service) on the
+song. A song without `tr` draws exactly as before; a text area with `"subtitles": false` (scenezones.js) never shows them.
+
+- **Which line.** The translation of the line being sung: the last of the block's lines to have started. It fades in
+  over 260 ms as that line starts and out as the block ends, goes with the words in a music break, and shows in no
+  gap. Only where the block shows all of the lyrics or their main part: not side words, an echo or a block leaving
+  for another area. A line whose translation is the same words (a line already in that language) shows none.
+- **Room.** A row under the block, upright and centred. The type is 7.5% of the area's height, 5% of its width and
+  44 px at most. A long translation wraps at 88% of the width into 2 rows at most, with smaller type, ending in "…"
+  if it still doesn't fit. The rows, a gap and 5.5% of the area below them are kept out of the block's room
+  (`subRoomOf`), so the block is fitted into the area above them and moves up. The room is at most 30% of the area,
+  and an area too small for 12 px type shows none.
+- **Place.** With the block, wherever it went: just under its words where they rest (`restOf`, with what the style
+  draws below the letters, as Drip's drops: `GLOSS_PAD`), centred on them and kept 6% in from the area's sides, but
+  never lower than the room at the area's bottom. It wraps at 1.5 times the words' width (45% of the area at least,
+  88% at most); a narrow block, as Vertical's columns, can take up to 3 rows if they fit under it.
+- **Look** (`SUB_LOOKS`, by the block's style; the area's own font comes first). Plain: Segoe UI semibold, white with
+  a little of the line's tint and a dark shadow.
+  - Cinema and Credits: an italic serif. Stardust: the same with a glow of the tint.
+  - Typewriter: a monospace font, its letters typed in 28 ms apart.
+  - Glitch and VHS: a bold monospace font with a colour split. Split: Segoe UI bold with the split.
+  - Neon: a glow of the tint, half the tint in the white. Tunnel: a lighter glow.
+  - Outline: hollow letters in the tint. Karaoke: fills with the tint as the line is sung.
+  - Western and Pendulum: the slab serif. Sticker, Marker, Drip and Ribbon: on a band of the tint, the words dark on
+    a light band (Ribbon in capitals).
+  - Manga, Afterburn and Slash: heavy italics. Elastic: the rounded font.
+  - Giant, Headline and Soundwave: condensed capitals. Wide and Tracking: capitals spaced wide, as their own words.
+  - Others (Magnet, Gravity, Parallax...): Segoe UI, bold.
+- **Preview.** `tools/lyrics-preview.html?tr` plays made-up Japanese and Korean lines with an English translation
+  each (`?tr=off`: the same lines with the subtitles off).
+
+### Under each word
+
+With **Show: under each word** the song has `gloss` (`service:language:the song's language`) as well. The page asks
+the host for its words' translations (`glossWanted`: each word as `toksOf` splits it, once per marker, again after
+60 s without an answer) and hands the answers to the engine (`setGloss`), for every renderer on the page. The song's
+language is in the marker because a word in Chinese characters alone means one thing in a Japanese song and another
+in a Chinese one.
+
+- **Meanings.** A word alone can mean more than one thing (まだ: "still" or "not yet"). Google gives its others
+  with each word, and the host keeps them all in its dictionary (`words-google-en.json`: `"ja|まだ": ["Not yet",
+  "Still"]`). For each song it picks the one the word's lines bear out (`Translator.Pick`): the most of its words
+  in those lines' translations, small words ("to", "the") counting less. まだ in a line translated "still alive" is
+  "still". With none borne out, or no line translation yet (the host waits up to 10 s for it), Google's own pick.
+  DeepL gives one meaning a word.
+- **Which words.** Words with letters of another script than Latin and than the target language's: Japanese,
+  Korean, Chinese or Cyrillic into English, Korean into Japanese. Word for word, Latin-script languages read as noise
+  ("Bajo la luz" as "low the light"), so a block without such words shows the line's subtitle instead. So do:
+  - blocks in Vertical and Orbit (`GLOSS_SIDE`: words in columns, or on a ring);
+  - a block whose glosses would be under 11 px on screen (a small area, or a block shrunk to fit);
+  - a block with no gloss known and none to come: every word the same in both languages, or the host said the service
+    refused or couldn't be reached (`failed` on its answer).
+
+  Only a change in that choice lays the block out again (it's in `current()`'s key). A gloss that arrives later just
+  appears, so the block never moves.
+- **Where** (`glossLay`, right after a block is laid out). Under its word; over it in Drip, whose drops fall down
+  from its letters. A word
+  standing up (Side's first) gets it on the outer side, away from the other words. Each word's gloss goes on one of
+  its items: the biggest copy where it's drawn as copies (Echo), or under all its pieces in a row (its letters). It
+  is drawn in the word's own place (`paintItem`), so it moves, turns, scales and fades with its word.
+- **Size and width.** 30% of its word's size, at least a quarter of the block's size and at most 45% of it. It's as
+  wide as its word plus half the gap to the next word either side in its row; a lone word allows twice its own width.
+  A longer gloss is set smaller, down to 72%, then cut short with "…". A block laid out before the host's answer
+  came keeps room for each gloss a little wider than its word (five letters' height at least), and an answer longer
+  than that is cut to it, so a late answer never reaches past the block's fit. Once a song has played, its words come
+  from the host's dictionary at once.
+- **Room.** Top to bottom, each word and everything below it moves down until it clears the glosses above it, with a
+  gap of a tenth of a word's height. A row a style laid out (placeRows' `row`) moves whole, so its band or slip stays
+  under all of it. The word's tilt is counted, since a wide word tilted a few degrees rises at one
+  end. Then the block is centred again. Words in one place shown one at a time (Oneword) stay, as do rows that a
+  style moves itself: Credits rolls its rows 1.65 words apart when glossed, against 1.15 without. `GLOSS_PAD` adds
+  what a style draws past its letters, above and below (Typewriter's slips, Ribbon and Sticker's bands, Mosaic's
+  tiles, Drip's drops, Soundwave's bars), so glosses sit beyond those. The block's fit (`inkOf`, through `inkG`) includes the glosses.
+- **Look.** The style's subtitle font (`SUB_LOOKS`: its capitals, its glow), semibold, the word's colour lightened
+  with a dark shadow, or with the glow for glowing styles.
+- **Preview.** `tools/lyrics-preview.html?tr=words`: made-up glosses, one of them very long and one word without
+  any (`&late=1500`: the answer 1.5 s after the page asks; `&late=fail`: the host says the service failed). `glossCheck()` lays out every line of every style and lists glosses that run into another word or gloss (a
+  word falling past one in Gravity, for about 300 ms, is the only one left). `glossCheck(names, true)` checks with
+  the words at rest, though styles that show their words one at a time in one place will clash there.
 
 Repeats (worked out once per song):
 

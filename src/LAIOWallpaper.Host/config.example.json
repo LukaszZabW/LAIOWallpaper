@@ -143,9 +143,17 @@
   // (extension/laiowallpaper.js, a Spicetify extension) sends it straight here, to http://127.0.0.1:<songPort>
   // (default 7651; 0 = songs from Spotify off). A song server's feed (/api/spotify/stream with line-timed lyrics, as a
   // Trakt Revampt server sends) can be used as well. "lyricsLookups": false never asks LRCLIB for word times.
+  // "translateLyrics": true shows a translation (into "translateTo") under lyrics in another language: each song's
+  // lyrics go to Google Translate once, or to DeepL with "deeplKey" (a DeepL API key; a free one ends in ":fx").
+  // "translateAs": "words" (the default) puts each word's own translation by it, for lyrics in another script than
+  // the language's; "line" the line's under the lyrics.
   // "songPort": 7651,
   // "songServer": "http://192.168.1.10:6060",
   // "lyricsLookups": true,
+  // "translateLyrics": false,
+  // "translateTo": "en",
+  // "translateAs": "words",
+  // "deeplKey": "your-deepl-key:fx",
   // Visual personality for lyric areas with sound and Beat on. A named mode overrides automatic selection.
   // "lyricPersonality": "auto", // off, auto, impact, electric, raw, cinematic, dream, flow, playful, intimate
   // "lyricInfluence": 70, // 0 to 100

@@ -336,6 +336,7 @@ internal sealed partial class HostController
         if (Program.UpdatedFrom is { } from)
         {
             Log.Write($"update: now running {Program.Version} (was {from})");
+            balloonFor = null;
             tray.ShowBalloonTip(8000, "LAIOWallpaper", $"Updated to version {Program.Version}.", ToolTipIcon.Info);
         }
         updateTimer.Interval = 30_000;
@@ -353,12 +354,14 @@ internal sealed partial class HostController
             if (!autoInstalling) return;
             if (updater.State != "available" || updater.Latest is not { } m || closing) { autoInstalling = false; return; }
             Log.Write($"update: installing {m.Version} by itself (autoUpdate)");
+            balloonFor = null;
             tray.ShowBalloonTip(8000, "LAIOWallpaper", $"Updating to version {m.Version}…", ToolTipIcon.Info);
             try { await InstallUpdateAsync(fromTray: false); }
             catch (Exception ex)
             {
                 autoInstalling = false;
                 toldAbout = m.Version;
+                balloonFor = "update";
                 tray.ShowBalloonTip(10000, "LAIOWallpaper", $"{ex.Message} Click to try again.", ToolTipIcon.Warning);
                 OnUpdateChanged();
             }
@@ -379,6 +382,7 @@ internal sealed partial class HostController
         if (u.State == "available" && u.Latest is { } m && toldAbout != m.Version && !autoInstalling)
         {
             toldAbout = m.Version;
+            balloonFor = "update";
             tray.ShowBalloonTip(10000, "LAIOWallpaper", $"Version {m.Version} is out (you have {Program.Version}). Click to update.", ToolTipIcon.Info);
         }
         menu?.Push("update", UpdateDto());
@@ -388,7 +392,7 @@ internal sealed partial class HostController
     {
         updateItem = new ToolStripMenuItem("Update…", null, (_, _) => AskToUpdate()) { Visible = false, Font = new Font(menu.Font, FontStyle.Bold) };
         menu.Items.Insert(1, updateItem);
-        tray.BalloonTipClicked += (_, _) => { if (updater?.State == "available") AskToUpdate(); };
+        tray.BalloonTipClicked += (_, _) => { if (balloonFor == "update" && updater?.State == "available") AskToUpdate(); };
     }
 
     void AskToUpdate()

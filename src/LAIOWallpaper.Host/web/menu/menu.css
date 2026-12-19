@@ -321,3 +321,9 @@ body:has(.selbar:not([hidden])) .grid { padding-bottom: 90px; }
 .zkw .row { margin: 0; }
 .upd-line { grid-column: 1 / -1; color: var(--muted); font-size: 13px; }
 .upd-notes { white-space: pre-line; color: var(--muted); }
+/* Program settings, Spotify: Spotify can't send (Spicetify undone by an update): the note stands out, with its fix. */
+.dr-note.warn { color: #ffcf6b; background: rgba(255, 207, 107, 0.08); border: 1px solid #5a4a26; border-radius: 8px; padding: 8px 10px; }
+.dr-note.warn > div + div { margin-top: 6px; }
+.dr-note .sp-btns { margin-top: 8px; }
+.dr-note .hint { color: var(--muted); }
+.warn-text { color: #ff8f8f; }
