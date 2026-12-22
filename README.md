@@ -27,7 +27,7 @@ It can also show the song Spotify plays and its lyrics, as moving text placed on
 
 ## Install
 
-1. Unzip `LAIOWallpaper-1.1.0.zip` anywhere.
+1. Unzip `LAIOWallpaper-1.2.0.zip` anywhere.
 2. Double-click **`Setup.cmd`**. Or, in a terminal in that folder:
    ```powershell
    powershell -NoProfile -ExecutionPolicy Bypass -File .\Setup.ps1
