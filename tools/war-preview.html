@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<!-- Preview of the "My War" song scene (src/LAIOWallpaper.Host/web/songscene/): the scene drawn for a made-up song with
+     made-up words, or for a song in a file. No sound. Serve the repo root and open it:
+       python -m http.server 8765 --bind 127.0.0.1   ->   http://127.0.0.1:8765/tools/war-preview.html
+     ?t=12.5: stopped at that second; ?w=3840: the picture's width in px; ?q=0.5: the soft layers' quality; ?song=url: a
+     song as the host sends it ({ title, artist, durationMs, sync, lines }), kept out of the repo.
+     Keys: space plays and pauses, arrows step 0.1 s, , and . go a shot back and on, F full screen. Console: measure(). -->
+<html><head><meta charset="utf-8"><title>War scene preview</title>
+<style>
+  body { margin: 0; background: #131216; color: #d6d3d8; font: 13px "Segoe UI", sans-serif; }
+  #view { background: #000; } canvas { display: block; width: 100%; max-height: calc(100vh - 48px); object-fit: contain; }
+  :fullscreen canvas { max-height: 100vh; height: 100vh; }
+  #bar { display: flex; gap: 8px; align-items: center; padding: 9px 12px; flex-wrap: wrap; }
+  button { font: inherit; color: inherit; background: #2a2830; border: 1px solid #45424d; border-radius: 5px; padding: 4px 10px; cursor: pointer; } button.on { background: #A92C48; border-color: #E27481; }
+  input[type=range] { flex: 1; min-width: 160px; accent-color: #D85563; } #now { min-width: 150px; font-variant-numeric: tabular-nums; }
+</style></head><body>
+<div id="view"><canvas id="c"></canvas></div>
+<div id="bar"><button id="play">Pause</button><button id="back" aria-label="Shot before">◀</button><button id="on" aria-label="Next shot">▶</button><input id="at" type="range" min="0" max="100" step="0.01" aria-label="Time">
+  <label><input type="checkbox" id="words" checked> lyrics</label><label><input type="checkbox" id="soft" checked> softer flashes</label><button id="full">Full screen</button><span id="now"></span></div>
+<script src="../src/LAIOWallpaper.Host/web/lyricsengine.js"></script><script src="../src/LAIOWallpaper.Host/web/songscene/gl.js"></script><script src="../src/LAIOWallpaper.Host/web/songscene/blast.js"></script><script src="../src/LAIOWallpaper.Host/web/songscene/ink.js"></script><script src="../src/LAIOWallpaper.Host/web/songscene/props.js"></script><script src="../src/LAIOWallpaper.Host/web/songscene/letters.js"></script><script src="../src/LAIOWallpaper.Host/web/songscene/score.js"></script><script src="../src/LAIOWallpaper.Host/web/songscene/plan.js"></script><script src="../src/LAIOWallpaper.Host/web/songscene/scene.js"></script>
+<script type="module">
+const q = new URLSearchParams(location.search), $ = i => document.getElementById(i), c = $("c"), ctx = c.getContext("2d");
+c.width = +q.get("w") || 1920; c.height = Math.round(c.width * 9 / 16);
+// Made-up words in the shape of a real song: quiet verses, a chorus that comes back, a long break.
+const V1 = ["paper boats on a grey morning", "nobody told the birds to go", "港の朝はまだ白い", "count the lamps along the wall"], V2 = ["a letter folded into a coat", "the band is playing out of time", "冬の声が遠くなる", "somebody hums the wrong refrain"];
+const CH = ["turn it up, turn it over", "iron flowers in the rain", "全部燃えて空になる", "again, again, again"], BR = ["hush now", "the colour is running down"];
+const made = () => { const lines = []; let t = 12; const put = (ls, gap) => { for (const w of ls) { lines.push({ t: t * 1000, w, ...(/[぀-ヿ一-鿿]/.test(w) ? { x: "a made-up translation of this line" } : {}) }); t += gap; } }; put(V1, 4.6); t += 3; put(CH, 3.4); put(CH, 3.4); t += 16; put(V2, 4.6); t += 3; put(CH, 3.4); put(CH, 3.4); t += 14; put(BR, 7); put(CH, 3.4); put(CH, 3.4); return { title: "Made Up", artist: "Nobody", sync: "LINE_SYNCED", durationMs: (t + 16) * 1000, lines }; };
+// ?full (the default): lines at the full song's times, with made-up words; ?made: a made-up song, planned from its lines; ?tv: the TV size's shots
+const TIMES = [14, 18, 21, 24, 34, 38, 40, 44, 47, 51, 54, 58, 61, 68, 75, 81, 88, 91, 97, 101, 104, 107, 111, 114, 117, 121, 125, 131, 138, 145, 151, 171, 174, 178, 182, 184, 188, 191, 195, 198, 201, 204, 207, 211, 214, 218, 221, 224, 227, 231, 234, 237, 241, 244, 247, 253, 260, 263, 267];
+const whole = () => ({ title: "My War", artist: "Nobody", sync: "LINE_SYNCED", durationMs: 280000, lines: TIMES.map((t, i) => ({ t: t * 1000, w: [...V1, ...CH, ...V2, ...CH][i % 16] })) });
+const song = q.get("song") ? await (await fetch(q.get("song"))).json() : q.has("made") ? made() : q.has("tv") ? { title: "My War", sync: null, durationMs: 90000, lines: [] } : whole();
+const war = WarScene.create(WarPlan.plan(song)); war.quality = +q.get("q") || 1; war.length = war.plan.length; war.shots = war.plan.shots; $("at").max = war.length;
+let on = !q.has("t"), s = +q.get("t") || 0, last = performance.now(), frames = 0, since = last, fps = 0;
+const draw = () => war.draw(ctx, c.width, c.height, s * 1000);
+const cur = () => war.shots.findIndex(x => s < x.to);
+const show = () => { $("at").value = s; const n = cur(), S = war.shots[n] || {}; $("now").textContent = `${s.toFixed(2)} s   ${n + 1}/${war.shots.length} ${S.kind}${S.loud ? " (loud)" : ""}   ${on ? fps + " fps" : "stopped"}`; $("play").textContent = on ? "Pause" : "Play"; };
+const go = v => { s = (v + war.length) % war.length; draw(); show(); };
+const jump = d => go((war.shots[Math.min(war.shots.length - 1, Math.max(0, cur() + d))].from) + 0.001); $("back").onclick = () => jump(-1); $("on").onclick = () => jump(1);
+$("play").onclick = () => { on = !on; last = performance.now(); show(); }; $("at").oninput = e => go(+e.target.value);
+$("words").onchange = e => { war.words = e.target.checked; draw(); }; $("soft").onchange = e => { war.softFlashes = e.target.checked; draw(); };
+$("full").onclick = () => document.fullscreenElement ? document.exitFullscreen() : $("view").requestFullscreen();
+addEventListener("keydown", e => { if (e.target.tagName === "BUTTON" && e.key === " ") return; if (e.key === " ") { e.preventDefault(); $("play").click(); } else if (e.key === "ArrowRight") { on = false; go(s + 0.1); } else if (e.key === "ArrowLeft") { on = false; go(s - 0.1); } else if (e.key === ",") jump(-1); else if (e.key === ".") jump(1); else if (e.key.toLowerCase() === "f") $("full").click(); });
+(function tick(n) { if (on) { s = (s + Math.min(0.1, (n - last) / 1000)) % war.length; draw(); frames++; if (n - since > 500) { fps = Math.round(frames * 1000 / (n - since)); frames = 0; since = n; } show(); } last = n; requestAnimationFrame(tick); })(last);
+// Several moments on one sheet, for looking over the timing.
+window.sheet = (times, cols = 3) => { on = false; const w = 640, h = 360, o = document.createElement("canvas"), t = document.createElement("canvas"); t.width = c.width; t.height = c.height; o.width = w * cols; o.height = h * Math.ceil(times.length / cols); const x = o.getContext("2d"), tx = t.getContext("2d"); times.forEach((v, i) => { war.draw(tx, t.width, t.height, v * 1000); x.drawImage(t, i % cols * w, Math.floor(i / cols) * h, w, h); x.fillStyle = "#000"; x.fillRect(i % cols * w, Math.floor(i / cols) * h, 58, 22); x.fillStyle = "#fff"; x.font = "15px sans-serif"; x.fillText(v.toFixed(2), i % cols * w + 6, Math.floor(i / cols) * h + 16); }); c.width = o.width; c.height = o.height; ctx.drawImage(o, 0, 0); show(); };
+// How long a moment takes to draw and hand to WebGL (as the app does with a layer), the GPU's work included: per shot
+// [average, slowest] ms over n moments. await measure(3840)
+window.measure = async (w = 3840, quality = 1, n = 10, only) => {
+  on = false; const t = document.createElement("canvas"); t.width = w; t.height = w * 9 / 16; const x = t.getContext("2d"), was = war.quality, r = {}; war.quality = quality;
+  const g = document.createElement("canvas").getContext("webgl"), tex = g.createTexture(), fb = g.createFramebuffer(), px = new Uint8Array(4); g.bindTexture(g.TEXTURE_2D, tex); g.bindFramebuffer(g.FRAMEBUFFER, fb);
+  const one = v => { const p = performance.now(); war.draw(x, t.width, t.height, v * 1000); const js = performance.now() - p; g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, g.RGBA, g.UNSIGNED_BYTE, t); g.framebufferTexture2D(g.FRAMEBUFFER, g.COLOR_ATTACHMENT0, g.TEXTURE_2D, tex, 0); g.readPixels(0, 0, 1, 1, g.RGBA, g.UNSIGNED_BYTE, px); return [performance.now() - p, js]; };
+  const seen = new Set(); for (const { kind: name, from: a, to: b } of war.shots) { if (seen.has(name) || only && only !== name) continue; seen.add(name); one(a + 0.1); one(b - 0.1); let sum = 0, top = 0, js = 0; for (let k = 0; k < n; k++) { const [d, q] = one(a + (b - a) * (k + 0.5) / n); sum += d; js += q; top = Math.max(top, d); await new Promise(f => setTimeout(f)); } r[name] = { avg: +(sum / n).toFixed(1), top: +top.toFixed(1), script: +(js / n).toFixed(1) }; }
+  war.quality = was; return r; };
+if (!on) go(s);
+Object.assign(window, { war, song, go, c, get s() { return s; }, stop: () => { on = false; }, start: v => { s = v; on = true; last = performance.now(); } });
+</script></body></html>

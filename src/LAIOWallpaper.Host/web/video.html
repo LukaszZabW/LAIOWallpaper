@@ -11,6 +11,7 @@
 </style>
 <script src="lyricsengine.js"></script>
 <script src="scenezones.js"></script>
+<script src="songscene/overlay.js"></script>
 </head>
 <body>
 <video id="v" autoplay loop muted playsinline disablepictureinpicture crossorigin="anonymous"></video>
@@ -46,6 +47,11 @@
   window.laioScene = { spectrum }; // the sound the host sends, for the lyrics' loudness glow (scenezones.js hear())
   const widgetList = (() => { try { return q.get("widgets") ? JSON.parse(q.get("widgets")) : null; } catch { return null; } })();
   let zones = null, lastSong = null;
+  // A song with a scene of its own covers the video while it plays (songscene/overlay.js).
+  const songScene = window.LaioSongScene?.attach({ sound: () => spectrum });
+  window.laioScene.songScene = songScene; // diagnostics: .state()
+  // The host answers "hello" with the settings and the song playing now.
+  const hello = () => window.chrome?.webview?.postMessage({ t: "song", cmd: "hello" });
   // The text layer is 1920 wide with the video's shape, so sizes read as on a 1920-wide scene. It is drawn at the
   // monitor's resolution and covers the page as the video does.
   let W = 1920, H = 1080;
@@ -82,6 +88,7 @@
     v.addEventListener("error", resolve, { once: true });
   });
   meta.then(() => {
+    if (!Z || !v.videoWidth || !v.videoHeight || !widgetList) hello();
     if (!Z || !v.videoWidth || !v.videoHeight) return;
     W = 1920; H = Math.round(1920 * v.videoHeight / v.videoWidth);
     Z.flat(W, H, () => [innerWidth, innerHeight]);
@@ -90,13 +97,14 @@
     window.laioScene.zones = zones; // diagnostics: .state()
     if (lastSong) zones?.update(lastSong);
     requestAnimationFrame(paint);
-    window.chrome?.webview?.postMessage({ t: "song", cmd: "hello" }); // the host answers with the song playing now
+    hello();
   });
   async function editorMessage(d) {
     if (d.cmd === "lyricprofile") return window.LaioLyrics.personalityStatus(lastSong, d.forget);
     await meta;
     if (!Z || !v.videoWidth) throw new Error("The video isn't playing.");
     if (d.t === "zones") {
+      if ("editing" in d) songScene?.editing(!!d.editing);
       const list = Array.isArray(d.zones) ? d.zones : [];
       if (!zones) return { reload: Z.clean(list).length > 0 }; // loaded again with them (they then get drawn)
       return zones.set(list, { editing: d.editing, demo: d.demo });
@@ -111,7 +119,8 @@
     if (d.t === "settings") applySettings(d);
     else if (d.t === "audio") { spectrum.left.set(d.l); spectrum.right.set(d.r); spectrum.src = d.s || null; }
     else if (d.t === "personality") window.LaioLyrics?.setPersonality(d.settings);
-    else if (d.t === "song") { lastSong = d; zones?.update(d); const gw = window.LaioLyrics?.glossWanted(d); if (gw) window.chrome?.webview?.postMessage({ t: "song", cmd: "gloss", words: gw }); }
+    else if (d.t === "song") { lastSong = d; songScene?.song(d); zones?.update(d); const gw = window.LaioLyrics?.glossWanted(d); if (gw) window.chrome?.webview?.postMessage({ t: "song", cmd: "gloss", words: gw }); }
+    else if (d.t === "songscene") songScene?.settings(d);
     else if (d.t === "gloss") window.LaioLyrics?.setGloss(d); // (word translations: glossWanted asked for them)
     else if (d.t === "keywords") window.LaioLyrics?.setKeywords(d.list);
     else if (d.t === "zones" || d.t === "editor") editorMessage(d).then(r => window.chrome?.webview?.postMessage({ t: "editor", id: d.id, ...r }),
@@ -125,7 +134,7 @@
     if (document.hidden) wasPlaying = !v.paused;
     else {
       if (wasPlaying && v.paused) v.play().catch(() => {});
-      if (zones) window.chrome?.webview?.postMessage({ t: "song", cmd: "hello" });
+      hello();
     }
   });
   // First frame showing (or the video failed): a playlist change fades this page in now (WallpaperWindow.FadeIn).

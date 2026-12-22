@@ -329,6 +329,11 @@ internal sealed class HostConfig
     public string TranslateAs { get; set; } = "words";
     /// <summary>A DeepL API key (a free one ends in ":fx"): DeepL translates instead of Google. Left out = Google.</summary>
     [JsonPropertyName("deeplKey")] public string? DeepLKey { get; set; }
+    /// <summary>Songs with a scene of their own (web/songscene): it covers scene and video wallpapers while the song
+    /// plays. false = never.</summary>
+    public bool SongScenes { get; set; } = true;
+    /// <summary>Softer flashes and less shaking in song scenes.</summary>
+    public bool SongScenesSoft { get; set; } = true;
     public string LyricPersonality { get; set; } = "auto";
     public int LyricInfluence { get; set; } = 70;
     public bool LyricLearning { get; set; } = true;

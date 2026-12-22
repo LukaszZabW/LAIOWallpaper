@@ -12,6 +12,7 @@
 <script src="lyricsengine.js"></script>
 <script src="scenezones.js"></script>
 <script src="scenewidgets.js"></script>
+<script src="songscene/overlay.js"></script>
 </head>
 <body>
 <div id="stage"></div>
@@ -50,7 +51,7 @@
     else {
       for (const s of wasPlaying) if (s.paused) s.play().catch(() => {});
       wasPlaying = []; media?.hello();
-      if (widgets || zones) window.chrome?.webview?.postMessage({ t: "song", cmd: "hello" }); // songs may have changed meanwhile
+      window.chrome?.webview?.postMessage({ t: "song", cmd: "hello" }); // songs may have changed meanwhile
     }
   });
   // ...and the Web Audio contexts they go through: a suspended context is silent whatever the elements say.
@@ -63,12 +64,16 @@
     p.saturation != null && p.saturation !== 50 ? `saturate(${p.saturation / 50})` : "",
     p.hue != null && p.hue !== 50 ? `hue-rotate(${(p.hue - 50) * 3.6}deg)` : "",
   ].join(" ").trim();
+  // A song with a scene of its own covers this one while it plays (songscene/overlay.js): then this one barely runs.
+  let fps = +(q.get("fps") || 30), hidden = false;
+  const songScene = window.LaioSongScene?.attach({ sound: () => spectrum, cover: v => { hidden = v; window.laioScene.inst?.setFps(v ? Math.min(5, fps) : fps); } });
+  window.laioScene.songScene = songScene; // diagnostics: .state()
   let pending = null;
   const applySettings = d => {
     const inst = window.laioScene.inst;
     if (!inst) { pending = { ...pending, ...d, props: { ...pending?.props, ...d.props } }; return; }
     if (d.props && Object.keys(d.props).length) inst.setProperties(d.props);
-    if (typeof d.fps === "number") inst.setFps(d.fps);
+    if (typeof d.fps === "number") { fps = d.fps; if (!hidden) inst.setFps(fps); }
     if (typeof d.volume === "number") inst.setVolume(d.volume / 100);
     if ("picture" in d && inst.canvas) inst.canvas.style.filter = pictureFilter(d.picture);
     if (d.quality) inst.setQuality(d.quality);
@@ -101,7 +106,8 @@
     if (d && d.t === "audio") { spectrum.left.set(d.l); spectrum.right.set(d.r); spectrum.src = d.s || null; window.laioScene.audioMessages++; }
     else if (d && d.t === "settings") { window.laioScene.settingsMessages++; window.laioScene.lastSettings = d; applySettings(d); }
     else if (d && d.t === "media" && media) { window.laioScene.mediaMessages = (window.laioScene.mediaMessages || 0) + 1; media.update(d); }
-    else if (d && d.t === "song") { window.laioScene.songMessages = (window.laioScene.songMessages || 0) + 1; lastSong = d; widgets?.update(d); zones?.update(d); const gw = window.LaioLyrics?.glossWanted(d); if (gw) window.chrome?.webview?.postMessage({ t: "song", cmd: "gloss", words: gw }); }
+    else if (d && d.t === "song") { window.laioScene.songMessages = (window.laioScene.songMessages || 0) + 1; lastSong = d; songScene?.song(d); widgets?.update(d); zones?.update(d); const gw = window.LaioLyrics?.glossWanted(d); if (gw) window.chrome?.webview?.postMessage({ t: "song", cmd: "gloss", words: gw }); }
+    else if (d && d.t === "songscene") songScene?.settings(d);
     else if (d && d.t === "gloss") window.LaioLyrics?.setGloss(d); // (word translations: glossWanted asked for them)
     else if (d && d.t === "keywords") window.LaioLyrics?.setKeywords(d.list);
     else if (d && d.t === "personality") window.LaioLyrics?.setPersonality(d.settings);
@@ -115,6 +121,7 @@
     if (!inst || !Z) throw new Error("The scene isn't running.");
     if (d.t === "zones") {
       const list = Array.isArray(d.zones) ? d.zones : [];
+      if ("editing" in d) songScene?.editing(!!d.editing);
       if ("editing" in d) widgets?.hide(!!d.editing); // older widget entries make way while zones are edited (Save replaces them)
       if (!zones) return { reload: Z.clean(list).length > 0 };
       return zones.set(list, { editing: d.editing, demo: d.demo });
@@ -176,8 +183,9 @@
       zones = window.LaioSceneZones ? window.LaioSceneZones.attach(inst, widgetList) : null;
       window.laioScene.widgets = widgets; window.laioScene.zones = zones; // diagnostics: .state()
       if (lastSong) { widgets?.update(lastSong); zones?.update(lastSong); }
-      window.chrome?.webview?.postMessage({ t: "song", cmd: "hello" }); // the host answers with the song playing now
     }
+    if (hidden) inst.setFps(Math.min(5, fps));
+    window.chrome?.webview?.postMessage({ t: "song", cmd: "hello" }); // the host answers with the song playing now, for text areas and song scenes
     // First frame drawn: a playlist change fades this page in now (WallpaperWindow.FadeIn).
     requestAnimationFrame(() => requestAnimationFrame(() => dispatchEvent(new Event("laio-ready"))));
   } catch (e) {

@@ -52,7 +52,7 @@ internal sealed partial class HostController : Form
         pause = new PauseWatcher(() => walls, () => this.config.PauseWhenFullscreen, () => this.config.PauseWhenMaximized, () => this.config.PauseWhenOtherAppFocused,
             () => this.config.Idle, d => this.config.IsOled(d), UpdateInputRegistration);
         nowPlaying = new NowPlaying(BroadcastMedia);
-        songFeed = new SongFeed(json => { foreach (var w in walls) if (w.HasSceneWidgets && !w.Paused) w.Post(json); });
+        songFeed = new SongFeed(json => { foreach (var w in walls) if (TakesSong(w) && !w.Paused) w.Post(json); });
         otherSound = new OtherSound(OnOtherSound);
         audio.SetDevice(config.Audio?.Device, config.Audio?.Hear ?? AudioSpectrum.Source.Auto);
         displayDebounce.Tick += (_, _) => { displayDebounce.Stop(); _ = OnDisplaysChangedAsync(); };
@@ -147,6 +147,8 @@ internal sealed partial class HostController : Form
         w.MediaRequest += OnMediaRequest;
         w.SongRequest += w =>
         {
+            if (!TakesSong(w)) return;
+            w.Post(SongSceneMessage());
             w.Post(PersonalityMessage());
             w.Post(LyricKeywords.Message(editorKeywords.TryGetValue(w, out var ek) ? ek : LyricKeywords.For(config)));
             songFeed.SendTo(w);
@@ -863,6 +865,10 @@ internal sealed partial class HostController : Form
     object PersonalityDto() => new { mode = config.LyricPersonality, influence = config.LyricInfluence, learning = config.LyricLearning };
     string PersonalityMessage() => JsonSerializer.Serialize(new { t = "personality", settings = PersonalityDto() });
 
+    /// <summary>It gets the song playing: for its text areas, or for a song's own scene.</summary>
+    bool TakesSong(WallpaperWindow w) => w.HasSceneWidgets || (config.SongScenes && w.CanShowSongScene);
+    string SongSceneMessage() => JsonSerializer.Serialize(new { t = "songscene", on = config.SongScenes, soft = config.SongScenesSoft });
+
     // Only the wallpaper knows the song's local memory. Ask while the drawer is open, using the
     // same request and reply path as the text editor. No song title or lyrics need to travel back.
     async Task<JsonNode?> LyricProfileAsync(string forget)
@@ -883,7 +889,7 @@ internal sealed partial class HostController : Form
         personality = PersonalityDto(),
         on = config.SongPort > 0, port = config.SongPort, listening = songFeed.Listening > 0,
         heardSecondsAgo = songFeed.LastHeard is { } t ? (int?)Math.Max(0, (DateTime.UtcNow - t).TotalSeconds) : null,
-        lookups = config.LyricsLookups, server = config.SongServer,
+        lookups = config.LyricsLookups, server = config.SongServer, scenes = config.SongScenes, scenesSoft = config.SongScenesSoft,
         spicetify = SpicetifyDto(),
         // (the DeepL key itself never goes out: only whether there is one)
         translate = new
@@ -1145,6 +1151,12 @@ internal sealed partial class HostController : Form
                 config.SongPort = on.GetBoolean() ? (config.SongPort > 0 ? config.SongPort : 7651) : 0;
             if (sg.TryGetProperty("lookups", out var lk) && lk.ValueKind is JsonValueKind.True or JsonValueKind.False)
                 config.LyricsLookups = lk.GetBoolean();
+            // scenes: songs with a scene of their own show it; scenesSoft: with softer flashes
+            bool scenes = false;
+            if (sg.TryGetProperty("scenes", out var sc) && sc.ValueKind is JsonValueKind.True or JsonValueKind.False) { config.SongScenes = sc.GetBoolean(); scenes = true; }
+            if (sg.TryGetProperty("scenesSoft", out var ss) && ss.ValueKind is JsonValueKind.True or JsonValueKind.False) { config.SongScenesSoft = ss.GetBoolean(); scenes = true; }
+            if (scenes)
+                foreach (var wall in walls.Where(x => x.CanShowSongScene)) { wall.Post(SongSceneMessage()); if (config.SongScenes && !wall.Paused) songFeed.SendTo(wall); }
             // translate: subtitles on or off; translateTo: their language; deeplKey: a DeepL key, "" = none (Google)
             if (sg.TryGetProperty("translate", out var tr) && tr.ValueKind is JsonValueKind.True or JsonValueKind.False)
                 config.TranslateLyrics = tr.GetBoolean();
@@ -1167,7 +1179,7 @@ internal sealed partial class HostController : Form
                 config.SongServer = url.Length > 0 ? url : null;
             }
             ConfigureSong();
-            changes.Add($"songs from Spotify {(config.SongPort > 0 ? "on" : "off")}; lyrics lookups {(config.LyricsLookups ? "on" : "off")}; song server {(config.SongServer != null ? "set" : "none")}; " +
+            changes.Add($"songs from Spotify {(config.SongPort > 0 ? "on" : "off")}; lyrics lookups {(config.LyricsLookups ? "on" : "off")}; song server {(config.SongServer != null ? "set" : "none")}; song scenes {(config.SongScenes ? config.SongScenesSoft ? "on, soft" : "on" : "off")}; " +
                 $"translations {(config.TranslateLyrics ? $"into {config.TranslateTo} by {(config.DeepLKey != null ? "DeepL" : "Google")}, {config.TranslateAs}" : "off")}");
         }
         if (changes.Count > 0) Log.Write($"menu: program settings: {string.Join("; ", changes)}");

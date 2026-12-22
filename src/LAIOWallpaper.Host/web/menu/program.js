@@ -385,6 +385,10 @@ const Program = (() => {
     }
     body.append(switchRow("Look up when each word is sung", s.lookups, v => now({ song: { lookups: v } }, true),
       "Asks LRCLIB (lrclib.net) by the song's title, artist and length, so words come in on the beat, and finds times for songs whose Spotify lyrics have none. Off: lines come in at the song's pace, and nothing is looked up."));
+    body.append(switchRow("Show songs' own scenes", s.scenes, v => now({ song: { scenes: v } }, true),
+      "A few songs have a scene drawn for them, with their lyrics in it. It covers scene and video wallpapers while the song plays, and goes when it stops. So far: My War by Shinsei Kamattechan."));
+    if (s.scenes) body.append(switchRow("Softer flashes in them", s.scenesSoft, v => now({ song: { scenesSoft: v } }, true),
+      "Dimmer flashes and less shaking when things blow up."));
     body.append(inputRow("Song server", s.server, "Leave empty: none", s.server ? "Change" : "Use",
       v => now({ song: { server: v } }, true),
       "Only if you run a server that sends the song too (Trakt Revampt's /api/spotify/stream). Empty it to stop."));

@@ -705,6 +705,28 @@ area width. The new effects have been checked on synthetic audio only.
 `tools/songfeed/fakesong.py` and `push.py` stand in for the Trakt server's Spotify feed with made-up songs. Point a
 test config's `songServer` at `http://127.0.0.1:6072`. Never test with real lyrics or titles in logs or screenshots.
 
+## Songs with a scene of their own
+
+A song can have a scene drawn for it that covers scene and video wallpapers while it plays, lyrics included (not web
+pages). So far: "My War" by Shinsei Kamattechan. The code is in `web/songscene/`: `overlay.js` (which songs, fading in
+and out, the clock), `plan.js` (which shot shows when), `scene.js` and the rest (the drawing, all original). Program
+settings: "Show songs' own scenes" (`songScenes`) and "Softer flashes in them" (`songScenesSoft`), both on by default.
+
+- `score.js` times the shots of the full song and the TV size to its beat (144 BPM), in the anime opening's order: a
+  rifle shot on the first beat of every bar before the singing, five on the sixteenths in the quick cuts. The scene
+  listens too, and moves itself onto the beat it hears when Spotify's position is a little off. Words come in 250 ms
+  early; everything else is on the beat.
+- The drawn things are in `ink.js` (soldiers, ships, tanks, the airship) and `props.js` (statues, Titans, the hand, the street and
+  its tower); smoke, the skull in it and blasts are in `blast.js`.
+- For another version (live, sped up...), the plan comes from the song's timed lyrics: calm shots for verses and breaks, loud ones for the chorus, cuts where
+  a line starts. A song without timed lyrics gets the scene without words, alternating calm and loud.
+- A loud shot opens like a blot out of its own blast over the last picture, most of the way in 0.1 s, so the cut stays
+  on the beat; a calm one dissolves in. Between two shots the camera sometimes flies through the smoke (`burst`).
+- It runs at 60 fps, and a scene it covers at 5. On a slow PC it drops to 30 fps, then the picture gets smaller, then
+  its clouds softer.
+- `tools/war-preview.html` plays it for a made-up song. In a running page, `laioScene.songScene.state()` tells what it does.
+- A new file the scene page loads must be allowed in `WebFiles` (`WeProject.cs`), or it gets a 404 in the app only.
+
 ## Keywords
 
 Words that get their own colour and effect wherever they come up, in every style. They're set under **Keywords** in

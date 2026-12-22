@@ -51,7 +51,8 @@ internal static class WebFiles
     public static CoreWebView2WebResourceResponse Serve(CoreWebView2Environment env, string url)
     {
         var rel = Uri.UnescapeDataString(new Uri(url).AbsolutePath).TrimStart('/');
-        bool allowed = rel == "scene.html" || rel == "scenewidgets.js" || rel == "lyricsengine.js" || rel == "scenezones.js" || rel.StartsWith("vendor/webwallgl/", StringComparison.Ordinal);
+        bool allowed = rel == "scene.html" || rel == "scenewidgets.js" || rel == "lyricsengine.js" || rel == "scenezones.js"
+            || rel.StartsWith("vendor/webwallgl/", StringComparison.Ordinal) || rel.StartsWith("songscene/", StringComparison.Ordinal);
         var file = Path.GetFullPath(Path.Combine(Root, rel));
         if (!allowed || !file.StartsWith(Root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) || !System.IO.File.Exists(file))
             return env.CreateWebResourceResponse(null, 404, "Not Found", "");

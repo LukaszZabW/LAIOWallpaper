@@ -31,11 +31,13 @@ internal sealed class WallpaperWindow : Form
     public event Action<WallpaperWindow, string>? MediaRequest;
     /// <summary>The scene or video page asked for its lyrics' words translated, each on its own ({t:"song", cmd:"gloss"}).</summary>
     public event Action<WallpaperWindow, string[]>? GlossRequest;
-    /// <summary>The scene page asked for the song playing now ({t:"song", cmd:"hello"}): it has scene widgets.</summary>
+    /// <summary>The scene or video page asked for the song playing now ({t:"song", cmd:"hello"}).</summary>
     public event Action<WallpaperWindow>? SongRequest;
     string? widgetsJson;
     /// <summary>This wallpaper is a scene with scene widgets (it gets the song feed).</summary>
     public bool HasSceneWidgets => widgetsJson != null;
+    /// <summary>A song's own scene can cover this wallpaper (web/songscene/overlay.js, in the scene and video pages).</summary>
+    public bool CanShowSongScene => Config.Type is "scene" or "video";
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)] public bool Paused { get; private set; }
 
     /// <summary>Raised when the shared browser process died; the controller must rebuild everything with a new environment.</summary>
@@ -259,7 +261,7 @@ internal sealed class WallpaperWindow : Form
             if (!r.TryGetProperty("cmd", out var c)) return;
             if (t.GetString() == "song")
             {
-                if (c.GetString() == "hello" && HasSceneWidgets) SongRequest?.Invoke(this);
+                if (c.GetString() == "hello" && (HasSceneWidgets || (ownPage && CanShowSongScene))) SongRequest?.Invoke(this);
                 // {t:"song", cmd:"gloss", words:[...]}: the lyrics engine's words, to translate each (own pages only)
                 else if (c.GetString() == "gloss" && ownPage && HasSceneWidgets && r.TryGetProperty("words", out var ws) && ws.ValueKind == System.Text.Json.JsonValueKind.Array)
                     GlossRequest?.Invoke(this, ws.EnumerateArray().Where(x => x.ValueKind == System.Text.Json.JsonValueKind.String).Select(x => x.GetString()!)
