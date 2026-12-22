@@ -713,7 +713,8 @@ and out, the clock), `plan.js` (which shot shows when), `scene.js` and the rest 
 settings: "Show songs' own scenes" (`songScenes`) and "Softer flashes in them" (`songScenesSoft`), both on by default.
 
 - `score.js` times the shots of the full song and the TV size to its beat (144 BPM), in the anime opening's order: a
-  rifle shot on the first beat of every bar before the singing, five on the sixteenths in the quick cuts. The scene
+  rifle shot on the first beat of every bar before the singing, five on the sixteenths in the quick cuts. A shot's colour
+  splashes out of the muzzle and swells into a cloud there, its streak leaves along the barrel and curls away (`shot` in `blast.js`), a band of the colour stays in the sky a while (`trail`); they fire from the far end of the line to the near. The scene
   listens too, and moves itself onto the beat it hears when Spotify's position is a little off. Words come in 250 ms
   early; everything else is on the beat.
 - The drawn things are in `ink.js` (soldiers, ships, tanks, the airship) and `props.js` (statues, Titans, the hand, the street and

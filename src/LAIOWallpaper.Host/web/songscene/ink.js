@@ -257,5 +257,5 @@
     c.translate(0, -330); c.rotate(-0.16); c.beginPath(); c.moveTo(-66, 8); c.bezierCurveTo(-70, -88, 66, -94, 68, 6); c.closePath(); c.fillStyle = PALE; c.fill(); c.strokeStyle = INK; c.lineWidth = 5; c.stroke(); poly(c, [[14, -62], [50, -46], [68, 6], [-20, 8], [24, -20]], INK); poly(c, [[-98, 22], [-66, 2], [68, 0], [94, 22], [60, 14], [-62, 16]], DEEP, INK, 5); line(c, [[-46, -28], [-20, -52]], "#fff", 7); disc(c, 8, -30, 7, INK); c.restore();
     for (let i = 0; i < 9; i++) stroke(c, -70 + i * 16, 14, -84 + i * 21 + 8 * Math.sin(t * 1.4 + i), -16 - 26 * rnd(3, i, 1), 4, 0, INK);
   }
-  window.WarInk = { rifleman, muzzleOfRifle, bags, begin, wear, wake, shipHigh, warship, MUZZLES, waves, harbour, tank, muzzleOf, soldier, airship, bird, ground, wire, grave, stroke, poly, line, torn, INK };
+  window.WarInk = { rifleman, muzzleOfRifle, AIM, bags, begin, wear, wake, shipHigh, warship, MUZZLES, waves, harbour, tank, muzzleOf, soldier, airship, bird, ground, wire, grave, stroke, poly, line, torn, INK };
 })();

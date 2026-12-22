@@ -228,5 +228,71 @@
     }
     ctx.setTransform(base);
   }
-  window.WarBlast = { blast, dive, skull, debris, rush, muzzle, PUFFS, FLAKES, SHARDS, PAL, rnd, fract, clamp, out, expo, TAU };
+  // A rifle shot in colour: a feathered splash out of the muzzle at x, y along dir, which swells into one lump of cloud
+  // there; its streak leaves along the barrel, then breaks up and curls away as a wisp. R: the cloud's size, px.
+  // o: pal, seed, life (s until it goes), w: the streak's width
+  function shot(ctx, x, y, dir, R, s, o) {
+    if (s < 0 || s > o.life + 2) return;
+    const pal = PAL[o.pal], dx = Math.cos(dir), dy = Math.sin(dir), H = (j, q) => rnd(o.seed + 91, j, q), P = (u, v) => [x + dx * u - dy * v, y + dy * u + dx * v], main = pal.sets[0];
+    // the streak: out of the picture in 0.05 s; what is left near the gun wavers, thins and curls
+    if (s < 0.75) {
+      const far = 2600, head = far * clamp(s / 0.05), end = s < 0.09 ? head : R * 1.5 + (far - R * 1.5) * Math.pow(1 - clamp((s - 0.09) / 0.2), 2), loose = clamp((s - 0.07) / 0.6), n = 40;
+      for (const [f, col, off] of [[1.7, pal.dark, 0], [1.15, main[0], 0.1], [0.62, s < 0.07 ? "#FFFFFF" : main[1], -0.16]]) {
+        const a = [], c = [];
+        for (let i = 0; i <= n; i++) {
+          const k = i / n, u = end * k, wave = loose * R * 0.42 * k * Math.sin(k * 7.5 - s * 5 + o.seed) + loose * loose * R * 0.5 * k * k, brush = 0.72 + 0.5 * H(i, 1) * (0.4 + loose), w = o.w * f * brush * Math.pow(1 - k, 0.55) * Math.min(1, 0.35 + k * 9) * (1 - loose * loose) * (s < 0.09 ? 0.75 : 1);
+          a.push(P(u, -wave + off * o.w - w)); c.push(P(u, -wave + off * o.w + w));
+        }
+        ctx.fillStyle = col; ctx.beginPath(); a.concat(c.reverse()).forEach((p, i) => ctx[i ? "lineTo" : "moveTo"](...p)); ctx.fill();
+      }
+    }
+    // the splash: feathers of colour thrown forward, pulled back into the cloud as it swells
+    if (s < 0.24) {
+      const k = Math.min(1, 0.55 + s / 0.05) * (1 - Math.pow(clamp((s - 0.05) / 0.19), 1.5));
+      for (const [f, col] of [[1.12, pal.dark], [1, main[0]], [0.8, main[1]]]) {
+        ctx.fillStyle = col; ctx.beginPath();
+        for (let j = 0; j < 15; j++) { const v = (j - 7) / 7 + 0.12 * (H(j, 2) - 0.5), a = dir + v * 1.25, l = R * k * f * (1.25 - 0.75 * Math.abs(v)) * (0.65 + 0.6 * H(j, 3)), w = R * 0.15 * f * k, bx = x + dx * R * 0.12, by = y + dy * R * 0.12, ca = Math.cos(a), sa = Math.sin(a), bend = R * 0.12 * (H(j, 4) - 0.5); ctx.moveTo(bx - sa * w, by + ca * w); ctx.quadraticCurveTo(bx + ca * l * 0.55 - sa * (w * 0.8 + bend), by + sa * l * 0.55 + ca * (w * 0.8 + bend), bx + ca * l, by + sa * l); ctx.quadraticCurveTo(bx + ca * l * 0.55 + sa * (w * 0.8 - bend), by + sa * l * 0.55 - ca * (w * 0.8 - bend), bx + sa * w, by - ca * w); }
+        ctx.fill();
+      }
+    }
+    // the cloud: big soft lumps strung along the barrel's line, wandering off it, no two clouds alike; small ones sit on
+    // their edges. All of it comes out of the muzzle and slows down.
+    const G = sprites(ctx), F = PUFFS.length, vis = [], gone = clamp((s - o.life) / 1.4), big = [], tilt = 0.5 * (H(1, 20) - 0.5);
+    for (let j = 0; j < 11; j++) { const u = 0.10 + 1.15 * (j + 0.8 * H(j, 5)) / 11, side = j % 3 ? 0.30 : 0.56; big.push([u, (H(j, 6) - 0.5) * 2 * side * (0.5 + u * 0.6) + tilt * (u - 0.5), (0.15 + 0.20 * H(j, 7)) * (0.75 + 0.45 * Math.sin(Math.PI * clamp(u / 1.3)))]); }
+    for (let j = 0; j < (R > 300 ? 75 : 45); j++) {
+      const first = j < 11, m = big[j % 11], a = H(j, 5) * TAU, u = first ? m[0] : m[0] + Math.cos(a) * m[2] * 0.95, v = first ? m[1] : m[1] + Math.sin(a) * m[2] * 0.95, size = first ? m[2] : m[2] * (0.22 + 0.34 * H(j, 7));
+      const k = 1 - Math.exp(-(s + 0.012) * (first ? 14 - 5 * u : 9)), r = R * size * out((s + 0.01) / (first ? 0.14 : 0.24)) * (1 + 0.12 * out(s / 2.5) + 0.03 * Math.sin(s * 1.8 + a)) * (1 - gone * gone); if (r < 1) continue;
+      const [px, py] = P(R * u * k * (1 + 0.08 * out(s / 2)), R * v * k * (1 + 0.15 * out(s / 2))); vis.push([j, first, px + 7 * s, py - 5 * s, r]);
+    }
+    vis.sort((p, q) => q[1] - p[1] || H(p[0], 21) - H(q[0], 21));
+    for (const [j, , px, py, r] of vis) G.add(j % F, px, py, r * 1.03 + Math.min(4.5, R * 0.016), H(j, 8) * 6, pal.dark);
+    const cx = x + dx * R * 0.62, cy = y + dy * R * 0.62;
+    for (const [j, first, px, py, r] of vis) {
+      const set = pal.sets[H(j, 9) < 0.6 ? 0 : 1 + Math.floor(H(j, 10) * (pal.sets.length - 1))], rot = H(j, 8) * 6, lit = -(px - cx) / R * 0.7 - (py - cy) / R * 1.1 + 0.35 * (H(j, 11) - 0.5), tier = lit > 0.12 ? 2 : lit > -0.34 ? 1 : 0, c = i => i < 0 ? pal.dark : set[i];
+      G.add(j % F, px, py, r, rot, c(tier ? 0 : -1)); G.add(j % F, px - r * 0.05, py - r * 0.09, r * 0.91, rot, c(tier ? 1 : 0));
+      if (first || H(j, 12) < 0.5) G.add(F + (j * 5) % 12, px + r * 0.24, py + r * 0.40, r * 0.55, rot + 2, c(tier - 1));
+      if (tier) G.add(F + j % 12, px - r * 0.18, py - r * 0.30, r * (tier > 1 ? 0.62 : 0.42), rot + 1, c(tier));
+      if (first && tier > 1) G.add(F + (j * 7 + 3) % 12, px - r * 0.38, py - r * 0.46, r * 0.20, rot, "#FFF9F0");
+    }
+    // spots of it flung ahead, and the flash in the muzzle, two frames long
+    if (s < 0.045) { G.add(F + 2, x + dx * R * 0.10, y + dy * R * 0.10, R * 0.26, dir, pal.hot); G.add(F + 5, x + dx * R * 0.34, y + dy * R * 0.34, R * 0.15, dir, pal.hot); }
+    for (let j = 0; j < 16; j++) { const a = dir + (H(j, 13) - 0.5) * 1.7, d = R * (0.9 + 1.1 * H(j, 14)) * (1 - Math.exp(-s * 8)), r = R * 0.055 * (0.3 + H(j, 15)) * (1 - clamp((s - 0.35 - 0.5 * H(j, 16)) / 0.5)); if (r > 0.6) G.add(F + j % 12, x + Math.cos(a) * d, y + Math.sin(a) * d + 160 * s * s, r, a, j % 3 ? main[1] : main[0]); }
+    G.flush();
+  }
+  // What a shot leaves in the sky: a soft band of its colour along its way, widening and drifting up, gone after `life` s.
+  function trail(ctx, x, y, dir, s, o) {
+    if (s < 0.04 || s > o.life) return;
+    const set = PAL[o.pal].sets[0], dx = Math.cos(dir), dy = Math.sin(dir), H = (j, q) => rnd(o.seed + 131, j, q), wide = out(s / 3.5), a = out((s - 0.04) / 0.25) * Math.pow(1 - s / o.life, 1.3), n = 26, far = 2300;
+    for (const [f, col, al] of [[1.5, set[2], 0.30], [1, set[1], 0.34], [0.5, set[1], 0.40]]) {
+      const up = [], low = [];
+      for (let i = 0; i <= n; i++) {
+        const k = i / n, u = far * k, swell = 0.55 + 0.45 * Math.sin(k * 17 + o.seed * 1.7) + 0.5 * H(i, 1), w = f * (6 + o.w * wide * (0.25 + 1.5 * k)) * (0.55 + 0.6 * swell) * Math.min(1, k * 6), v = -(46 * wide + 9 * s) * k + 34 * wide * Math.sin(k * 9 + o.seed + s * 0.35), cx = x + dx * u - dy * v, cy = y + dy * u + dx * v;
+        up.push([cx + dy * w, cy - dx * w]); low.push([cx - dy * w, cy + dx * w]);
+      }
+      const p = up.concat(low.reverse()); ctx.globalAlpha = a * al; ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(...p[0]);
+      for (let i = 1; i < p.length; i++) { const q = p[(i + 1) % p.length]; ctx.quadraticCurveTo(p[i][0], p[i][1], (p[i][0] + q[0]) / 2, (p[i][1] + q[1]) / 2); } ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+  window.WarBlast = { shot, trail, blast, dive, skull, debris, rush, muzzle, PUFFS, FLAKES, SHARDS, PAL, rnd, fract, clamp, out, expo, TAU };
 })();

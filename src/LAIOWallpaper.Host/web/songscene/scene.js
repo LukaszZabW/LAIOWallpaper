@@ -87,29 +87,31 @@
         I.ground(c, 1920, 1080, near, 12); tracers(c, S, s);
         c.save(); c.translate(-a * 34, 0); I.begin(6 + b); I.wire(c, 2450, 1060, 6); c.restore();
       },
-      // Riflemen at the lip of a trench. Each hit is one shot: a gun kicks, its streak goes up and bursts in a colour of
-      // its own, one after the other across the sky.
+      // Riflemen along the lip of a trench, far off on the left, close by on the right. Each hit is one shot, down the line
+      // towards us: its colour splashes out of the muzzle and swells into a cloud there, and a streak of the same colour
+      // leaves along the barrel, out of the picture.
       volley(c, S, s, t, b) {
-        const a = s - S.from, n = S.hits.length, x0 = S.wordy ? 1010 : 330, few = n < 7 || S.calm && n < 9 ? n : 7;
+        const a = s - S.from, few = Math.min(8, S.hits.length), gun = i => few === 8 ? i % 8 : few < 2 ? 5 : Math.round(1 + (i % few) * 6 / (few - 1)), [mx, my] = I.muzzleOfRifle(), dx = Math.cos(I.AIM), dy = -Math.sin(I.AIM);
         soft(c, "sky", 0.4, { t: s, seed: S.seed, A: [0.1, 0.85, 0.05, 0.4], lo: "#A9ADB5", hi: "#FFFFFF" });
         soft(c, "smoke", 0.22, { t: s, seed: S.seed, A: [0.5, 0.8, 0.5, 0.35], B: [0.55, 0.2, 0.7, 0.05] });
-        const spot = i => { const q = i % few, u = few > 1 ? q / (few - 1) : 0.5; return [x0 + (1800 - x0) * u + 24 * (rnd(S.seed, i, 1) - 0.5), 400 - 130 * Math.sin(u * 2.6) + 70 * (rnd(S.seed, i, 2) - 0.5)]; };
-        const M = [[-30, 1052, 0.98], [285, 1072, 1.1], [600, 1052, 1.0], [925, 1078, 1.14], [1255, 1056, 1.02], [1580, 1076, 1.12]], gun = i => (S.wordy ? [2, 3, 4, 5, 1, 4, 3, 5] : [0, 1, 2, 3, 4, 5, 2, 4])[i % few] ?? i % 6, [mx, my] = I.muzzleOfRifle();
-        S.hits.forEach((h, i) => { const [x, y] = spot(i), R = (S.calm ? 175 : 205) * (0.85 + 0.35 * rnd(S.seed, i, 3)); blast(c, x, y, R, (s - h - 0.04), { pal: SHOTS[i % 8], seed: S.seed + i, shape: "ball", n: 120, life: S.calm ? 9 : 5, slow: S.calm ? 1.3 : 0.7, torn: 0.35 }); debris(c, x, y, s - h - 0.04, { n: 16, seed: i + 9, v: 620, g: 420, r: 13, life: 1.2 }); });
-        // more of them far along the line, in the haze
-        for (let i = 0; i < 9; i++) at(c, 60 + i * 225 + 40 * rnd(5, i, 1), 905 + 12 * rnd(5, i, 2), 0.46, () => stamp(c, `far${i % 3}${b}`, 1, [-150, -400, 330, 70], 240 + (i % 3) * 3 + b, 0, x => I.rifleman(x, 0, i, ["#C4C3C9", "#B3B2B8", "#A1A0A7", "#ABAAB1"])));
-        haze(c, 640, 960, "238,238,242", 0.75);
-        M.forEach(([x, y, k], i) => {
-          let last = -9; S.hits.forEach((h, j) => { if (gun(j) === i && h <= s) last = h; }); const q = s - last, rec = Math.round(8 * Math.min(1, q / 0.03) * Math.exp(-Math.max(0, q - 0.03) * 7)) / 8;
-          at(c, x + 60, y, k, () => { stamp(c, `man${i}${b}`, rec, [-150, -400, 340, 70], 210 + i * 3 + b, 0.85, z => I.rifleman(z, rec, i)); muzzle(c, mx, my, -0.52, 62, (q), i); });
-        });
-        // the streaks, from gun to burst in a blink
-        S.hits.forEach((h, i) => { const q = s - h; if (q < 0 || q > 0.16) return; const [gx, gy, k] = M[gun(i)], [x, y] = spot(i), fx = gx + 60 + mx * k, fy = gy + my * k, u = clamp(q / 0.07), v = clamp((q - 0.05) / 0.1), P = WarBlast.PAL[SHOTS[i % 8]].sets[0]; I.begin(i, 1); I.line(c, [[fx + (x - fx) * v, fy + (y - fy) * v], [fx + (x - fx) * u, fy + (y - fy) * u]], P[1], 13); I.line(c, [[fx + (x - fx) * v, fy + (y - fy) * v], [fx + (x - fx) * u, fy + (y - fy) * u]], "#FFFDF4", 5); });
-        I.begin(300 + b); I.bags(c, 1920, 1040, 8); c.fillStyle = "#1A191E"; c.fillRect(-60, 1068, 2040, 80);
+        // the sky first: a band of colour where each shot went
+        S.hits.forEach((h, n) => { const g = gun(n); if (s < h) return; let x = 30; for (let i = 0; i < g; i++) x += 262 * 0.40 * Math.pow(3.3, i / 7); const k = 0.40 * Math.pow(3.3, g / 7), y = 962 + 104 * (k - 0.4) / 0.92; WarBlast.trail(c, x + mx * k, y + my * k, -I.AIM, s - h, { pal: SHOTS[n % 8], seed: S.seed + n, life: S.calm ? 9 : 3.5, w: S.calm ? 70 : 46 }); });
+        for (let i = 0, x = 30; i < 8; i++) {
+          const k = 0.40 * Math.pow(3.3, i / 7), y = 962 + 104 * (k - 0.4) / 0.92, X = x, fx = X + mx * k, fy = y + my * k, mine = []; x += 262 * k;
+          let last = -9; S.hits.forEach((h, n) => { if (gun(n) === i && s >= h) { last = h; mine.push([n, s - h]); } }); const q = s - last, rec = Math.round(8 * Math.min(1, q / 0.03) * Math.exp(-Math.max(0, q - 0.03) * 7)) / 8, g = Math.round(26 + 70 * Math.pow(1 - i / 7, 1.4));
+          at(c, X, y, k, () => { stamp(c, `man${i}${b}`, rec, [-150, -400, 340, 70], 210 + i * 3 + b, i > 3 ? 0.7 : 0.3, z => I.rifleman(z, rec, i)); I.begin(300 + i * 3 + b); c.fillStyle = "#1A191E"; c.fillRect(-150, 34, 460, 400); c.translate(-90, 0); I.bags(c, 60, 34, i + 8); });
+          if (i < 5) haze(c, y - 330 * k, y + 60, "236,237,241", 0.36 - 0.06 * i);
+          for (const [n, q] of mine) {
+            const pal = SHOTS[n % 8], set = WarBlast.PAL[pal].sets[0], R = (90 + 350 * Math.pow(k, 1.35)) * (0.94 + 0.16 * rnd(S.seed + n, i, 1)) * (1 + 0.32 * out(q / 9)); // near ones tower over the line and out of the picture
+            // colour running down out of the cloud
+            if (q > 0.18) for (let j = 0; j < 4; j++) { const d = v => rnd(S.seed + n * 7, j, v), l = R * (0.3 + 0.6 * d(1)) * out((q - 0.18 - 0.3 * d(2)) / 1.6), px = fx + dx * R * 0.62 + (j - 1.5) * R * 0.30 + 20 * k * (d(3) - 0.5), py = fy + dy * R * 0.62 + R * 0.4; if (l < 4) continue; I.stroke(c, px, py, px + R * 0.16 * (d(4) - 0.5) + 7 * k * Math.sin(q * 1.5 + j), py + l + R * 0.2, (6 + 9 * d(5)) * k, 0, set[d(6) < 0.5 ? 0 : 1]); }
+            WarBlast.shot(c, fx, fy, -I.AIM, R, q, { pal, seed: S.seed + n, life: S.calm ? 12 : 5, w: 9 * k + 2 });
+          }
+        }
       },
-      // One blast fills the picture; on every other beat the camera is right in it.
+      // One blast fills the picture, and the camera moves into it once, slowly, without turning back.
       bloom(c, S, s, t, b) {
-        const a = s - S.from, n = Math.floor(a / S.beat + 0.01), u = clamp((a - n * S.beat) / 0.2), e = u * u * (3 - 2 * u), near = n < 1 ? 0 : n % 2 ? e : 1 - e, zoom = 1 + 0.6 * near, pal = BLOOM[S.nth % 6];
+        const a = s - S.from, len = Math.max(0.5, S.to - S.from), u = clamp(a / len), zoom = 1 + Math.min(0.5, 0.18 * len) * u * u * (3 - 2 * u), pal = BLOOM[S.nth % 6];
         soft(c, "sky", 0.4, { t: s, seed: S.seed, A: [0.2, 1, 0.06, 0.45], lo: "#ABA9AF", hi: "#FFFFFF" });
         c.save(); c.translate(1290, 560); c.scale(zoom, zoom); c.translate(-1290, -560);
         blast(c, 420, 1000, 330, (a + 0.02), { pal, seed: S.seed + 5, shape: "dome", n: 150, life: 9, torn: 0.4 }); blast(c, 1290, 1060, 760, (a + 0.1), { pal, seed: S.seed, shape: "dome", n: 380, life: 12, slow: 0.9, torn: 0.35 });
@@ -279,7 +281,7 @@
     // How shots join. Into a loud one: its blast opens like a blot from where it goes off, over the last picture, most of
     // the way in the first tenth of a second, so the cut still falls on the beat. Into a quiet one: a slow dissolve.
     const joinOf = (A, B) => Math.min((B.to - B.from) * 0.7, B.loud ? (A.calm || !A.loud ? 0.6 : 0.42) : A.loud ? 0.9 : 1.6);
-    const FOCUS = { harbour: [1560, 640], sea: [1300, 560], bloom: [1290, 720], tanks: [1330, 560], burst: [960, 570], volley: [1180, 420], skull: [1190, 560], dome: [1230, 860], tower: [1240, 480], statues: [1330, 600], titans: [1180, 540] }, RIM = { harbour: "#D9798F", sea: "#8E7BC4", bloom: "#D9607A", tanks: "#8E7BC4", burst: "#F4EFE6", volley: "#E9662B", skull: "#C23A50", dome: "#BFE3C4", tower: "#A87339", statues: "#8E8D92", titans: "#A9BBBC" };
+    const FOCUS = { harbour: [1560, 640], sea: [1300, 560], bloom: [1290, 720], tanks: [1330, 560], burst: [960, 570], volley: [520, 700], skull: [1190, 560], dome: [1230, 860], tower: [1240, 480], statues: [1330, 600], titans: [1180, 540] }, RIM = { harbour: "#D9798F", sea: "#8E7BC4", bloom: "#D9607A", tanks: "#8E7BC4", burst: "#F4EFE6", volley: "#E9662B", skull: "#C23A50", dome: "#BFE3C4", tower: "#A87339", statues: "#8E8D92", titans: "#A9BBBC" };
     let held = null, veil = null, heldFor = null;
     const sized = (v, W, H) => { v ||= document.createElement("canvas"); if (v.width !== W || v.height !== H) { v.width = W; v.height = H; } return v; };
     function hold(A, B, W, H) {
