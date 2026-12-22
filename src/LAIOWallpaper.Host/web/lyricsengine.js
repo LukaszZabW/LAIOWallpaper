@@ -462,7 +462,7 @@
     const free = !it.kw || it.kw.own;
     if ((m.quote || m.rep > 1) && free && a.color !== "flash") { a.color = it.color === "accent" ? (m.quote ? "main" : "flash") : "accent"; a.keep = true; }
     if (m.ask && free && !m.quote && !(m.rep > 1) && !m.bang) { a.color = "flash"; a.keep = true; } // a question: the tint, light
-    if (m.aside && free) { a.color = "aside"; a.keep = true; } // words in brackets: a colour of their own
+    if ((m.aside || m.voice) && free) { a.color = "aside"; a.keep = true; } // words in brackets: a colour of their own
     if (age < 0) return a;
     const pop = Math.max(m.bang ? 0.38 : 0, m.rep > 1 ? 0.12 * m.rep : 0, m.again > 1 ? 0.08 * m.again : 0);
     if (pop) { const e = clamp01(age / 320); a.sc = (a.sc ?? 1) * (1 + pop * (1 - e) * (1 - e)); }
@@ -2115,6 +2115,195 @@
     soundCache.set(key, s);
     return s;
   }
+  // Scrawl: one word at a time in big hand-lettered letters, like an animated film's lyric video. Tall narrow letters
+  // of its own (SCRAWL), each turned and raised a little its own way, in a thin ink outline with a broken line down the
+  // middle of each stroke, on a pale cut-out of the word that is bigger all round (a sticker's edge) and lets a little of
+  // the wallpaper through: white, whatever the song's tint. Redrawn 12 times a second, a little different each time
+  // (animated "on twos"); it slams in.
+  const SCRAWL_INK = "#0C0C14", SCRAWL_FONT = `"Bahnschrift SemiBold Condensed", "Bahnschrift Condensed", Impact, "Arial Narrow", sans-serif`;
+  // A letter: its width (of its height), then its strokes, each the points down its middle (x, y from 0 to 1 across the
+  // letter; "~" a curve through them, "o" a closed one).
+  const SCRAWL = {
+    A: [0.48, "0.5,0 0,1", "0.5,0 1,1", "0.2,0.68 0.8,0.68"], B: [0.45, "0,0 0,1", "~0,0 0.65,0.03 0.92,0.2 0.65,0.42 0,0.46", "~0,0.46 0.7,0.5 1,0.72 0.7,0.96 0,1"],
+    C: [0.42, "~1,0.2 0.7,0.01 0.25,0.08 0,0.45 0.12,0.86 0.6,1 1,0.8"], D: [0.46, "0,0 0,1", "~0,0 0.65,0.06 1,0.36 1,0.64 0.65,0.94 0,1"],
+    E: [0.38, "0,0 0,1", "0,0 1,0", "0,0.47 0.8,0.47", "0,1 1,1"], F: [0.38, "0,0 0,1", "0,0 1,0", "0,0.46 0.8,0.46"],
+    G: [0.46, "~1,0.18 0.7,0.01 0.25,0.08 0,0.45 0.12,0.86 0.55,1 1,0.84", "1,0.54 1,0.9", "0.5,0.54 1,0.54"], H: [0.46, "0,0 0,1", "1,0 1,1", "0,0.5 1,0.5"],
+    I: [0.15, "0.5,0 0.5,1"], J: [0.36, "~1,0 1,0.4 0.98,0.78 0.6,1 0.1,0.86"], K: [0.46, "0,0 0,1", "1,0 0.05,0.58", "0.36,0.42 1,1"], L: [0.36, "0,0 0,1", "0,1 1,1"],
+    M: [0.62, "0,0 0,1", "0,0 0.5,0.66", "1,0 0.5,0.66", "1,0 1,1"], N: [0.5, "0,0 0,1", "0,0 1,1", "1,0 1,1"], O: [0.46, "o0.5,0 0.94,0.16 1,0.5 0.94,0.84 0.5,1 0.06,0.84 0,0.5 0.06,0.16"],
+    P: [0.44, "0,0 0,1", "~0,0 0.7,0.03 1,0.27 0.7,0.51 0,0.55"], Q: [0.46, "o0.5,0 0.94,0.16 1,0.5 0.94,0.84 0.5,1 0.06,0.84 0,0.5 0.06,0.16", "0.58,0.74 1.08,1.04"],
+    R: [0.46, "0,0 0,1", "~0,0 0.7,0.03 0.98,0.26 0.7,0.49 0,0.53", "0.4,0.53 1,1"], S: [0.42, "~1,0.17 0.65,0 0.15,0.06 0.02,0.27 0.3,0.44 0.75,0.57 1,0.76 0.75,0.97 0.35,1 0,0.83"],
+    T: [0.44, "0,0 1,0", "0.5,0 0.5,1"], U: [0.46, "~0,0 0,0.4 0.03,0.78 0.5,1 0.97,0.78 1,0.4 1,0"], V: [0.48, "0,0 0.5,1", "1,0 0.5,1"],
+    W: [0.7, "0,0 0.25,1", "0.5,0.22 0.25,1", "0.5,0.22 0.75,1", "1,0 0.75,1"], X: [0.48, "0,0 1,1", "1,0 0,1"], Y: [0.48, "0,0 0.5,0.5", "1,0 0.5,0.5", "0.5,0.5 0.5,1"],
+    Z: [0.44, "0,0 1,0", "1,0 0,1", "0,1 1,1"], "Ł": [0.38, "0.1,0 0.1,1", "0.1,1 1,1", "-0.25,0.6 0.7,0.36"], "Ø": [0.46, "o0.5,0 0.94,0.16 1,0.5 0.94,0.84 0.5,1 0.06,0.84 0,0.5 0.06,0.16", "1.05,0 -0.05,1"],
+    0: [0.44, "o0.5,0 0.94,0.16 1,0.5 0.94,0.84 0.5,1 0.06,0.84 0,0.5 0.06,0.16"], 1: [0.28, "1,0 1,1", "1,0 0,0.2"], 2: [0.42, "~0,0.2 0.35,0 0.85,0.06 0.98,0.3 0.6,0.62 0,1", "0,1 1,1"],
+    3: [0.42, "~0,0.14 0.5,0 0.96,0.2 0.7,0.42 0.3,0.47", "~0.3,0.47 0.8,0.53 1,0.76 0.55,1 0,0.86"], 4: [0.46, "0.75,0 0.75,1", "0.75,0 0,0.68", "0,0.68 1.05,0.68"], 5: [0.42, "0.05,0 1,0", "0.05,0 0.05,0.44", "~0.05,0.44 0.6,0.4 1,0.66 0.7,0.96 0,0.92"],
+    6: [0.44, "~0.9,0.02 0.35,0.2 0.02,0.6 0.2,0.95 0.7,0.98 1,0.74 0.7,0.5 0.1,0.6"], 7: [0.42, "0,0 1,0", "1,0 0.3,1"], 8: [0.44, "o0.5,0 0.92,0.12 0.85,0.36 0.5,0.47 0.15,0.36 0.08,0.12", "o0.5,0.47 0.95,0.62 0.95,0.88 0.5,1 0.05,0.88 0.05,0.62"],
+    9: [0.44, "~0.1,0.98 0.65,0.8 0.98,0.4 0.8,0.05 0.3,0.02 0,0.26 0.3,0.5 0.9,0.4"], "!": [0.15, "0.5,0 0.5,0.66", "0.5,0.98 0.5,1"], "?": [0.4, "~0,0.18 0.4,0 0.95,0.12 0.85,0.38 0.5,0.5", "0.5,0.5 0.5,0.68", "0.5,0.98 0.5,1"],
+    ".": [0.15, "0.5,0.98 0.5,1"], ",": [0.15, "0.6,0.96 0.3,1.1"], "'": [0.13, "0.5,0 0.5,0.14"], "-": [0.32, "0,0.52 1,0.52"], "&": [0.5, "~1,1 0.3,0.42 0.25,0.06 0.6,0.02 0.66,0.22 0.1,0.6 0.1,0.92 0.55,1 1,0.62"], " ": [0.22],
+  };
+  // its accents (by the mark as Unicode splits it off), x round the letter's middle, in heights
+  const SCRAWL_ACC = { "\u0301": ["0.07,-0.2 -0.04,-0.1"], "\u0300": ["-0.07,-0.2 0.04,-0.1"], "\u0307": ["0,-0.17 0,-0.14"], "\u0308": ["-0.1,-0.17 -0.1,-0.14", "0.1,-0.17 0.1,-0.14"], "\u030A": ["o0,-0.21 0.06,-0.15 0,-0.09 -0.06,-0.15"],
+    "\u0302": ["-0.1,-0.09 0,-0.19", "0,-0.19 0.1,-0.09"], "\u030C": ["-0.1,-0.19 0,-0.09", "0,-0.09 0.1,-0.19"], "\u0303": ["~-0.12,-0.12 -0.04,-0.18 0.04,-0.12 0.12,-0.18"], "\u0306": ["~-0.1,-0.19 0,-0.1 0.1,-0.19"], "\u0304": ["-0.1,-0.14 0.1,-0.14"],
+    "\u030B": ["0,-0.2 -0.08,-0.1", "0.13,-0.2 0.05,-0.1"], "\u0328": ["~0.12,1 0.05,1.09 0.16,1.14"], "\u0327": ["~0.02,1.02 0.06,1.09 -0.05,1.14"] };
+  const SCRAWL_W = 0.135; // a stroke's thickness (of the letters' height)
+  // (a number 0-1 for letter j, its n-th property, the same each time for the same seed)
+  const jitOf = seed => (j, n) => { const v = Math.sin(seed * 0.0131 + j * 127.1 + n * 311.7) * 43758.5453; return v - Math.floor(v); };
+  // A stroke's points: straight ones as they are, curves through them (Catmull-Rom).
+  const strokePts = (s, f) => {
+    const kind = s[0] === "~" || s[0] === "o" ? s[0] : "", q = (kind ? s.slice(1) : s).split(" ").map(v => f(...v.split(",").map(Number)));
+    if (!kind) return { pts: q, closed: false };
+    const n = q.length, closed = kind === "o", at = i => closed ? q[(i + n) % n] : q[Math.max(0, Math.min(n - 1, i))], pts = [];
+    for (let i = 0; i < (closed ? n : n - 1); i++) for (let k = 0; k < 7; k++) {
+      const [a, b, c, d] = [at(i - 1), at(i), at(i + 1), at(i + 2)], t = k / 7;
+      pts.push([0, 1].map(j => 0.5 * (2 * b[j] + (c[j] - a[j]) * t + (2 * a[j] - 5 * b[j] + 4 * c[j] - d[j]) * t * t + (3 * b[j] - a[j] - 3 * c[j] + d[j]) * t * t * t)));
+    }
+    pts.push(closed ? pts[0] : q[n - 1]);
+    return { pts, closed };
+  };
+  // The word's letters, laid out (in heights, the word's middle at 0,0). Letters it has none for (Cyrillic, Japanese...),
+  // or a font the text area sets: the whole word in that font instead (word: its text; joined letters stay joined).
+  function scrawlWord(text, font, own) {
+    const parts = [];
+    for (const c of text.toLocaleUpperCase().replace(/[’‘`´]/g, "'").replace(/[–—]/g, "-")) {
+      const d = SCRAWL[c] ? [c] : [...c.normalize("NFD")];
+      if (own || !SCRAWL[d[0]] || d.slice(1).some(m => !SCRAWL_ACC[m])) { parts.length = 0; break; }
+      parts.push({ g: SCRAWL[d[0]], acc: d.slice(1).flatMap(m => SCRAWL_ACC[m]) });
+    }
+    if (!parts.length) {
+      const c = (scrawlWord.cv ||= document.createElement("canvas")).getContext("2d");
+      c.font = `bold 100px ${font}`;
+      return { word: text, font, w: c.measureText(text).width / 100 * 1.25 * 0.86 };
+    }
+    const gap = 0.09;
+    let x = 0;
+    for (const p of parts) { p.x = x; p.w = p.g[0] > 0.3 ? p.g[0] * 0.86 : p.g[0]; x += p.w + gap; }
+    const w = x - gap;
+    for (const p of parts) p.x -= w / 2;
+    return { parts, w };
+  }
+  // (drawn apart, then put on the wallpaper in one go, so the see-through cut-out has no seams; one pair for all words)
+  const scrawlCv = {};
+  // A splash of paint for a word `w` letters' heights wide: a big blot off its middle, a smaller one, and drops round
+  // them. [[x, y, radius, [points round it at about 1]]]
+  function splashOf(w, seed) {
+    const r = jitOf(seed + 5), side = r(1, 1) < 0.5 ? -1 : 1, reach = Math.min(0.75, 0.3 + w * 0.14), cx = side * w * (0.1 + 0.16 * r(1, 2)), cy = (r(1, 3) - 0.3) * 0.3;
+    const blot = (k, n) => Array.from({ length: n }, (_, i) => { const q = i % 2 ? 0.72 + 0.2 * r(k, i) : 0.95 + 0.4 * r(k, i), g = (i + 0.35 * r(k, i + 40)) / n * Math.PI * 2; return [Math.cos(g) * q, Math.sin(g) * q]; });
+    const out = [[cx, cy, reach, blot(2, 18)], [cx + side * reach * 1.25, cy - 0.2, reach * 0.3, blot(3, 10)]];
+    for (let i = 0; i < 9; i++) { const g = r(4, i) * Math.PI * 2, d = reach * (1.25 + 0.75 * r(5, i)); out.push([cx + Math.cos(g) * d * 1.3, cy + Math.sin(g) * d, 0.02 + 0.05 * r(6, i), blot(7 + i, 8)]); }
+    return out;
+  }
+  styles.scrawl = {
+    kind: "word", energy: "loud", slow: 240, font: SCRAWL_FONT, weight: "bold", beatHollow: false, ownShadow: true,
+    layout(L) {
+      const out = soloLayout(L);
+      // big: every word about as wide as the area allows, as Giant (words show alone, so a short one mustn't shrink the rest)
+      for (const it of out.items) {
+        const g = it.glyphs = scrawlWord(it.text, L.ownFont ? L.family : SCRAWL_FONT, L.ownFont);
+        it.lean = (L.rnd() < 0.75 ? -1 : 1) * (0.1 + L.rnd() * 0.12); it.seed = Math.floor(L.rnd() * 1e6);
+        it.px = Math.min(L.base * 5, L.W * 0.86 / (g.w + 0.4), L.H * 0.6); // the letters' height
+        // A big moment: paint thrown over part of one word of a chorus' block, the one shouted, else the hook's, else at
+        // the song's last chorus its longest.
+        const mk = L.marks[it.word] || {}, chorus = L.role === "chorus" || L.role === "peak";
+        it.big = !chorus || mk.aside ? 0 : mk.bang ? 300 : mk.hook ? 200 + it.text.length : L.role === "peak" && it.text.length > 3 ? it.text.length : 0;
+        const r = g.w / 2 + 0.08 + Math.abs(it.lean) * 0.5;
+        it.letterBox = [-r, -0.6 - (g.parts?.some(p => p.acc.length) ? 0.14 : 0), r, 0.6];
+      }
+      const top = out.items.reduce((a, b) => (b.big > a.big ? b : a), { big: 0 });
+      if (top.big) top.splash = splashOf(top.glyphs.w, top.seed);
+      return out;
+    },
+    animate(it, ms, st) {
+      if (ms < it.t || ms >= it.end) return null;
+      const f = forceOf(st), age = ms - it.t, slam = 1 - easeOut(age / (220 - 80 * f));
+      const exit = clamp01(1 - (it.end - ms) / Math.min(110, (it.end - it.t) * 0.25));
+      return { now: ms, sc: (1 + 0.12 * slam * slam * f) * (1 - 0.1 * exit), alpha: Math.min(1, age / 40) * (1 - exit),
+        rot: -slam * 3 * DEG * f, jolt: 0, pad: -it.px * 0.16 }; // (letterBox has its edge in it already: less of the engine's room for a glow)
+    },
+    paint(ctx, it, a, color, st) {
+      if (lettersPass(ctx)) return; // (its letters aren't a font's; its glow and ghost are drawn below)
+      const h = it.px, g = it.glyphs, T = SCRAWL_W, boil = Math.floor((a.now ?? it.t) / 83), still = jitOf(it.seed), jit = jitOf(it.seed + boil * 7919);
+      const shake = 1 + 2.5 * (a.jolt || 0), m = ctx.getTransform(), sc = Math.min(2.5, Math.hypot(m.a, m.b, m.c, m.d) / Math.SQRT2) * h;
+      const W2 = g.w / 2 + 0.35, H2 = 0.86, cw = Math.max(1, Math.ceil(2 * W2 * sc)), ch = Math.max(1, Math.ceil(2 * H2 * sc));
+      const open = k => {
+        const cv = scrawlCv[k] ||= document.createElement("canvas"), c = cv.getContext("2d");
+        if (cv.width < cw || cv.height < ch) { cv.width = Math.max(cv.width, cw); cv.height = Math.max(cv.height, ch); }
+        c.setTransform(1, 0, 0, 1, 0, 0); c.globalCompositeOperation = "source-over"; c.clearRect(0, 0, cw + 1, ch + 1);
+        c.setTransform(sc, 0, 0, sc, W2 * sc, H2 * sc); c.transform(1, 0, -it.lean, 1, 0, 0);
+        c.lineJoin = "round"; c.lineCap = "round"; c.setLineDash([]);
+        return c;
+      };
+      // Each stroke as a shape (thicker at one end, its ends cut a little askew) and its middle line, wobbling.
+      const shapes = [], lines = [];
+      (g.parts || []).forEach((p, i) => {
+        const ang = ((still(i, 4) - 0.5) * 7 + (jit(i, 5) - 0.5) * 1.6 * shake) * DEG, cs = Math.cos(ang), sn = Math.sin(ang), tall = 1 + (still(i, 6) - 0.5) * 0.14;
+        const mx = p.x + p.w / 2 + (jit(i, 1) - 0.5) * 0.008 * shake, my = (still(i, 2) - 0.5) * 0.07 + (jit(i, 3) - 0.5) * 0.01 * shake;
+        const put = (x, y) => { y *= tall; return [mx + x * cs - y * sn, my + x * sn + y * cs]; };
+        const mids = p.g.slice(1).map(s => strokePts(s, (x, y) => put((x - 0.5) * (p.w - T), (y - 0.5) * (1 - T))).pts);
+        const meets = (v, k) => mids.some((q, j) => j !== k && q.some((b, n) => {
+          if (!n) return false;
+          const a = q[n - 1], ux = b[0] - a[0], uy = b[1] - a[1], r = clamp01(((v[0] - a[0]) * ux + (v[1] - a[1]) * uy) / (ux * ux + uy * uy || 1));
+          return Math.hypot(v[0] - a[0] - ux * r, v[1] - a[1] - uy * r) < 0.05;
+        }));
+        const add = (s, f, t, k) => {
+          const { pts, closed } = strokePts(s, f), n = pts.length, last = n - 1, d = (u, v) => { const l = Math.hypot(v[0] - u[0], v[1] - u[1]) || 1; return [(v[0] - u[0]) / l, (v[1] - u[1]) / l]; };
+          const q = pts.map((v, j) => [v[0] + (jit(i * 9 + k, 20 + j) - 0.5) * 0.007 * shake, v[1] + (jit(i * 9 + k, 60 + j) - 0.5) * 0.007 * shake]);
+          if (closed) q[last] = q[0];
+          const t0 = t * (0.94 + still(i * 9 + k, 11) * 0.28), t1 = t * (0.78 + still(i * 9 + k, 12) * 0.3), L = [], R = [];
+          q.forEach((v, j) => {
+            const [dx, dy] = d(q[j ? j - 1 : closed ? last - 1 : 0], q[j < last ? j + 1 : closed ? 1 : last]), w = (closed ? (t0 + t1) / 2 : t0 + (t1 - t0) * j / last) / 2;
+            // (an open stroke goes on half its thickness past its ends, cut askew)
+            // (hardly, where it meets another: only an upright goes to the corner)
+            const e = closed || (j && j < last) ? 0 : (j ? 1 : -1) * (Math.abs(dx) > 0.35 && meets(v, k) ? t * 0.08 : t / 2), sk = e ? (still(i * 9 + k, 13 + (j ? 1 : 0)) - 0.5) * Math.abs(e) : 0;
+            L.push([v[0] + dx * (e + sk) - dy * w, v[1] + dy * (e + sk) + dx * w]); R.push([v[0] + dx * (e - sk) + dy * w, v[1] + dy * (e - sk) - dx * w]);
+          });
+          const s2 = new Path2D(), path = (pp, z) => { pp.forEach((v, j) => j ? s2.lineTo(...v) : s2.moveTo(...v)); if (z) s2.closePath(); };
+          if (closed) { path(L, true); path(R.reverse(), true); } else path([...L, ...R.reverse()], true);
+          shapes.push(s2);
+          const len = q.reduce((sum, v, j) => sum + (j ? Math.hypot(v[0] - q[j - 1][0], v[1] - q[j - 1][1]) : 0), 0);
+          if (len > 0.3 && t === T) { const c = new Path2D(), cut = n > 2 ? 2 : 0; q.slice(cut, n - cut).forEach((v, j) => j ? c.lineTo(...v) : c.moveTo(...v)); lines.push({ c, id: i * 9 + k }); }
+        };
+        p.g.slice(1).forEach((s, k) => add(s, (x, y) => put((x - 0.5) * (p.w - T), (y - 0.5) * (1 - T)), T, k));
+        p.acc.forEach((s, k) => add(s, (x, y) => put(x, y - 0.5), T * 0.72, 5 + k));
+      });
+      // what is drawn of the letters: their shapes, or the word in a font
+      const all = (c, fill, line) => {
+        if (g.word != null) {
+          c.save(); c.font = `bold 1.25px ${g.font}`; c.textAlign = "center"; c.textBaseline = "middle"; c.scale(0.86, 1);
+          if (line) c.strokeText(g.word, 0, 0); if (fill) c.fillText(g.word, 0, 0); c.restore();
+        } else for (const s of shapes) { if (line) c.stroke(s); if (fill) c.fill(s); }
+      };
+      // the cut-out: white, a keyword's going a little to its colour at the bottom; the edge all round pure white
+      const own = isHex(color) ? color : WHITE, low = a.plain ? "#ECEEF2" : mixHex(own, WHITE, 0.5), edge = 0.11;
+      const s = open("sheet"), gr = (u, v) => { const x = s.createLinearGradient(0, -0.5, 0, 0.55); x.addColorStop(0, u); x.addColorStop(0.35, mixHex(u, v, 0.25)); x.addColorStop(1, v); return x; };
+      s.save(); s.translate(-0.018, 0.012);
+      s.fillStyle = s.strokeStyle = WHITE; s.lineWidth = edge; all(s, true, true); s.restore();
+      s.fillStyle = gr(WHITE, low); all(s, true, false);
+      if (it.splash) { // (only on the letters, under the ink; it opens as it hits, and jumps with a beat)
+        const e = easeOut(((a.now ?? it.t) - it.t - 50) / 240) * (1 + 0.12 * (a.jolt || 0));
+        s.globalCompositeOperation = "source-atop";
+        s.fillStyle = a.plain && isHex(st.colors.accent) ? st.colors.accent : own;
+        if (e > 0) for (const [x, y, r, pts] of it.splash) {
+          s.beginPath();
+          for (let i = 0; i < pts.length; i++) { const [u, v] = [pts[i], pts[(i + 1) % pts.length]]; const X = (x + (u[0] + v[0]) / 2 * r * e), Y = (y + (u[1] + v[1]) / 2 * r * e); i ? s.quadraticCurveTo(x + u[0] * r * e, y + u[1] * r * e, X, Y) : s.moveTo(X, Y); }
+          s.closePath(); s.fill();
+        }
+      }
+      // the ink: round the letters (their insides taken out again), then the broken line down each stroke
+      const c = open("ink");
+      c.strokeStyle = SCRAWL_INK; c.lineWidth = 0.034; all(c, false, true);
+      c.globalCompositeOperation = "destination-out"; c.fillStyle = "#000"; all(c, true, false);
+      c.globalCompositeOperation = "source-over"; c.lineWidth = 0.013; c.lineCap = "butt";
+      for (const { c: l, id } of lines) { c.setLineDash([0.1 + still(id, 14) * 0.1, 0.025, 0.02, 0.025, 0.05, 0.03]); c.lineDashOffset = still(id, 15) * 0.3 + jit(id, 16) * 0.01; c.stroke(l); }
+      const put = cv => ctx.drawImage(cv, 0, 0, cw, ch, -W2 * h, -H2 * h, 2 * W2 * h, 2 * H2 * h), al = ctx.globalAlpha;
+      ctx.save();
+      if (a.glowShadow && isHex(a.glowShadow.full)) { ctx.shadowColor = mixHex(a.glowShadow.full, WHITE, 0.35) + "99"; ctx.shadowBlur = Math.min(a.glowShadow.blur * 0.55, h * 0.16); ctx.shadowOffsetY = 0; } // (soft and close: a wide one is a blob behind letters this big; without a glow, the engine's dark shadow)
+      if (a.ghost) { ctx.save(); ctx.globalAlpha = al * 0.45; for (const dx of [-a.ghost, a.ghost]) { ctx.save(); ctx.translate(dx, 0); put(scrawlCv.sheet); ctx.restore(); } ctx.restore(); }
+      ctx.globalAlpha = al * 0.9; put(scrawlCv.sheet);
+      ctx.shadowColor = "transparent"; ctx.globalAlpha = al; put(scrawlCv.ink);
+      ctx.restore();
+    },
+  };
+
   const STEPS = ["density", "dynamics", "pulse", "steady"];
   // The visual record's version. 2: spread over the range real songs measured (on five, played in full: under 1 in 4
   // hits read as bass, 2 to 4 hits a second, sustained sound in 56-81% of the frames, so in v1 every song was dense
@@ -2123,14 +2312,14 @@
   // These preferences choose between movements that already have a reason to happen. The first
   // two numbers are ceilings for ordinary beats and major moments. The third adjusts held words.
   const PERSONALITIES = {
-    impact:    [1, 1, 1.05, "slam", 0, "giant afterburn oneword split headline kinetic western manga slash elastic soundwave"],
+    impact:    [1, 1, 1.05, "slam", 0, "giant afterburn oneword split headline kinetic western manga slash elastic soundwave scrawl"],
     electric:  [0.87, 0.9, 0.96, "snap", 2, "neon mosaic split wide negative glitch vertical slash tunnel vhs soundwave"],
-    raw:       [0.82, 0.96, 1.04, "press", 2, "shatter drip glitch western headline marker manga slash vhs"],
+    raw:       [0.82, 0.96, 1.04, "press", 2, "shatter drip glitch western headline marker manga slash vhs scrawl ransom chalk"],
     cinematic: [0.42, 0.94, 1.08, "fade", 1, "cinema wide stacked magnet tracking negative giant tunnel stardust credits parallax"],
     dream:     [0.32, 0.48, 0.94, "drift", 1, "orbit tracking wide magnet neon cinema outline stardust parallax"],
     flow:      [0.7, 0.8, 0.9, "snap", 1, "kinetic headline classic karaoke mosaic spread side typewriter tunnel gravity parallax soundwave"],
-    playful:   [0.88, 0.86, 1, "bounce", 2, "sticker ribbon mosaic echo spread kinetic vertical gravity manga elastic"],
-    intimate:  [0.22, 0.38, 1.06, "fade", 1, "marker typewriter tracking karaoke cinema outline classic stardust credits"],
+    playful:   [0.88, 0.86, 1, "bounce", 2, "sticker ribbon mosaic echo spread kinetic vertical gravity manga elastic ransom"],
+    intimate:  [0.22, 0.38, 1.06, "fade", 1, "marker typewriter tracking karaoke cinema outline classic stardust credits chalk"],
   };
   let preferences = { mode: "auto", learning: true, influence: 70 }, visualVersion = 0, learningVersion = 0;
   let currentVisual = null, recording = null;
@@ -2895,6 +3084,13 @@
       s: () => [line(ovalPts(0, -8, 26, 34), { fill: true }), line([[0, 26], [0, 46]]), line([[-12, -26], [-18, -12]], { w: 0.7 }), line([[-6, -32], [-9, -26]], { w: 0.6 })],
       idle: ms => ({ rot: 0.06 * Math.sin(ms / 700) }),
     },
+    pin: {
+      s: () => [curve([[0, 46], [-12, 22], [-28, 0], [-28, -18], [-16, -40], [0, -44], [16, -40], [28, -18], [28, 0], [12, 22], [0, 46]], { fill: true }), line(ovalPts(0, -16, 9, 9), { w: 0.9 })],
+      idle: ms => ({ dy: -4 * Math.abs(Math.sin(ms / 500)) }),
+    },
+    road: {
+      s: () => [line([[-46, 44], [-8, -40]]), line([[46, 44], [8, -40]]), line([[0, 40], [0, 26]], { w: 0.9 }), line([[0, 12], [0, 2]], { w: 0.8 }), line([[0, -10], [0, -16]], { w: 0.7 }), line([[0, -26], [0, -29]], { w: 0.6 })],
+    },
     up: { s: () => [line([[0, 42], [0, -40]]), line(headPts(0, -42, -Math.PI / 2, 22))], idle: ms => ({ dy: -6 * Math.abs(Math.sin(ms / 300)) }) },
     down: { s: () => [line([[0, -42], [0, 40]]), line(headPts(0, 42, Math.PI / 2, 22))], idle: ms => ({ dy: 6 * Math.abs(Math.sin(ms / 300)) }) },
     back: {
@@ -2948,6 +3144,7 @@
     camera: "camera*, photo, photos, photograph*, picture, pictures, zdjęci*, aparat*, fotk*, fotograf*",
     train: "train, trains, station, pociąg*",
     city: "city, cities, town, downtown, streets, miast*, mieście, ulic*",
+    road: "road, roads, highway*, freeway*, journey, travel*, trip, roadtrip, miles, droga, drogą, drogi, drodze, drogę, podróż*, autostrad*, szos*",
     mirror: "mirror*, reflection*, lustr*, odbici*",
     up: "up, rise, rising, high, higher, above, wysoko, wyżej",
     down: "down, fall, falling, fell, low, lower, below, spadam, spadać, spada*, nisko, upad*",
@@ -2977,6 +3174,17 @@
   const PL_MONTHS = ["STYCZEŃ STYCZNIA STYCZNIU", "LUTY LUTEGO LUTYM", "MARZEC MARCA MARCU", "KWIECIEŃ KWIETNIA KWIETNIU", "MAJ MAJA MAJU",
     "CZERWIEC CZERWCA CZERWCU", "LIPIEC LIPCA LIPCU", "SIERPIEŃ SIERPNIA SIERPNIU", "WRZESIEŃ WRZEŚNIA WRZEŚNIU", "PAŹDZIERNIK PAŹDZIERNIKA PAŹDZIERNIKU",
     "LISTOPAD LISTOPADA LISTOPADZIE", "GRUDZIEŃ GRUDNIA GRUDNIU"].map(x => x.split(" "));
+  // Places, for a pin (Map's route ends at it): one word, or two ("new york"); "LA" and the like are left out (la la la).
+  const PLACES = new Map(["Paris", "London", "Tokyo", "Berlin", "Rome", "Madrid", "Barcelona", "Amsterdam", "Prague", "Vienna", "Moscow", "Dubai",
+    "Seoul", "Bali", "Ibiza", "Miami", "Vegas", "Hollywood", "California", "Texas", "Brooklyn", "Manhattan", "Chicago", "Atlanta", "Detroit",
+    "Houston", "Memphis", "Nashville", "Hawaii", "Mexico", "Tokio", "Rio", "Warszawa", "Kraków", "Gdańsk", "Wrocław", "Poznań", "Łódź", "Sopot",
+    "Zakopane", "Polska", "Ameryka", "America", "Italy", "Spain", "France", "Londyn", "Paryż", "Paryżu", "Berlinie", "Londynie", "Warszawie",
+    "Warszawy", "Krakowie", "Krakowa", "Gdańsku", "Wrocławiu", "Poznaniu", "Łodzi", "Sopocie", "Polsce", "Ameryce", "Wiedeń", "Wiedniu", "Rzym", "Rzymie"]
+    .map(x => [norm(x), x]));
+  const PLACES2 = new Map(["New York", "Los Angeles", "Las Vegas", "San Francisco", "New Orleans", "Rio de"].map(x => [x.split(" ").map(norm).join(" "), x === "Rio de" ? "Rio" : x]));
+  // a place's name as written on the map: the city itself ("w Warszawie" -> Warszawa)
+  const PLACE_AS = { PARYŻU: "Paryż", BERLINIE: "Berlin", LONDYNIE: "Londyn", WARSZAWIE: "Warszawa", WARSZAWY: "Warszawa", KRAKOWIE: "Kraków", KRAKOWA: "Kraków",
+    GDAŃSKU: "Gdańsk", WROCŁAWIU: "Wrocław", POZNANIU: "Poznań", ŁODZI: "Łódź", SOPOCIE: "Sopot", POLSCE: "Polska", AMERYCE: "Ameryka", WIEDNIU: "Wiedeń", RZYMIE: "Rzym" };
   function timeAt(N, toks, i) {
     const w = N[i], nx = N[i + 1] || "";
     if (w === "MIDNIGHT") return { h: 12, m: 0, label: "12:00", night: true };
@@ -3010,6 +3218,8 @@
       if (w.startsWith("WEEKEND")) return out.push({ i, kind: "cal", days: [5, 6], label: "WEEKEND", night, prio: 3 });
       const mo = w ? MONTHS.indexOf(w) : -1;
       if (mo >= 0) return out.push({ i, kind: "cal", days: [], label: MONTHS[mo], night, prio: 3 });
+      const two = !toks[i].brk && PLACES2.get(w + " " + (N[i + 1] || ""));
+      if (two || PLACES.has(w)) return out.push({ i, kind: "pin", label: two || PLACE_AS[w] || PLACES.get(w), prio: 2 });
       const tm = timeAt(N, toks, i);
       if (tm) return out.push({ i, kind: "clock", ...tm, night: tm.night || night, prio: 3 });
       const k = doodleOf(w);
@@ -3299,6 +3509,548 @@
     },
   };
 
+  // Weather: the line plain and clear, and the weather its words bring over the whole area: rain falling when it
+  // sings of rain, snow drifting, embers rising from a fire, hearts floating up for love, stars coming out at night,
+  // the sun's rays, petals, coins, notes, birds crossing... coming in as the word is sung and gone with the block.
+  // A guest, for a block with weather to bring (`draws`), like Rebus.
+  const SKY = {
+    rain: "rain", tear: "drizzle", bolt: "storm", snow: "snow", flame: "embers", heart: "hearts", star: "stars", moon: "night", sun: "sun",
+    sparkles: "glitter", diamond: "glitter", flower: "petals", coin: "coins", note: "notes", bird: "birds", butterfly: "butterflies", wave: "bubbles",
+    dream: "clouds", zzz: "zzz",
+  };
+  const SKY_COLOR = { rain: "#9EC9FF", drizzle: "#9EC9FF", storm: "#B8C8FF", snow: "#FFFFFF", embers: "#FFA046", hearts: "#FF6B9A", stars: "#FFF6D8",
+    night: "#FFF6D8", sun: "#FFD36E", glitter: "#FFF1B8", petals: "#FFA8C8", coins: "#FFD24A", notes: "#FFFFFF", birds: "#FFFFFF", butterflies: "#FFC3F0",
+    bubbles: "#AEE6FF", clouds: "#FFFFFF", zzz: "#D6D2FF" };
+  const fract = v => v - Math.floor(v);
+  // (a number 0-1 for particle j, its n-th property: the same every frame, so a moment drawn again looks the same)
+  const rnd01 = (seed, j, n) => fract(Math.sin(seed * 0.0131 + j * 127.1 + n * 311.7) * 43758.5453);
+  function drawSky(ctx, sky, W, H, ms, k, seed) {
+    const col = SKY_COLOR[sky] || WHITE, u = Math.max(Math.min(W, H) / 28, Math.hypot(W, H) / 95), h = (j, n) => rnd01(seed, j, n);
+    // how many of them show: they come in one by one as k grows
+    const on = j => clamp01((k - h(j, 9) * 0.6) / 0.4);
+    ctx.save();
+    ctx.lineCap = ctx.lineJoin = "round"; ctx.strokeStyle = ctx.fillStyle = col; ctx.shadowColor = col;
+    const g0 = ctx.globalAlpha;
+    const each = (n, f) => { for (let j = 0; j < n; j++) { const a = on(j); if (a <= 0) continue; ctx.globalAlpha = g0 * a; f(j); } };
+    // falling (v: area heights a second), with a sway; rising when v < 0
+    const fall = (j, v, sway = 0, m = 0.1) => {
+      const span = H * (1 + 2 * m), y = ((h(j, 2) * span + ms / 1000 * v * H * (0.7 + 0.6 * h(j, 3))) % span + span) % span - H * m;
+      const x = (h(j, 1) * W * 1.1 - W * 0.05) + sway * u * Math.sin(ms / (700 + 500 * h(j, 4)) + j);
+      return v < 0 ? [x, H - y] : [x, y];
+    };
+    switch (sky) {
+      case "rain": case "drizzle": case "storm": {
+        const n = sky === "drizzle" ? 26 : sky === "storm" ? 80 : 60, len = u * (sky === "drizzle" ? 0.9 : 1.6);
+        ctx.lineWidth = u * 0.09;
+        each(n, j => {
+          const [x0, y] = fall(j, sky === "drizzle" ? 0.55 : 1.4), x = ((x0 - y * 0.22) % W + W) % W;
+          ctx.globalAlpha *= 0.5 + 0.35 * h(j, 5);
+          ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - len * 0.22, y + len); ctx.stroke();
+        });
+        if (sky === "storm") {
+          // lightning now and then: the area flashes and a bolt cracks down
+          const T = 3400, n0 = Math.floor((ms + seed % T) / T), t = (ms + seed % T) % T;
+          if (t < 260) {
+            ctx.globalAlpha = g0 * k * 0.22 * (1 - t / 260); ctx.fillStyle = "#DDE6FF"; ctx.fillRect(0, 0, W, H);
+            ctx.globalAlpha = g0 * k * (1 - t / 260); ctx.strokeStyle = WHITE; ctx.lineWidth = u * 0.22; ctx.shadowBlur = u * 1.5;
+            let x = W * (0.2 + 0.6 * rnd01(seed, n0, 7)), y = 0;
+            ctx.beginPath(); ctx.moveTo(x, y);
+            for (let s = 1; s <= 7; s++) { x += (rnd01(seed, n0 * 9 + s, 8) - 0.5) * u * 4; y = H * 0.65 * s / 7; ctx.lineTo(x, y); }
+            ctx.stroke();
+          }
+        }
+        break;
+      }
+      case "snow":
+        each(55, j => {
+          const [x, y] = fall(j, 0.09, 1.6), r = u * (0.12 + 0.24 * h(j, 5));
+          ctx.globalAlpha *= 0.65 + 0.35 * h(j, 6); ctx.shadowBlur = u * 0.4;
+          if (r < u * 0.22) { ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fill(); return; }
+          ctx.lineWidth = u * 0.05;
+          const a0 = ms / 3000 + j;
+          for (let q = 0; q < 3; q++) { const a = a0 + q * Math.PI / 3; ctx.beginPath(); ctx.moveTo(x - r * 1.6 * Math.cos(a), y - r * 1.6 * Math.sin(a)); ctx.lineTo(x + r * 1.6 * Math.cos(a), y + r * 1.6 * Math.sin(a)); ctx.stroke(); }
+        });
+        break;
+      case "embers":
+        ctx.shadowBlur = u * 0.8;
+        each(55, j => {
+          const [x, y] = fall(j, -0.22, 1.2, 0.02), hi = 1 - y / H;
+          ctx.globalAlpha *= clamp01(1.3 - hi * 1.2) * (0.7 + 0.3 * Math.sin(ms / 90 + j * 3));
+          ctx.fillStyle = ctx.shadowColor = hi > 0.5 ? "#FF5E3A" : col;
+          ctx.beginPath(); ctx.arc(x, y, u * (0.1 + 0.14 * h(j, 5)), 0, TAU); ctx.fill();
+        });
+        break;
+      case "hearts": case "notes": case "zzz": case "bubbles":
+        each(sky === "bubbles" ? 30 : 16, j => {
+          const [x, y] = fall(j, sky === "bubbles" ? -0.12 : -0.08, 1.4, 0.08), r = u * (sky === "bubbles" ? 0.4 + 0.4 * h(j, 5) : 0.55 + 0.45 * h(j, 5));
+          ctx.globalAlpha *= 0.6 + 0.3 * h(j, 6);
+          ctx.save(); ctx.translate(x, y); ctx.rotate(0.3 * Math.sin(ms / 800 + j));
+          if (sky === "hearts") { ctx.scale(r / 44, r / 44); ctx.beginPath(); HEART.forEach(([px, py], i) => i ? ctx.lineTo(px, py) : ctx.moveTo(px, py)); ctx.globalAlpha *= 0.6; ctx.fill(); ctx.globalAlpha /= 0.6; ctx.lineWidth = 4; ctx.stroke(); }
+          else if (sky === "bubbles") { ctx.lineWidth = u * 0.05; ctx.beginPath(); ctx.arc(0, 0, r * 0.5, 0, TAU); ctx.stroke(); ctx.beginPath(); ctx.arc(-r * 0.18, -r * 0.18, r * 0.1, 0, TAU); ctx.fill(); }
+          else { ctx.font = `bold ${Math.round(r * 2.6)}px ${sky === "zzz" ? HAND : UI}`; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(sky === "zzz" ? "z" : j % 2 ? "♪" : "♫", 0, 0); }
+          ctx.restore();
+        });
+        break;
+      case "stars": case "night": case "glitter": {
+        const n = sky === "glitter" ? 34 : 48;
+        each(n, j => {
+          const x = h(j, 1) * W, y = h(j, 2) * H * (sky === "glitter" ? 1 : 0.85), life = 2600 + 2000 * h(j, 3), t = (ms + h(j, 4) * life) % life;
+          const tw = sky === "glitter" ? Math.sin(Math.PI * t / life) : 0.55 + 0.45 * Math.sin(ms / (300 + 400 * h(j, 5)) + j);
+          ctx.globalAlpha *= tw * (0.55 + 0.45 * h(j, 6));
+          const r = u * (0.06 + 0.13 * h(j, 7)) * (sky === "glitter" ? 2.2 : 1);
+          ctx.shadowBlur = r * 4;
+          if (r > u * 0.13) { ctx.beginPath(); sparklePts(x, y, r * 2.2).forEach(([px, py], i) => i ? ctx.lineTo(px, py) : ctx.moveTo(px, py)); ctx.fill(); }
+          else { ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fill(); }
+        });
+        if (sky === "night") {
+          // a shooting star now and then
+          const T = 5200, n0 = Math.floor((ms + seed % T) / T), t = (ms + seed % T) % T;
+          if (t < 900) {
+            const p = t / 900, x0 = W * (0.15 + 0.5 * rnd01(seed, n0, 3)), y0 = H * 0.1 * (1 + rnd01(seed, n0, 4)), dx = W * 0.35, dy = H * 0.25;
+            const x = x0 + dx * p, y = y0 + dy * p, grd = ctx.createLinearGradient(x - dx * 0.25, y - dy * 0.25, x, y);
+            grd.addColorStop(0, "rgba(255,255,255,0)"); grd.addColorStop(1, col);
+            ctx.globalAlpha = g0 * k * Math.sin(Math.PI * p); ctx.strokeStyle = grd; ctx.lineWidth = u * 0.1; ctx.shadowBlur = u * 0.6;
+            ctx.beginPath(); ctx.moveTo(x - dx * 0.25, y - dy * 0.25); ctx.lineTo(x, y); ctx.stroke();
+          }
+        }
+        break;
+      }
+      case "sun": {
+        // rays turning slowly from a top corner, and a warm glow; dust in the light
+        const cx = seed % 2 ? W * 0.92 : W * 0.08, cy = -H * 0.08, R = Math.hypot(W, H);
+        const grd = ctx.createRadialGradient(cx, cy, 0, cx, cy, R * 0.6);
+        grd.addColorStop(0, "rgba(255,214,120,0.35)"); grd.addColorStop(1, "rgba(255,214,120,0)");
+        ctx.globalAlpha = g0 * k; ctx.fillStyle = grd; ctx.fillRect(0, 0, W, H);
+        ctx.fillStyle = col;
+        for (let q = 0; q < 9; q++) {
+          const a = Math.PI / 2 + (q - 4) * 0.2 + 0.05 * Math.sin(ms / 3000 + q) + (seed % 2 ? 0.25 : -0.25);
+          ctx.globalAlpha = g0 * k * (0.06 + 0.04 * Math.sin(ms / 900 + q * 2));
+          ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + R * Math.cos(a - 0.04), cy + R * Math.sin(a - 0.04)); ctx.lineTo(cx + R * Math.cos(a + 0.04), cy + R * Math.sin(a + 0.04)); ctx.fill();
+        }
+        each(24, j => { const [x, y] = fall(j, 0.03, 2.5); ctx.globalAlpha *= 0.3 + 0.3 * Math.sin(ms / 500 + j); ctx.beginPath(); ctx.arc(x, y, u * 0.06, 0, TAU); ctx.fill(); });
+        break;
+      }
+      case "petals": case "coins":
+        each(sky === "coins" ? 20 : 26, j => {
+          const [x, y] = fall(j, sky === "coins" ? 0.35 : 0.12, sky === "coins" ? 0.3 : 2), r = u * (0.4 + 0.25 * h(j, 5)), spin = Math.cos(ms / (300 + 300 * h(j, 6)) + j);
+          ctx.globalAlpha *= 0.7 + 0.3 * h(j, 7);
+          ctx.save(); ctx.translate(x, y); ctx.rotate(sky === "coins" ? 0 : ms / 1400 + j);
+          ctx.scale(Math.max(0.12, Math.abs(spin)), 1);
+          ctx.beginPath();
+          if (sky === "coins") { ctx.arc(0, 0, r, 0, TAU); ctx.fill(); ctx.globalAlpha *= 0.6; ctx.strokeStyle = "#B8860B"; ctx.lineWidth = r * 0.18; ctx.beginPath(); ctx.arc(0, 0, r * 0.62, 0, TAU); ctx.stroke(); }
+          else { ctx.ellipse(0, 0, r * 0.55, r, 0, 0, TAU); ctx.fill(); }
+          ctx.restore();
+        });
+        break;
+      case "birds": case "butterflies":
+        each(sky === "birds" ? 6 : 7, j => {
+          const v = sky === "birds" ? 0.09 : 0.05, span = W * 1.3, x = ((h(j, 1) * span + ms / 1000 * v * W * (0.8 + 0.4 * h(j, 2))) % span) - W * 0.15;
+          const y = H * (0.1 + 0.55 * h(j, 3)) + u * 1.2 * Math.sin(ms / (900 + 400 * h(j, 4)) + j), r = u * (1 + 0.6 * h(j, 5)), flap = Math.sin(ms / (sky === "birds" ? 130 : 90) + j * 2);
+          ctx.globalAlpha *= 0.8;
+          ctx.save(); ctx.translate(x, y);
+          if (sky === "birds") { ctx.lineWidth = u * 0.13; ctx.beginPath(); ctx.moveTo(-r, -r * 0.4 * flap); ctx.quadraticCurveTo(-r * 0.4, -r * 0.5 * flap - r * 0.2, 0, 0); ctx.quadraticCurveTo(r * 0.4, -r * 0.5 * flap - r * 0.2, r, -r * 0.4 * flap); ctx.stroke(); }
+          else { ctx.scale(0.25 + 0.75 * Math.abs(flap), 1); ctx.beginPath(); ctx.ellipse(-r * 0.45, -r * 0.2, r * 0.45, r * 0.35, -0.5, 0, TAU); ctx.ellipse(r * 0.45, -r * 0.2, r * 0.45, r * 0.35, 0.5, 0, TAU); ctx.fill(); }
+          ctx.restore();
+        });
+        break;
+      case "clouds":
+        each(5, j => {
+          const span = W * 1.6, x = ((h(j, 1) * span + ms / 1000 * W * 0.02 * (0.6 + 0.8 * h(j, 2))) % span) - W * 0.3, y = H * (0.08 + 0.7 * h(j, 3)), r = u * (3 + 3 * h(j, 4));
+          ctx.globalAlpha *= 0.16; ctx.save(); ctx.translate(x, y); ctx.scale(r / 44, r / 44);
+          ctx.beginPath(); rounded(CLOUD).forEach(([px, py], i) => i ? ctx.lineTo(px, py) : ctx.moveTo(px, py)); ctx.fill(); ctx.restore();
+        });
+        break;
+    }
+    ctx.restore();
+  }
+  styles.weather = {
+    kind: "line", energy: "calm", most: 14, needs: 2, guest: true, font: UI, weight: "600", beatHollow: false,
+    draws: new Set(Object.keys(SKY)),
+    layout(L) {
+      const out = phraseLayout(L), items = out.items;
+      const picks = doodlePick(L.marks, 2, L.kinds).filter(f => SKY[f.kind]);
+      // (the sky goes first: drawn behind the words)
+      const skies = [], seen = new Set();
+      for (const it of items) it.color = "main";
+      for (const f of picks) {
+        const sky = SKY[f.kind], it = items.find(x => x.word === f.i);
+        if (!it || seen.has(sky)) continue;
+        seen.add(sky);
+        it.color = "accent"; it.weatherWord = true;
+        skies.push({ word: f.i, text: "", cx: it.cx, cy: it.cy, px: it.px, rot: 0, box: [0, 0, 0, 0], sky, seed: Math.floor(L.rnd() * 1e6) });
+      }
+      return { items: [...skies, ...items], tilt: 0, zoom: 0.02 };
+    },
+    animate(it, ms) {
+      const age = ms - it.t;
+      if (age < 0) return null;
+      if (it.sky) return { now: ms };
+      return { alpha: Math.min(1, age / 260), dy: -(1 - easeOut(age / 500)) * it.px * 0.18, glow: it.weatherWord ? "tint" : undefined, pad: it.px * 0.3 };
+    },
+    paint(ctx, it, look, color, st) {
+      if (!it.sky) return face(ctx, it, look, color);
+      if (lettersPass(ctx) || !st.screen) return;
+      const end = st.brk ? Math.max(st.t1, st.brk.be) : st.t1, ms = look.now;
+      const k = Math.min(1, (ms - it.t) / 900, Math.max(0, (end - ms) / 700));
+      if (k <= 0) return;
+      ctx.save();
+      ctx.setTransform(st.screen.m); ctx.shadowColor = "transparent"; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
+      drawSky(ctx, it.sky, st.screen.W, st.screen.H, ms, k, it.seed);
+      ctx.restore();
+    },
+  };
+
+  // Map: the line, and under it the way it travels, drawn on as a dotted route on a map: from a start ring to a pin
+  // (with the place's name, when it sings one: "Paris", "w Warszawie"), else an X. A car drives along it for
+  // "drive", a plane flies it for "fly", a train for "train"; "back" goes out and comes round again. A guest, for a
+  // block with somewhere to go (`draws`).
+  const MAP_FONT = `Georgia, "Times New Roman", serif`;
+  styles.map = {
+    kind: "line", energy: "mid", most: 12, needs: 1, guest: true, roomy: true, font: MAP_FONT, weight: "bold", beatHollow: false,
+    draws: new Set(["car", "plane", "train", "bird", "rocket", "away", "back", "pin", "road", "city", "house"]),
+    layout(L) {
+      const n = L.words.length, rows = L.rowsOf(0, n, 3, 12).map(r => ({ ...r, f: 1 }));
+      const items = L.placeRows(rows, L.base * 0.9, "center");
+      for (const it of items) { it.rot = (L.rnd() - 0.5) * 2 * DEG; it.color = "main"; }
+      const found = doodlesIn(L.marks).filter(f => !L.kinds || L.kinds.has(f.kind));
+      const by = kinds => found.find(f => kinds.includes(f.kind));
+      const go = by(["plane", "rocket", "bird", "car", "train", "road", "away", "back"]) || by(["pin", "city", "house"]);
+      if (!go || !items.length) return { items, tilt: 0, zoom: 0.02 };
+      const place = by(["pin"]), home = by(["house"]), px = items[0].px;
+      const vehicle = { plane: "plane", bird: "plane", rocket: "rocket", car: "car", road: "car", train: "train" }[go.kind] || null;
+      const x0 = Math.min(...items.map(it => it.cx - it.w / 2)) - px * 0.2, x1 = Math.max(...items.map(it => it.cx + it.w / 2)) + px * 0.2;
+      const y0 = Math.max(...items.map(it => it.cy)) + px * 1.4, back = go.kind === "back", bend = (L.rnd() < 0.5 ? 1 : -1) * px * 0.7;
+      // the route: a curve under the words (back: out to the right and round again)
+      const pts = back
+        ? bez([x0, y0], [x1 + px * 0.8, y0 - px * 1.3], [x1 + px * 0.8, y0 + px * 1.1], [x0 + (x1 - x0) * 0.18, y0 + px * 0.25], 40)
+        : bez([x0, y0], [x0 + (x1 - x0) * 0.33, y0 + bend], [x0 + (x1 - x0) * 0.66, y0 - bend], [x1, y0 - px * 0.15], 40);
+      const ys = pts.map(p => p[1]), xs = pts.map(p => p[0]);
+      const label = place ? place.label : home ? (L.words[home.i].length > 1 ? L.words[home.i].toLocaleLowerCase() : "home") : null;
+      const end = pts[pts.length - 1], lw = label ? L.width(label, px * 0.42, MAP_FONT, "italic") : 0;
+      const box = [Math.min(...xs, end[0] - lw / 2) - px * 0.35, Math.min(...ys) - px * 1.25, Math.max(...xs, end[0] + lw / 2) + px * 0.4, Math.max(...ys) + px * 0.85];
+      // (its time: from the word that sets off; the pin lands when the place is sung, or at the end)
+      items.unshift({ word: go.i, text: "", cx: 0, cy: 0, px, rot: 0, box, route: { pts, vehicle, label, place: place ? place.i : null, back, seed: Math.floor(L.rnd() * 1e6) } });
+      return { items, tilt: 0, zoom: 0.02 };
+    },
+    animate(it, ms, st) {
+      const age = ms - it.t;
+      if (it.route) return age < 0 ? null : { now: ms };
+      if (age < 0) return null;
+      return { alpha: Math.min(1, age / 120), sc: 0.85 + 0.15 * easeOut(age / 220), pad: it.px * 0.2 };
+    },
+    paint(ctx, it, look, color, st) {
+      if (!it.route) return face(ctx, it, look, color);
+      if (lettersPass(ctx)) return;
+      const R = it.route, ms = look.now, px = it.px, end = st.brk ? Math.max(st.t1, st.brk.be) : st.t1;
+      const dur = Math.max(1200, Math.min(6000, (st.t1 - it.t) * 0.8)), p = easeOut(clamp01((ms - it.t) / dur) * 1.0) ;
+      const tint = isHex(st.colors.accent) ? mixHex(st.colors.accent, WHITE, 0.35) : WHITE, pts = R.pts, last = pts.length - 1;
+      const at = q => { const f = q * last, i = Math.min(last - 1, Math.floor(f)), r = f - i; return [pts[i][0] + (pts[i + 1][0] - pts[i][0]) * r, pts[i][1] + (pts[i + 1][1] - pts[i][1]) * r, Math.atan2(pts[i + 1][1] - pts[i][1], pts[i + 1][0] - pts[i][0])]; };
+      ctx.save();
+      ctx.globalAlpha *= Math.min(1, (end - ms) / 400);
+      ctx.lineCap = ctx.lineJoin = "round"; ctx.shadowOffsetY = 0; ctx.shadowColor = "rgba(0,0,0,0.5)"; ctx.shadowBlur = px * 0.08;
+      // the start: a ring
+      ctx.strokeStyle = tint; ctx.lineWidth = px * 0.05;
+      ctx.beginPath(); ctx.arc(pts[0][0], pts[0][1], px * 0.11, 0, TAU); ctx.stroke();
+      // the route so far, dotted, marching
+      ctx.setLineDash([px * 0.02, px * 0.17]); ctx.lineDashOffset = -ms / 1000 * px * 0.5; ctx.lineWidth = px * 0.09;
+      ctx.beginPath(); ctx.moveTo(...pts[0]);
+      const upto = p * last;
+      for (let i = 1; i <= upto; i++) ctx.lineTo(...pts[i]);
+      const [hx, hy, ha] = at(p);
+      ctx.lineTo(hx, hy); ctx.stroke(); ctx.setLineDash([]);
+      // the end: a pin dropping in (the place sung, or the route done), else an X
+      const [ex, ey] = pts[last], placeT = R.place != null ? st.items.find(x => x.word === R.place && !x.route)?.t ?? it.t : null;
+      const land = R.label ? Math.max(placeT ?? 0, it.t + dur * 0.85) : it.t + dur;
+      const q = clamp01((ms - land) / 420);
+      if (q > 0) {
+        ctx.save();
+        if (R.label) {
+          const drop = (1 - easeBack(q)) * px * 0.8, r = px * 0.2;
+          ctx.translate(ex, ey - drop);
+          ctx.fillStyle = MARK; ctx.globalAlpha *= Math.min(1, q * 3);
+          ctx.beginPath(); ctx.moveTo(0, 0); ctx.bezierCurveTo(-r * 0.4, -r * 0.9, -r * 1.2, -r * 1.5, -r * 1.2, -r * 2.4); ctx.arc(0, -r * 2.4, r * 1.2, Math.PI, 0); ctx.bezierCurveTo(r * 1.2, -r * 1.5, r * 0.4, -r * 0.9, 0, 0); ctx.fill();
+          ctx.fillStyle = WHITE; ctx.beginPath(); ctx.arc(0, -r * 2.4, r * 0.45, 0, TAU); ctx.fill();
+          ctx.translate(0, drop);
+          ctx.globalAlpha *= clamp01((ms - land - 250) / 300);
+          ctx.font = `italic ${px * 0.42}px ${MAP_FONT}`; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillStyle = tint;
+          ctx.fillText(R.label, 0, px * 0.45);
+        } else {
+          const r = px * 0.16 * easeBack(q);
+          ctx.strokeStyle = MARK; ctx.lineWidth = px * 0.08;
+          ctx.beginPath(); ctx.moveTo(ex - r, ey - r); ctx.lineTo(ex + r, ey + r); ctx.moveTo(ex + r, ey - r); ctx.lineTo(ex - r, ey + r); ctx.stroke();
+        }
+        ctx.restore();
+      }
+      // what travels it: at the head of the route, facing along it (a car and a train stay upright, turned round to go left)
+      if (p < 1 || R.vehicle) {
+        // (it stops short of the end, not on the pin)
+        const [vx, vy] = p > 0.86 ? at(0.86) : [hx, hy];
+        ctx.save(); ctx.translate(vx, vy);
+        const left = Math.cos(ha) < 0;
+        if (R.vehicle) {
+          const d = R.d ??= { kind: R.vehicle, x: 0, y: -(R.vehicle === "plane" || R.vehicle === "rocket" ? 0 : px * 0.38), k: px * (R.vehicle === "rocket" ? 0.75 : 0.95) / 100, rot: 0, seed: R.seed, color: WHITE };
+          d.t = ms - 10000;
+          if (R.vehicle === "plane") ctx.rotate(ha + (left ? Math.PI : 0));
+          else if (R.vehicle === "rocket") ctx.rotate(ha + Math.PI / 2);
+          else ctx.rotate(0.6 * Math.atan(Math.tan(ha)));
+          if (left !== (R.vehicle === "train")) ctx.scale(-1, 1);
+          drawDoodle(ctx, d, ms, Infinity);
+        } else if (p < 1) {
+          ctx.rotate(ha); ctx.strokeStyle = tint; ctx.lineWidth = px * 0.07;
+          ctx.beginPath(); headPts(0, 0, 0, px * 0.22).forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.stroke();
+        }
+        ctx.restore();
+      }
+      ctx.restore();
+    },
+  };
+
+  // Ransom: the line put together from cut-out letters, each from another magazine: its own face, paper, size and
+  // tilt, some torn along a side, slapped down one after another as the word is sung; a beat rattles them. The scraps
+  // are drawn as they are placed here (letterBox), always in these faces.
+  const RANSOM_FACES = [[`Impact, "Arial Narrow", sans-serif`, ""], [`Georgia, serif`, "bold"], [`"Arial Black", sans-serif`, "900"], [`"Courier New", monospace`, "bold"],
+    [SLAB, "bold"], [`"Times New Roman", serif`, "italic bold"], [`"Segoe UI", Arial, sans-serif`, "800"], [ROUND, "bold"], [SERIF, "bold"]];
+  const RANSOM_PAPERS = [["#EFE7D3", "#1A1816"], ["#F8F6F0", "#161616"], ["#1B1A1C", "#F4F0E6"], ["#C9302C", "#FFF6EA"], ["#F0C02F", "#1A1712"],
+    ["#DAD3C4", "#8E1F1B"], ["tint", null], ["#E9E5DB", "#1C1C1C"], ["#2F5575", "#F6F2E8"]];
+  // (scripts whose letters join or stack: cut out word by word)
+  const JOINED = /[\p{sc=Arabic}\p{sc=Syriac}\p{sc=Devanagari}\p{sc=Bengali}\p{sc=Tamil}\p{sc=Telugu}\p{sc=Kannada}\p{sc=Malayalam}\p{sc=Gujarati}\p{sc=Gurmukhi}\p{sc=Thai}\p{sc=Khmer}\p{sc=Myanmar}\p{sc=Hebrew}]/u;
+  styles.ransom = {
+    kind: "line", energy: "loud", most: 10, font: `"Arial Black", Impact, sans-serif`, weight: "900", keepFont: true, beatHollow: false, ownShadow: true, leave: "peel",
+    layout(L) {
+      const n = L.words.length, items = L.placeRows(L.rowsOf(0, n, 3, 12).map(r => ({ ...r, f: 1 })), L.base, "center");
+      let face = -1, paper = -1;
+      const other = (last, m) => { const k = Math.floor(L.rnd() * (m - (last < 0 ? 0 : 1))); return last >= 0 && k >= last ? k + 1 : k; };
+      for (const it of items) {
+        const want = L.width(it.text, it.px, it.font, it.weight) / it.px, chars = JOINED.test(it.text) ? [it.text] : [...it.text.normalize("NFC")];
+        let x = 0;
+        it.cuts = chars.map(ch => {
+          face = other(face, RANSOM_FACES.length); paper = other(paper, RANSOM_PAPERS.length);
+          const low = L.rnd() < 0.28 && !/[ILOSVWXZC0-9]/.test(ch) ? ch.toLocaleLowerCase() : ch;
+          const [font, weight] = RANSOM_FACES[face], em = 0.86 + L.rnd() * 0.16, w = Math.max(0.36, L.width(low, 100, font, weight) / 100 * em + 0.2), h = 0.9 + L.rnd() * 0.14;
+          // the scrap: four corners a little off, one side torn on some
+          const j = () => (L.rnd() - 0.5) * 0.07, c = [[-w / 2 + j(), -h / 2 + j()], [w / 2 + j(), -h / 2 + j()], [w / 2 + j(), h / 2 + j()], [-w / 2 + j(), h / 2 + j()]];
+          const torn = L.rnd() < 0.4 ? Math.floor(L.rnd() * 4) : -1, pts = [];
+          c.forEach((p, k) => {
+            pts.push(p);
+            if (k !== torn) return;
+            const q = c[(k + 1) % 4];
+            for (let s = 1; s < 7; s++) pts.push([p[0] + (q[0] - p[0]) * s / 7 + j() * 0.55, p[1] + (q[1] - p[1]) * s / 7 + j() * 0.55]);
+          });
+          const cut = { ch: low, font, weight, em, w, pts, paper: RANSOM_PAPERS[paper], rot: (L.rnd() - 0.5) * 15 * DEG, x: x + w / 2, y: (L.rnd() - 0.5) * 0.1, seed: Math.floor(L.rnd() * 1e6), low: low !== ch };
+          x += w * 0.97;
+          return cut;
+        });
+        // as wide as the row has room for (the faces differ, so a word comes out a little wider or narrower)
+        it.kx = want / x;
+        for (const c of it.cuts) c.x = (c.x - x / 2) * it.kx;
+        it.cy *= 1.1;
+        it.letterBox = [-want / 2 - 0.05, -0.6, want / 2 + 0.05, 0.6];
+      }
+      return { items, tilt: (L.rnd() - 0.5) * 5 * DEG, zoom: 0.03 };
+    },
+    animate(it, ms) { return ms < it.t ? null : { now: ms, jolt: 0, pad: it.px * 0.1 }; },
+    paint(ctx, it, a, color, st) {
+      if (lettersPass(ctx)) return; // (paper has no glowing letters: its glow and ghost are below)
+      const px = it.px, ms = a.now ?? it.t, step = Math.min(60, 280 / it.cuts.length), al = ctx.globalAlpha;
+      const tint = isHex(st.colors.accent) ? st.colors.accent : "#E8E4DA", own = !a.plain && isHex(color) && !whitish(color) ? color : null;
+      const glow = a.glowShadow && isHex(a.glowShadow.full) ? a.glowShadow : null, rattle = jitOf(Math.floor(ms / 60) * 31 + 7);
+      ctx.save();
+      ctx.shadowColor = "transparent"; ctx.textAlign = "center"; ctx.textBaseline = "alphabetic";
+      it.cuts.forEach((c, i) => {
+        const age = ms - it.t - i * step;
+        if (age < 0) return;
+        const e = easeOut(age / 130), far = 1 - e;
+        // (a keyword or a mark: every other scrap in its colour)
+        let [paper, ink] = c.paper;
+        if (own && i % 2 === 0) { paper = own; ink = null; } else if (paper === "tint") paper = tint;
+        ink ??= lum(paper) > 0.45 ? "#17151A" : "#FBF7EE";
+        ctx.save();
+        ctx.translate(c.x * px, (c.y - far * 0.12 + (rattle(i, 1) - 0.5) * 0.1 * a.jolt) * px);
+        ctx.rotate(c.rot + far * (i % 2 ? 0.35 : -0.35) + (rattle(i, 2) - 0.5) * 0.3 * a.jolt);
+        ctx.scale(px * it.kx * (1 + far * 0.5), px * (1 + far * 0.5));
+        const shape = () => { ctx.beginPath(); c.pts.forEach((p, k) => (k ? ctx.lineTo(...p) : ctx.moveTo(...p))); ctx.closePath(); };
+        const cast = 0.035 + far * 0.12;
+        ctx.globalAlpha = al * 0.38 * e; ctx.fillStyle = "#000";
+        ctx.translate(cast * 0.6, cast); shape(); ctx.fill(); ctx.translate(-cast * 0.6, -cast);
+        ctx.globalAlpha = al * Math.min(1, age / 40);
+        if (a.ghost) for (const [dx, col] of [[-a.ghost, "#00E5FF"], [a.ghost, "#FF2BD6"]]) { ctx.save(); ctx.translate(dx / px, 0); shape(); ctx.fillStyle = col; ctx.globalAlpha *= 0.6; ctx.fill(); ctx.restore(); }
+        shape();
+        ctx.save(); if (glow) { ctx.shadowColor = glow.full + "AA"; ctx.shadowBlur = glow.blur; ctx.shadowOffsetY = 0; }
+        ctx.fillStyle = paper; ctx.fill(); ctx.restore();
+        ctx.lineWidth = 0.012; ctx.strokeStyle = lum(paper) > 0.45 ? "rgba(255,255,255,0.75)" : "rgba(255,255,255,0.22)"; ctx.stroke(); // the paper's cut edge
+        ctx.fillStyle = ink; ctx.font = `${c.weight} ${c.em * 100}px ${c.font}`.trim();
+        ctx.scale(0.01, 0.01); ctx.fillText(c.ch, 0, (c.low ? 0.24 : 0.33) * 100);
+        ctx.restore();
+      });
+      ctx.restore();
+    },
+  };
+
+  // Chalk: the line written on in chalk capitals, dusty and broken up as on a rough board, dust falling as each word is
+  // written; as the line ends an eraser goes over it row by row, back and forth, leaving a smear that fades.
+  const CHALK_FONT = `"Segoe Print", "Ink Free", "Comic Sans MS", cursive`;
+  let chalkGrain = null;
+  // What the rough board leaves out of a chalk stroke: specks, and thin streaks along the stroke's slant.
+  function grainTile() {
+    if (chalkGrain) return chalkGrain;
+    const cv = chalkGrain = document.createElement("canvas"), c = cv.getContext("2d"), r = random(77), N = cv.width = cv.height = 256;
+    const dot = (x, y, s) => { for (const u of [0, -N]) for (const v of [0, -N]) c.fillRect(x + u, y + v, s, s); };
+    c.fillStyle = "#000";
+    for (let i = 0; i < 9000; i++) { c.globalAlpha = 0.15 + 0.6 * r(); dot(r() * N, r() * N, 0.7 + r() * 1.5); }
+    for (let i = 0; i < 130; i++) { const x = r() * N, y = r() * N, l = 10 + r() * 34; c.globalAlpha = 0.25 + 0.4 * r(); for (let k = 0; k < l; k++) if (r() < 0.75) dot((x + k * 0.75) % N, (y + N - k * 0.45) % N, 1 + r()); }
+    return cv;
+  }
+  styles.chalk = {
+    kind: "line", energy: "calm", most: 12, font: CHALK_FONT, weight: "bold", beatHollow: false, leave: "fade",
+    layout(L) {
+      const n = L.words.length, items = L.placeRows(L.rowsOf(0, n, 3, 14).map(r => ({ ...r, f: 1 })), L.base * 0.95, "center");
+      for (const it of items) { it.rot = (it.rot || 0) + (L.rnd() - 0.5) * 4 * DEG; it.cy = it.cy * 1.06 + (L.rnd() - 0.5) * it.px * 0.07; it.color = "main"; it.seed = Math.floor(L.rnd() * 1e6); }
+      const x0 = Math.min(...items.map(it => it.cx - it.w / 2)) - L.base * 0.2, x1 = Math.max(...items.map(it => it.cx + it.w / 2)) + L.base * 0.2;
+      return { items, tilt: (L.rnd() - 0.5) * 3 * DEG, zoom: 0.02, wipe: { x0, x1, rows: Math.max(...items.map(it => it.row)) + 1, last: Math.max(...L.times) } };
+    },
+    animate(it, ms, st) {
+      const age = ms - it.t;
+      if (age < 0) return null;
+      // the eraser: a pass over each row in the line's last moments (none where the words only just came in)
+      const W = st.extra.wipe, len = Math.min(230 * W.rows + 120, (st.t1 - st.t0) * 0.24, st.t1 - W.last - 300), q = len > 160 ? clamp01((ms - (st.t1 - len)) / (len * 0.9)) * W.rows - it.row : -1;
+      return { now: ms, reveal: easeOut(age / 340), wiped: clamp01(q), alpha: Math.min(1, age / 50) * (len > 160 ? 1 : clamp01((st.t1 - ms) / 120)), pad: it.px * 0.3 };
+    },
+    paint(ctx, it, a, color, st) {
+      const [l, t, r, b] = it.ink, px = it.px, W = st.extra.wipe, back = it.row % 2 === 1;
+      const from = l - px * 0.3, wide = r - l + px * 0.6, hi = Math.min(t, -px * 0.6) - px * 0.3, tall = Math.max(b, px * 0.6) + px * 0.3 - hi;
+      if (lettersPass(ctx)) { if (a.wiped < 0.5) ctx.fillText(it.text, 0, 0); return; }
+      // the word in chalk, kept while its colour and size on screen stay
+      const m = ctx.getTransform(), sc = Math.max(0.2, Math.min(3, Math.round(Math.hypot(m.a, m.b) * 20) / 20)), key = `${color}\0${sc}\0${(a.hBold || 0).toFixed(1)}`;
+      const C = it.chalk ??= { cv: document.createElement("canvas"), key: "" };
+      if (C.key !== key) {
+        C.key = key;
+        const w = Math.max(1, Math.ceil(wide * sc)), h = Math.max(1, Math.ceil(tall * sc)), c = C.cv.getContext("2d");
+        if (C.cv.width !== w || C.cv.height !== h) { C.cv.width = w; C.cv.height = h; } else { c.setTransform(1, 0, 0, 1, 0, 0); c.globalCompositeOperation = "source-over"; c.clearRect(0, 0, w, h); }
+        c.setTransform(sc, 0, 0, sc, -from * sc, -hi * sc);
+        c.font = ctx.font; c.textAlign = "center"; c.textBaseline = "middle"; c.lineJoin = c.lineCap = "round";
+        c.fillStyle = c.strokeStyle = color; c.lineWidth = px * 0.045 + (a.hBold || 0) * 2;
+        c.fillText(it.text, 0, 0); c.strokeText(it.text, 0, 0);
+        c.globalCompositeOperation = "destination-out";
+        const p = c.createPattern(grainTile(), "repeat"), k = px / 150;
+        p.setTransform(new DOMMatrix([k, 0, 0, k, it.seed % 256, it.seed % 199]));
+        c.fillStyle = p; c.fillRect(from, hi, wide, tall);
+      }
+      const put = (dx = 0) => ctx.drawImage(C.cv, from + dx, hi, wide, tall);
+      // the eraser's edge, across this word
+      const front = (back ? W.x1 - (W.x1 - W.x0) * a.wiped : W.x0 + (W.x1 - W.x0) * a.wiped) - it.cx, al = ctx.globalAlpha;
+      ctx.save();
+      if (a.reveal < 1) { ctx.beginPath(); ctx.rect(from, hi - px, wide * a.reveal, tall + 2 * px); ctx.clip(); }
+      if (a.wiped > 0) {
+        const cut = Math.max(from, Math.min(from + wide, front));
+        // still there, its edge rubbed thin
+        for (let i = 0, d = px * 0.09; i < 6; i++) {
+          const near = i ? i * d : 0, far = i < 5 ? near + d : Infinity, u = back ? cut - Math.min(far, cut - from) : cut + near, v = back ? cut - near : Math.min(from + wide, cut + far);
+          if (v <= u) break;
+          ctx.save(); ctx.beginPath(); ctx.rect(u, hi - px, v - u, tall + 2 * px); ctx.clip();
+          ctx.globalAlpha = al * (i + 1) / 6; put(); ctx.restore();
+        }
+        ctx.save(); // smeared along
+        ctx.beginPath(); if (back) ctx.rect(cut, hi - px, from + wide - cut + px, tall + 2 * px); else ctx.rect(from - px, hi - px, cut - from + px, tall + 2 * px); ctx.clip();
+        ctx.shadowColor = "transparent";
+        const gone = clamp01(Math.abs(front - (back ? r : l)) / (W.x1 - W.x0));
+        ctx.globalAlpha = al * 0.09 * (1 - gone);
+        for (let i = -2; i <= 3; i++) put((back ? -1 : 1) * i * px * 0.11);
+        ctx.restore();
+      } else put();
+      ctx.restore();
+      // dust off the stick, as it is written
+      const age = a.now - it.t, d = clamp01(age / 900);
+      if (d < 1 && a.wiped <= 0) {
+        const still = jitOf(it.seed);
+        ctx.save(); ctx.shadowColor = "transparent"; ctx.fillStyle = color;
+        for (let i = 0; i < 12; i++) {
+          const born = still(i, 1) * 0.4, q = (d - born) / 0.6;
+          if (q <= 0 || q >= 1) continue;
+          const s = px * (0.012 + 0.018 * still(i, 2));
+          ctx.globalAlpha = al * 0.6 * (1 - q);
+          ctx.fillRect(l + (r - l) * born / 0.4 + (still(i, 3) - 0.5) * px * 0.2, b * 0.6 + px * (0.05 + 0.5 * q * q + 0.1 * still(i, 4)), s, s);
+        }
+        ctx.restore();
+      }
+    },
+  };
+
+  // Polaroid: an instant photo dropped on the screen, a bit of tape over it, the picture of what is sung (Rebus's
+  // doodles, the block's first two) coming up in it as it develops, the line written on its white edge. A guest, for a
+  // block with something to draw.
+  const PHOTO_INK = "#262833";
+  styles.polaroid = {
+    kind: "line", energy: "calm", most: 8, needs: 2, guest: true, roomy: true, font: HAND, weight: "bold", beatHollow: false, leaveRows: true, leave: "fade",
+    layout(L) {
+      const n = L.words.length, B = L.base * 1.3, px = B * 0.48;
+      const items = L.placeRows(L.rowsOf(0, n, 4, 17).map(r => ({ ...r, f: 1 })), px, "center"), rows = new Map();
+      for (const it of items) (rows.get(it.row) || rows.set(it.row, []).get(it.row)).push(it);
+      // lower case, each row packed again and centred, all upright (the edge has room for rows only)
+      const wide = [];
+      [...rows.values()].forEach((row, k) => {
+        for (const it of row) { it.key = it.text; it.text = it.text.toLocaleLowerCase(); it.w = L.width(it.text, it.px, it.font, it.weight); it.color = "main"; it.rot = (L.rnd() - 0.5) * 2.5 * DEG; }
+        const sp = L.width(" ", px), w = row.reduce((s, it) => s + it.w, 0) + sp * (row.length - 1);
+        let x = -w / 2;
+        for (const it of row) { it.cx = x + it.w / 2; it.cy = px * (0.78 + k * 0.95); x += it.w + sp; it.row = 0; }
+        wide.push(w);
+      });
+      const ph = B * 1.35, m = B * 0.12, pw = Math.max(ph * 1.05, Math.max(...wide) + m), low = px * (0.55 + 0.95 * rows.size);
+      const box = [-pw / 2 - m, -ph - m, pw / 2 + m, low + m * 0.4];
+      const t = Math.min(...L.times), picks = doodlePick(L.marks, pw > ph * 1.6 ? 2 : 1, L.kinds);
+      const pics = picks.map((f, i) => {
+        const e = doodleExt(f.kind), k = Math.min(ph * 0.78 / (e[3] - e[1]), pw / picks.length * 0.8 / (e[2] - e[0]));
+        const it = picItem(f, f.i, pw * ((i + 0.5) / picks.length - 0.5) - (e[0] + e[2]) / 2 * k, -ph / 2 - (e[1] + e[3]) / 2 * k, k * 100, L.rnd, px);
+        return { ...it, rot: it.rot * 0.4, row: 0, t: t + 260 + 200 * i };
+      });
+      // (`photo`: the card, under all the rest)
+      return { items: [{ word: items[0].word, text: "", cx: 0, cy: 0, px, rot: 0, row: 0, t, box, photo: { pw, ph, m, seed: Math.floor(L.rnd() * 1e6) } }, ...pics, ...items], tilt: (L.rnd() < 0.5 ? -1 : 1) * (2 + L.rnd() * 3) * DEG, zoom: 0.02 };
+    },
+    animate(it, ms, st) {
+      const age = ms - it.t, out = clamp01((st.t1 - ms) / 160);
+      if (age < 0) return null;
+      if (it.photo) { const s = 1 - easeOut(age / 260); return { now: ms, sc: 1 + 0.22 * s, rot: -5 * DEG * s, alpha: Math.min(1, age / 70) * out, pad: it.px * 0.1 }; }
+      if (it.pic) return { now: ms, alpha: out };
+      return { now: ms, reveal: easeOut(age / 260), alpha: Math.min(1, age / 60) * out, pad: it.px * 0.1 };
+    },
+    paint(ctx, it, a, color, st) {
+      if (it.photo) {
+        if (lettersPass(ctx)) return;
+        const { pw, ph, m, seed } = it.photo, [x0, y0, x1, y1] = it.box, tint = isHex(st.colors.accent) ? st.colors.accent : "#6C7A92", still = jitOf(seed), age = a.now - it.t;
+        ctx.save();
+        ctx.shadowColor = "rgba(0,0,0,0.5)"; ctx.shadowBlur = m * 1.6; ctx.shadowOffsetY = m * 0.5;
+        ctx.fillStyle = "#F6F3EA"; ctx.beginPath(); ctx.roundRect(x0, y0, x1 - x0, y1 - y0, m * 0.18); ctx.fill();
+        ctx.shadowColor = "transparent";
+        // the photo: dusk in the line's tint, over a ground
+        const g = ctx.createLinearGradient(0, -ph, 0, 0);
+        g.addColorStop(0, mixHex(tint, "#0B0D18", 0.82)); g.addColorStop(0.7, mixHex(tint, "#0B0D18", 0.5)); g.addColorStop(1, mixHex(tint, "#0B0D18", 0.35));
+        ctx.beginPath(); ctx.rect(-pw / 2, -ph, pw, ph); ctx.clip();
+        ctx.fillStyle = g; ctx.fillRect(-pw / 2, -ph, pw, ph);
+        const v = ctx.createRadialGradient(0, -ph / 2, ph * 0.3, 0, -ph / 2, Math.max(pw, ph) * 0.75);
+        v.addColorStop(0, "rgba(0,0,0,0)"); v.addColorStop(1, "rgba(0,0,0,0.45)");
+        ctx.fillStyle = v; ctx.fillRect(-pw / 2, -ph, pw, ph);
+        // (not developed yet)
+        const milk = 1 - clamp01((age - 150) / 1100);
+        if (milk > 0) { ctx.globalAlpha *= milk; ctx.fillStyle = "#8E9188"; ctx.fillRect(-pw / 2, -ph, pw, ph); }
+        ctx.restore();
+        ctx.save(); // the tape
+        ctx.translate((still(1, 1) - 0.5) * pw * 0.3, y0 + m * 0.1); ctx.rotate((still(1, 2) - 0.5) * 12 * DEG);
+        ctx.shadowColor = "transparent"; ctx.fillStyle = "rgba(238,226,178,0.72)"; ctx.fillRect(-ph * 0.2, -m * 0.75, ph * 0.4, m * 1.5);
+        ctx.fillStyle = "rgba(255,255,255,0.22)"; ctx.fillRect(-ph * 0.2, -m * 0.35, ph * 0.4, m * 0.4);
+        ctx.restore();
+        return;
+      }
+      if (it.pic) return paintPic(ctx, it, a, color, st);
+      // (dark ink: the edge is white; a keyword's colour, darker)
+      const ink = !a.plain && isHex(color) && !whitish(color) ? mixHex(color, "#101018", 0.3) : PHOTO_INK, [l, , r] = it.ink;
+      ctx.save();
+      if (!a.glowShadow) ctx.shadowColor = "transparent";
+      if (a.reveal < 1) { ctx.beginPath(); ctx.rect(l - it.px * 0.2, -it.px * 2, (r - l + it.px * 0.4) * a.reveal, it.px * 4); ctx.clip(); }
+      heavy(ctx, a, ink, it.text);
+      ctx.fillStyle = ink; ctx.fillText(it.text, 0, 0);
+      ctx.restore();
+    },
+  };
+
   // ---------------------------------------------------------------------------------------------------------------
   // The engine.
   // ---------------------------------------------------------------------------------------------------------------
@@ -3326,7 +4078,8 @@
     western: { font: SLAB, weight: "bold", tint: 0.2 },
     sticker: { font: ROUND, weight: "bold", band: true }, marker: { font: UI, weight: "700", band: true },
     drip: { font: UI, weight: "800", band: true }, ribbon: { font: UI, weight: "700", band: true, upper: true, track: 0.04 },
-    manga: { font: HEAVY, weight: "italic 900", tint: 0.25 }, afterburn: { font: UI, weight: "italic 800", tint: 0.3 },
+    manga: { font: HEAVY, weight: "italic 900", tint: 0.25 }, scrawl: { font: SCRAWL_FONT, weight: "bold", upper: true, track: 0.03, tint: 0.25 }, afterburn: { font: UI, weight: "italic 800", tint: 0.3 },
+    ransom: { font: `"Courier New", monospace`, weight: "bold", band: true }, chalk: { font: CHALK_FONT, weight: "bold", tint: 0.1 }, polaroid: { font: HAND, weight: "bold", tint: 0.05 },
     slash: { font: UI, weight: "italic 800", tint: 0.2 }, elastic: { font: ROUND, weight: "bold", tint: 0.25 },
     giant: { font: CONDENSED, weight: "", upper: true, track: 0.03 }, headline: { font: CONDENSED, weight: "", upper: true, track: 0.03 },
     soundwave: { font: CONDENSED, weight: "", upper: true, track: 0.03 },
@@ -3381,7 +4134,7 @@
   }
   // Where a style's words get theirs: "under" (the default), "over" (Drip: its drops fall down from the letters), or
   // "line" (the line's subtitle instead: words standing up in columns, or on a ring).
-  const GLOSS_SIDE = { vertical: "line", orbit: "line", drip: "over" };
+  const GLOSS_SIDE = { vertical: "line", orbit: "line", polaroid: "line", drip: "over" };
   // What a style draws past its letters, [above, below] (its slip of paper, band, tile, drops, bars), in words'
   // heights: a gloss goes beyond that, and the next word clears it.
   const GLOSS_PAD = { typewriter: [0.24, 0.24], ribbon: [0.3, 0.3], sticker: [0.26, 0.26], marker: [0.14, 0.14], negative: [0.2, 0.2],
@@ -3497,7 +4250,7 @@
       if (song.lines !== keyLines) { keyLines = song.lines; songKey = soundKeyOf(song); }
       return songKey;
     };
-    const suits = (name, cu) => { const S = styles[name]; return (!S.cjk || cu.cjk) && (!S.most || cu.n <= S.most) && (!S.slow || cu.dur / Math.max(1, cu.n) >= S.slow) && (!S.needs || (cu.doodle || 0) >= S.needs); };
+    const suits = (name, cu) => { const S = styles[name]; return (!S.cjk || cu.cjk) && (!S.most || cu.n <= S.most) && (!S.slow || cu.dur / Math.max(1, cu.n) >= S.slow) && (!S.needs || (cu.found || []).some(f => f.prio >= S.needs && (!S.draws || S.draws.has(f.kind)))); };
     // How each part of a song plays: [beat (times the area's Beat), held words (times Held words)]. The verse holds
     // back, the chorus lifts, the bridge stands apart, the last chorus is the peak and the outro winds down. (Not the
     // size: most blocks fill the area, and the fit takes a bigger one back down to it.)
@@ -3598,22 +4351,76 @@
         if (r() < (cu.doodle >= 3 ? 0.7 : 0.45)) { cu.dealt = cu.style; cu.style = g[Math.floor(r() * g.length)]; last = c; }
       });
     }
-    // Pictures wear out: a song draws each kind in 2 blocks at most (a chorus coming back counts), so a song full of
-    // "star" or "night" doesn't draw the same star again and again; the blocks after just have their words. Counted
-    // where a picture style draws it (Notebook: 2 a block, 1 under 4 words; Rebus: its first 2 kinds). A Rebus block
-    // left with nothing to draw goes back to the style it was dealt.
-    function pictureBudget(chunks, toks) {
-      const used = {};
+    // The chorus grows: each time it comes round its blocks are a little bigger and bolder and beat harder than the time
+    // before, up to all the area holds at the song's last (cu.grow, 0 to 1; none in a song that sings it once). Smaller
+    // first rather than bigger last: most blocks fill their area as it is.
+    const GROW = 0.13;
+    function chorusGrowth(chunks, roles, keyOf) {
+      const visits = [];
+      let run = null;
       for (const cu of chunks) {
         if (!cu.n) continue;
-        const ts = toks.slice(cu.from, cu.to).flat(), found = doodlesIn(ts);
-        const ok = new Set(found.map(f => f.kind).filter(k => (used[k] || 0) < 2));
-        let S = styles[cu.style];
-        if (S.needs && cu.dealt && !found.some(f => ok.has(f.kind) && f.prio >= S.needs)) { cu.style = cu.dealt; S = styles[cu.style]; }
-        if (!(S.doodle || S.needs)) continue;
-        cu.kinds = ok;
-        for (const f of doodlePick(ts, S.needs ? 2 : cu.n >= 4 ? 2 : 1, ok)) used[f.kind] = (used[f.kind] || 0) + 1;
+        const r = roles[cu.from], k = keyOf(cu.from);
+        if (r !== "chorus" && r !== "peak") { run = null; continue; }
+        // (one straight after another: its first line again, after 3 blocks or more)
+        if (!run || run.length >= 3 && k === keyOf(run[0].from)) visits.push(run = []);
+        run.push(cu);
       }
+      if (visits.length > 1) visits.forEach((v, i) => v.forEach(cu => { cu.grow = i / (visits.length - 1); }));
+    }
+    // Duets: lyrics put a second singer in brackets. A run of 3 words or more in brackets (or a whole line of 2) that
+    // isn't only ooh and yeah is a voice of its own; in a song with two of those or more, that voice shows on the right,
+    // full size, in the colour of brackets and a style of its own (one through the song, a second for blocks where the
+    // first voice has it), and the first keeps left. Other brackets stay the tag on their line (placeRows).
+    // cu.duet: "all" (the second voice's block) or "both" (cu.voice: which words are the second's, per line).
+    const ADLIB = /^(O+H*|U+H*|A+H+|E+H+|H+E+Y+|Y+E+A+H*|Y+A+H*|Y+O+|A+Y+E*|M+|H+M+|L+A+|N+A+|D+A+|D+O+|W+O+A*H*|W+H*O+A+H*|H+U+H+|(HA)+H*|O?K|OKAY|SKR+T*|B+R+)$/;
+    function duetPass(chunks, toks, tag) {
+      const voice = toks.map(ts => {
+        const f = ts.map(() => false);
+        for (let i = 0; i < ts.length; i++) {
+          if (!ts[i].aside) continue;
+          let j = i; while (j < ts.length && ts[j].aside) j++;
+          const sung = ts.slice(i, j).filter(t => !ADLIB.test(norm(t.w))).length;
+          if (sung >= 2 && (j - i >= 3 || j - i === ts.length)) f.fill(true, i, j);
+          i = j;
+        }
+        return f;
+      });
+      if (voice.reduce((a, f) => a + f.filter((v, i) => v && !f[i - 1]).length, 0) < 2) return;
+      // the second voice's styles: for a whole line, not loud, none that takes the whole area
+      const ok = use.filter(n => { const S = styles[n]; return S.kind === "line" && !S.guest && !S.roomy && !S.cjk && !S.block && !S.doodle; });
+      const calm = ok.filter(n => styles[n].energy !== "loud"), rnd = random(hash(`${tag}\0duet`)), pool = [...(calm.length ? calm : ok)], picks = [];
+      while (pool.length && picks.length < 3) picks.push(pool.splice(Math.floor(rnd() * pool.length), 1)[0]);
+      for (const cu of chunks) {
+        if (!cu.n) continue;
+        const v = voice.slice(cu.from, cu.to), f = v.flat(), n = f.filter(Boolean).length;
+        cu.side = -1;
+        if (!n) continue;
+        // (two voices come before a guest's picture)
+        if (n < f.length && f.length - n >= 2 && styles[cu.style].guest && cu.dealt) { cu.style = cu.dealt; cu.kinds = null; }
+        const other = picks.find(p => p !== cu.style && (!styles[p].most || n <= styles[p].most)) || picks[0] || cu.style;
+        if (n === f.length) { cu.duet = "all"; cu.side = 1; cu.style = other; }
+        else if (f.length - n >= 2 && !styles[cu.style].guest) { cu.duet = "both"; cu.voice = v; cu.second = other; }
+      }
+    }
+    // Pictures wear out: a song draws each kind in 3 blocks at most (a chorus coming back counts), and never in two
+    // blocks running, so a song full of "star" or "night" doesn't draw the same star line after line; the blocks
+    // between just have their words. Counted where a picture style draws it (Notebook: 2 a block, 1 under 4
+    // words; the others: their first 2 kinds). A guest (Rebus, Weather, Map) left with nothing to draw goes
+    // back to the style it was dealt.
+    function pictureBudget(chunks, toks) {
+      const used = {}, last = {};
+      chunks.forEach((cu, c) => {
+        if (!cu.n) return;
+        const ts = toks.slice(cu.from, cu.to).flat(), found = doodlesIn(ts);
+        let S = styles[cu.style];
+        const okFor = S => new Set(found.map(f => f.kind).filter(k => (used[k] || 0) < 3 && last[k] !== c - 1 && (!S.draws || S.draws.has(k))));
+        let ok = okFor(S);
+        if (S.needs && cu.dealt && !found.some(f => ok.has(f.kind) && f.prio >= S.needs)) { cu.style = cu.dealt; S = styles[cu.style]; ok = okFor(S); }
+        if (!(S.doodle || S.needs)) return;
+        cu.kinds = ok;
+        for (const f of doodlePick(ts, S.needs ? 2 : cu.n >= 4 ? 2 : 1, ok)) { used[f.kind] = (used[f.kind] || 0) + 1; last[f.kind] = c; }
+      });
     }
     function planOf(song) {
       const lines = song.lines;
@@ -3661,7 +4468,8 @@
         const ts = toks.slice(cu.from, cu.to).flat();
         cu.bang = ts.some(t => t.bang); cu.hook = ts.some(t => t.hook);
         // what it could draw (Notebook's and Rebus's pictures): 3 a prop (a calendar, a clock), 2 a picture, 1 an arrow
-        cu.doodle = doodlesIn(ts).reduce((a, d) => Math.max(a, d.prio), 0);
+        cu.found = doodlesIn(ts).map(d => ({ kind: d.kind, prio: d.prio }));
+        cu.doodle = cu.found.reduce((a, d) => Math.max(a, d.prio), 0);
         // mostly Japanese or Chinese letters: a block a `cjk` style suits
         const all = ts.map(t => t.w).join(""); cu.cjk = vert && (all.match(CJK_ALL) || []).length >= 0.5 * lettersIn(all).length;
       });
@@ -3728,6 +4536,11 @@
         const { roles } = shapeOf(lines, toks);
         for (const cu of chunks) cu.role = roles[cu.from];
       }
+      const parts = shapeOf(lines, toks);
+      // (which part of the song a block is, whatever mixes the styles; without a chorus to find, the hook's blocks count)
+      for (const cu of chunks) cu.section = (parts.shaped ? parts.roles[cu.from] : cu.hook ? "chorus" : null) || null;
+      chorusGrowth(chunks, parts.roles, keyOf);
+      if (SHAPE || o.mix !== "song") duetPass(chunks, toks, tag); // (one style per song: brackets stay a tag)
       if (personality) for (const cu of chunks) cu.motion = motionOf(personality, cu, cu.style, tag);
       plan = { toks, chunks, hook, profile, tint, personality,
         visual: { key: songKey, names: personality?.names || [], vocals, version: visualVersion } };
@@ -3772,11 +4585,14 @@
     function layoutAs(song, ci, W, H, force, part) {
       const lines = song.lines, P = planOf(song), ch = P.chunks, cu = ch[ci], at = cu.seed;
       const mine = P.toks.slice(cu.from, cu.to);
-      const mark = part === "hook" ? hookRun(mine) : part && hasSide(mine) ? mine.map(sideOf) : null, split = !!mark;
+      const duo = part === "lead" || part === "second";
+      const mark = duo ? cu.voice : part === "hook" ? hookRun(mine) : part && hasSide(mine) ? mine.map(sideOf) : null, split = !!mark;
       let toks = split ? mine.flatMap((l, i) => l.map((t, j) => (mark[i][j] ? { ...t, side: true } : t))) : mine.flat();
+      // (a duet's second voice: words of their own, not a tag on the line)
+      if (!part && cu.duet === "all" || duo) toks = toks.map(t => (t.side || !duo ? { ...t, aside: false, voice: true } : t));
       if (!toks.length) return null;
       const t0 = cu.t, t1 = ci + 1 < ch.length ? ch[ci + 1].t : lines[cu.to - 1].t + 5000;
-      const name = force || cu.style, S = styles[name];
+      const name = force || (part === "second" && cu.second) || cu.style, S = styles[name];
       const fam = (S.keepFont && S.font) || (o.family && o.family()) || S.font || FALLBACK, weight = S.weight || "";
       const rnd = random(hash(`${song.title}\0${song.artist}\0${at}`)), pick = a => a[Math.floor(rnd() * a.length)];
       const width = (s, px, f, wt) => { meas.font = fontOf(px, f || fam, wt ?? weight); return meas.measureText(s).width; };
@@ -3843,7 +4659,7 @@
       // Only the block's main words, or only its side words (part), each when it is sung; a line's last one kept ends
       // its row.
       if (split) {
-        const keep = t => !!t.side === (part !== "main"), nt = [], ntimes = [], nholds = [], nsegs = [];
+        const keep = t => !!t.side === (part !== "main" && part !== "lead"), nt = [], ntimes = [], nholds = [], nsegs = [];
         for (const [a, b, last] of segs) {
           const n0 = nt.length;
           for (let i = a; i < b; i++) if (keep(toks[i])) { nt.push(toks[i]); ntimes.push(times[i]); nholds.push(holds[i] || null); }
@@ -3914,6 +4730,7 @@
         words, marks: toks, t0, t1, end, times, W, H, base: o.size * 3.4, rnd, pick, width, family: fam,
         lines: segs.map(([a, b]) => [a, b]), // each line's words [from, past the last]
         ownFont: !!(o.family && o.family()) && !S.keepFont, // the area has a font set: styles keep to it
+        role: cu.section, // the block's part of the song: "chorus", "peak" (its last)...
         kinds: cu.kinds || null, // the pictures the song still lets this block draw (pictureBudget)
         // Rows of words [from, to): at most `most` words or `letters` letters (a longer word gets a row of its own); a
         // row ends where a phrase does (a comma, a full stop, the end of a line...).
@@ -3998,7 +4815,8 @@
       const out = S.layout(L);
       const st = {
         name, S, family: fam, weight, items: out.items, t0, t1, base: L.base, width, motion,
-        beatK: cu.beatK ?? 1, heldK: (cu.heldK ?? 1) * (motion?.held ?? 1),
+        grow: part === "side" || part === "hook" ? null : cu.grow ?? null,
+        beatK: (cu.beatK ?? 1) * (cu.grow == null ? 1 : 0.85 + 0.15 * cu.grow), heldK: (cu.heldK ?? 1) * (motion?.held ?? 1),
         role: cu.role, reprise: cu.ref == null || part === "side" || part === "hook" ? 0 : cu.role === "peak" ? 2 : cu.role === "chorus" ? 1 : 0,
         colors: { main, accent, flash, aside }, extra: out, mask,
         entrance: out.entrance && treatment ? (treatment === "drift" || treatment === "fade" ? "slide" : treatment === "slam" ? "zoom" : "pop") : out.entrance,
@@ -4008,7 +4826,7 @@
       for (const it of st.items) {
         // Marks (punctuation, repeats, the hook) go to items that show one word (not two words at once).
         const tk = toks[it.word], one = !!tk && String(it.key ?? it.text).toLocaleUpperCase() === words[it.word];
-        if (one && (tk.aside || tk.quote || tk.bang || tk.ask || tk.rep > 1 || tk.again > 1 || tk.hook)) {
+        if (one && (tk.aside || tk.voice || tk.quote || tk.bang || tk.ask || tk.rep > 1 || tk.again > 1 || tk.hook)) {
           it.mk = tk;
           if (tk.aside && !it.sized) it.px *= ASIDE;
           if (tk.quote && (!it.quoted || it.font !== QUOTE.font) && !/italic/.test(it.weight ?? weight)) it.weight = `italic ${it.weight ?? weight}`.trim();
@@ -4022,6 +4840,7 @@
           if (kc && isHex(kc.color) && !whitish(kc.color)) it.color = kc.color;
           continue;
         }
+        if (it.box) { it.ink = it.box; it.w = it.box[2] - it.box[0]; it.kw = null; continue; } // a shape of the style's own (Map's route, Weather's sky)
         if (HELD && holds[it.word] && one && it.t === holds[it.word].t) {
           const h = it.hold = holds[it.word];
           it.holdEnd = it.end != null && it.end - h.end < 350 ? Math.max(h.t + (h.end - h.t) * 0.6, Math.min(h.end, it.end - 300)) : h.end;
@@ -4032,6 +4851,7 @@
         // come from a font without that heaviness (fontOf): drawn bold, so they keep the style's weight.
         const wt = it.weight ?? weight;
         if (cjkTail && !/bold|\d/.test(wt) && HEAVY_SELF.test(it.font) && CJK_KO.test(it.text)) it.weight = `${wt} bold`.trim();
+        if (it.letterBox) { it.ink = it.letterBox.map(v => v * it.px); it.w = it.ink[2] - it.ink[0]; continue; } // letters of the style's own (Scrawl's)
         it.w = width(it.text, it.px, it.font, it.weight);
         meas.font = fontOf(it.px, it.font, it.weight ?? weight);
         const m = meas.measureText(it.text);
@@ -4078,12 +4898,16 @@
       const c = Math.abs(Math.cos(ang)), s = Math.abs(Math.sin(ang));
       const reachX = (bw2 * c + bh2 * s) * zmax, reachY = (bw2 * s + bh2 * c) * zmax;
       st.fit = Math.min(1, (W * SAFE - shake) / reachX, (H * SAFE - shake) / reachY);
+      if (st.grow != null) st.fit *= 1 - GROW * (1 - st.grow);
       // Where in the area: with room to spare (a big area, a short line), one of nine spots (a corner, an edge's middle,
       // the middle), never the last line's; otherwise a little off the middle.
       const roomX = Math.max(0, W * SAFE - shake - reachX * st.fit), roomY = Math.max(0, H * SAFE - shake - reachY * st.fit);
-      if (roomX > W * 0.08 || roomY > H * 0.08) {
+      // (in a duet each voice keeps to its side)
+      const side = part === "second" ? 1 : part === "lead" ? -1 : part ? 0 : cu.side || 0;
+      if (side || roomX > W * 0.08 || roomY > H * 0.08) {
         let spot = Math.floor(rnd() * 9);
         if (spot === lastSpot) spot = (spot + 1 + Math.floor(rnd() * 8)) % 9;
+        if (side) spot = duo ? 3 + side + 1 : spot - spot % 3 + side + 1;
         lastSpot = spot;
         st.jx = ((spot % 3) - 1) * roomX * 0.85 + (rnd() - 0.5) * roomX * 0.15;
         st.jy = (Math.floor(spot / 3) - 1) * roomY * 0.85 + (rnd() - 0.5) * roomY * 0.15;
@@ -4280,6 +5104,7 @@
       if (st.washes && st.washes.length && !it.kw) a = washLook(st, it, ms, a);
       if (it.kw) a = keywordLook({ ...a }, it, ms);
       if (it.mk) a = markLook(it.kw ? a : { ...a }, it, ms);
+      if (st.grow && st.S.energy !== "calm") { a = it.kw || it.mk ? a : { ...a }; a.hBold = Math.max(a.hBold || 0, it.px * 0.014 * st.grow); } // (the chorus grown: bolder)
       if (it.hold && ms >= it.t) a = holdLook(it.kw || it.mk ? a : { ...a }, it, ms, HELD * (st.heldK ?? 1), st.S);
       return a;
     }
@@ -4491,6 +5316,45 @@
       ctx.restore();
     }
 
+    // A duet's block with both voices ("both": duetPass) is two blocks at once: the first voice at the top left of the
+    // area, the second at the bottom right (side by side where the area is very wide), each laid out, animated and on
+    // the beat for itself: `other` keeps the second's state while the first is drawn. Not with subtitles, whose row
+    // needs the area's bottom: its brackets stay a tag then.
+    let other = { cur: null, key: "", curGap: false, past: null };
+    function asOther(f) {
+      const swap = () => { const o1 = { cur, key, curGap, past }; ({ cur, key, curGap, past } = other); other = o1; };
+      swap();
+      try { return f(); } finally { swap(); }
+    }
+    const duetAt = (song, ci) => { const cu = planOf(song).chunks[ci]; return !!cu && cu.duet === "both" && !subRoomOf(song, cu, 1600, 900) && !glossFor(song, cu); };
+    // (not in an area so small that either voice comes out under 30 px and smaller than with the tag)
+    const duetRoom = new WeakMap();
+    function duetFits(song, ci, W, H) {
+      const cu = planOf(song).chunks[ci], k = `${W | 0}x${H | 0}`;
+      let m = duetRoom.get(cu);
+      if (!m) duetRoom.set(cu, m = new Map());
+      if (!m.has(k)) {
+        const spot = lastSpot, [a, b] = duetBoxes(W, H), px = (w, h, part) => { const st = layout(song, ci, w, h, part); return st ? textPx(st) : 0; };
+        const least = Math.min(px(a[2], a[3], "lead"), px(b[2], b[3], "second"));
+        m.set(k, least >= 30 || least >= px(W, H));
+        lastSpot = spot;
+      }
+      return m.get(k);
+    }
+    const duetBoxes = (W, H) => (W > H * 3.4 ? [[0, 0, W * 0.6, H], [W * 0.54, 0, W * 0.46, H]] : [[0, 0, W * 0.94, H * 0.62], [W * 0.26, H * 0.54, W * 0.74, H * 0.46]]);
+    // f(W, H, part) for each voice in its place on ctx: whether any drew.
+    function voices(ctx, W, H, f) {
+      const [a, b] = duetBoxes(W, H), at = ([x, y, w, h], part) => { ctx.save(); ctx.translate(x, y); try { return f(w, h, part); } finally { ctx.restore(); } };
+      const one = at(a, "lead"), two = asOther(() => at(b, "second"));
+      return one || two;
+    }
+    // The block now as draw() lays it out (for the tests' readings): a duet's first voice.
+    function currentShown(W, H) {
+      const song = getSong(), ci = shownBlock();
+      if (!song || ci < 0 || !duetAt(song, ci) || !duetFits(song, ci, W, H)) return current(W, H);
+      const [, , w, h] = duetBoxes(W, H)[0];
+      return current(w, h, "lead");
+    }
     function current(W, H, part) {
       const song = getSong();
       if (!song || !song.playing || song.sync !== "LINE_SYNCED" || !Array.isArray(song.lines) || !song.lines.length) return null;
@@ -4534,6 +5398,7 @@
     function drawPast(ctx, W, H, ci, at, how, part) {
       const song = getSong();
       if (!song || !song.playing || !Array.isArray(song.lines) || !song.lines.length) return false;
+      if (!part && duetAt(song, ci) && duetFits(song, ci, W, H)) return voices(ctx, W, H, (w, h, p) => drawPast(ctx, w, h, ci, at, how, p));
       const ch = planOf(song).chunks;
       if (!ch[ci] || !ch[ci].n) return false;
       // (moves on the music: a block that went on the beat is gone; in a cut-out, nothing shows)
@@ -4739,6 +5604,14 @@
         const song = getSong();
         if (song && song.playing && Array.isArray(song.lines) && song.lines.length) playNo = ear.song(songKeyOf(song), nowMs(), song.lines[song.lines.length - 1].t, performance.now());
       }
+      if (!part) {
+        const song = getSong(), ci = song && song.playing ? shownBlock() : -1;
+        if (ci >= 0 && duetAt(song, ci) && duetFits(song, ci, W, H)) return voices(ctx, W, H, (w, h, p) => drawBlock(ctx, w, h, msOverride, p, snd));
+      }
+      return drawBlock(ctx, W, H, msOverride, part, snd);
+    }
+    function drawBlock(ctx, W, H, msOverride, part, snd) {
+      const live = msOverride == null;
       const st = current(W, H, part);
       if (!st) return false;
       if (live && BEAT) currentVisual = plan.visual;
@@ -4758,6 +5631,8 @@
         if (mv.hide) { st.pulse = null; return true; }
         ms = mv.still ?? ms;
       }
+      // (the area as it is before the block's moves: Weather draws over all of it)
+      st.screen = sx.screen = { m: ctx.getTransform(), W, H };
       const b = blockAt(st, Math.min(1, (ms - st.t0) / Math.max(1, st.t1 - st.t0)), ms);
       if (mv) { b.zoom *= Math.min(mv.zoom, 1 + beatMost(st.S, st.beatK)); b.dx += mv.dx; }
       ctx.save();
@@ -4849,6 +5724,7 @@
         case "elastic": a.sc *= 1 + 0.085 * k; a.beatY *= 1 - 0.19 * k; break;
         case "soundwave": a.amplitude += 0.19 * k; break;
         case "manga": a.rays = Math.max(a.rays, k); break;
+        case "scrawl": case "ransom": a.jolt = Math.max(a.jolt || 0, k); break;
         case "slash": a.gap = Math.max(a.gap, 0.14 * k); break;
         case "stardust": a.scatter += 0.22 * k; a.dust = Math.max(a.dust, k); break;
         case "gravity": a.dy -= it.px * 0.15 * k; break;
@@ -4980,7 +5856,7 @@
         });
         ctx.globalAlpha = g0;
       }
-      if (it.gl) paintGloss(ctx, st, it, color);
+      if (it.gl && !(a.wiped >= 1)) { ctx.save(); ctx.globalAlpha *= 1 - (a.wiped || 0); paintGloss(ctx, st, it, color); ctx.restore(); } // (wiped off with its word: Chalk)
       if (a.hSpark != null) { // a loud style's held word letting go: a ring of sparks flying out from it
         const [l, t, r, b] = it.ink, d = easeOut(a.hSpark), n = 12, cx = (l + r) / 2, cy = (t + b) / 2;
         ctx.shadowColor = "transparent"; ctx.fillStyle = color;
@@ -5096,14 +5972,14 @@
       sound: () => ear && { ...ear.at(performance.now()), ...ear.debug() },
       // The line playing's layout, for tests: { style, pace, t0, t1, times: [t...], held: [[text, ms held]...], reach: [x, y], fit, center }.
       info(W, H) {
-        const st = current(W, H);
+        const st = currentShown(W, H);
         return st && { style: st.name, pace, t0: st.t0, t1: st.t1, times: st.items.map(it => it.t), held: st.items.filter(it => it.hold).map(it => [it.text, it.hold.end - it.hold.t]), reach: st.reach, fit: st.fit, center: [W / 2 + st.jx, (H - (st.room || 0)) / 2 + st.jy], sub: st.sub ? { px: st.sub.px, rows: st.sub.rows, room: st.sub.room } : null,
           brk: st.brk && { bs: st.brk.bs, be: st.brk.be, kind: st.brk.kind, on: !!st.brk.state, off: st.brk.state ? st.brk.state.off.length : 0, moves: st.brk.state ? st.brk.state.moves : 0 } };
       },
       // The line playing's words and glosses where they are now, for tests: { words: [{ word, text, ink: [x0, y0,
       // x1, y1], gl: [...] or null }] } in the block's own frame (before its tilt and fit).
       glosses(W, H, rest) {
-        const st = current(W, H);
+        const st = currentShown(W, H);
         if (!st) return null;
         const ms = nowMs(), words = [];
         const boxOf = (it, a, [l, t, r, b]) => {
@@ -5124,7 +6000,7 @@
         const song = getSong();
         if (!song || !Array.isArray(song.lines) || !song.lines.length) return null;
         const P = planOf(song);
-        return { hook: P.hook, profile: P.profile, chunks: P.chunks.map(({ from, to, n, style, ref, t, dur, hook, role }) => ({ from, to, n, style, ref, t, dur, hook, role, side: hasSide(P.toks.slice(from, to)), hookRun: !!hookRun(P.toks.slice(from, to)) })), words: P.toks.map(ts => ts.map(t => t.w)), marks: P.toks };
+        return { hook: P.hook, profile: P.profile, chunks: P.chunks.map(({ from, to, n, style, ref, t, dur, hook, role, grow, duet, second }) => ({ from, to, n, style, ref, t, dur, hook, role, grow, duet, second, side: hasSide(P.toks.slice(from, to)), hookRun: !!hookRun(P.toks.slice(from, to)) })), words: P.toks.map(ts => ts.map(t => t.w)), marks: P.toks };
       },
     };
   }

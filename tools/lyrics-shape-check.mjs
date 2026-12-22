@@ -125,6 +125,23 @@ for (let i = 0; i < 12; i++) {
   const s = { ...pop, title: `${pop.title} ${i}` };
   assert.deepEqual(plan(s, { audio: () => null }).chunks.map(c => c.style), plan(s, { audio: hear }).chunks.map(c => c.style), "heard or not, the same styles");
 }
+// The chorus grows each time it comes back, up to 1 at the last; nothing else does.
+{
+  const ch = plan(pop).chunks, g = ch.filter(c => c.grow != null);
+  assert.deepEqual([...new Set(g.map(c => c.grow))], [0, 0.5, 1], "three choruses: 0, 0.5, 1");
+  assert.ok(g.every(c => c.role === "chorus" || c.role === "peak"), "only the chorus grows");
+  assert.ok(plan(plain).chunks.every(c => c.grow == null), "no chorus, no growth");
+}
+// Duets: a second singer's words in brackets are a voice of their own; ad-libs, or brackets once, aren't.
+{
+  const duet = song("Two Of Us", [V("i waited by the paper window", "(you never even called my name)", "so tell me where the station is (anywhere you are tonight)", "i know you do (oh yeah yeah)")]);
+  const ch = plan(duet).chunks;
+  assert.deepEqual(ch.map(c => c.duet ?? null), [null, "all", "both", null]);
+  assert.ok(ch[2].second && ch[2].second !== ch[2].style, "the second voice has a style of its own");
+  const adlib = song("Oh Yeah", [V("i waited by the window (oh oh oh)", "the paper on the floor (yeah yeah yeah)", "a ticket in my pocket (na na na na)")]);
+  const once = song("Once", [V("i waited by the paper window (you never called my name)", "the letter on the floor", "a ticket in my pocket")]);
+  for (const s of [adlib, once, pop]) assert.ok(plan(s).chunks.every(c => !c.duet), s.title);
+}
 // Personality affects both the automatic cast and the motion of explicitly pinned styles.
 const { styles, setPersonality } = window.LaioLyrics;
 const favourites = { manga: "impact", slash: "raw", stardust: "dream", tunnel: "cinematic", gravity: "playful",

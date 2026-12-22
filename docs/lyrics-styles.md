@@ -53,6 +53,11 @@ a build, rather than every song being the same medley of all the styles.
 - **Build.** Each part plays differently: the beat (times the area's Beat) at 0.8 in verses, 1.15 in a chorus, 0.9 in
   the bridge, 1.45 at the peak and 0.55 in the outro; held words (times Held words) 1, 1.1, 1.1, 1.3 and 0.85. Not the
   size: most blocks fill the area, and the fit takes a bigger one back down (a peak 10% bigger showed 0-6% bigger).
+- **The chorus grows.** A song that sings its chorus twice or more grows it (`chorusGrowth`, `cu.grow` 0 to 1): its
+  first time fits 13% (`GROW`) smaller than the area holds, each time after it a bit more, the last all of it, so the
+  same line gets 15% bigger from first to last. The size is held back after the fit, so it shows whatever the block
+  fills. With it the letters get heavier (not in calm styles) and the beat goes from 0.85 of the part's to all of it (more
+  would need more room for its kicks, and the last chorus came out smaller for it).
 
 `node tools/lyrics-shape-check.mjs` (`-v` for every block) checks it on made-up songs of real shapes: pop, rap,
 ballad, a chant, one without repeats, one in Polish.
@@ -163,21 +168,22 @@ gets the one that suits it best (the first dealt among equals), by what kind of 
 
 | energy | styles | suits |
 |---|---|---|
-| loud | `oneword`, `giant`, `echo`, `western`, `sticker`, `glitch`, `drip`, `shatter`, `spread`, `split`, `afterburn`, `manga`, `slash`, `elastic` | a line with `!` or the hook; less a slow line (0.6 s a word or more) |
-| calm | `karaoke`, `outline`, `typewriter`, `cinema`, `orbit`, `tracking`, `marker`, `wide`, `magnet`, `stardust`, `credits`, `notebook` | a slow line (0.5 s a word or more) without `!` |
-| mid | `classic`, `side`, `neon`, `stacked`, `ribbon`, `headline`, `vertical`, `kinetic`, `mosaic`, `negative`, `tunnel`, `gravity`, `parallax`, `vhs`, `soundwave`, `rebus` | anything |
+| loud | `oneword`, `giant`, `echo`, `western`, `sticker`, `glitch`, `drip`, `shatter`, `spread`, `split`, `afterburn`, `manga`, `scrawl`, `ransom`, `slash`, `elastic` | a line with `!` or the hook; less a slow line (0.6 s a word or more) |
+| calm | `karaoke`, `outline`, `typewriter`, `cinema`, `orbit`, `tracking`, `marker`, `wide`, `magnet`, `stardust`, `credits`, `notebook`, `chalk`, `polaroid`, `weather` | a slow line (0.5 s a word or more) without `!` |
+| mid | `classic`, `side`, `neon`, `stacked`, `ribbon`, `headline`, `vertical`, `kinetic`, `mosaic`, `negative`, `tunnel`, `gravity`, `parallax`, `vhs`, `soundwave`, `rebus`, `map` | anything |
 
 `most` and `slow` (see Writing a style) still rule a style out altogether. A style made for a script (`cjk`: `vertical`)
 is left out of other songs altogether, and in a song in that script leans hard to its blocks: it ranks high for a part
 of the song and comes up whenever it is dealt.
 
-Notebook and Rebus draw pictures for some words (see Pictures). Notebook leans to blocks with a word it can draw (a
-weekday, a time, a month, a picture word: +2; an arrow word: +1), and in Follow the song a part with many of them
-ranks it higher. Rebus is a guest: it is never dealt. Now and then it takes a block with a prop or a picture
-(not an arrow alone): 70% of the time for a calendar or a clock, 45% for a picture, at least 3 blocks after the
-last, and a chorus coming back takes it again where it had it. In ordinary lyrics that is a block or two a song.
-With one style per song (`mix: "song"`) there are no guests; chosen alone, Rebus takes every block, drawing where
-it can.
+Notebook, Rebus, Weather, Map and Polaroid draw pictures for some words (see Pictures). Notebook leans to blocks with a word
+it can draw (a weekday, a time, a month, a picture word: +2; an arrow word: +1), and in Follow the song a part with
+many of them ranks it higher. Rebus, Weather, Map and Polaroid are guests:
+never dealt. Now and then one takes a block it can draw for (Rebus: a prop or a picture, not an arrow alone;
+Polaroid: the same; Weather: a word with weather to bring; Map: somewhere to go, a place, a car, a plane, "away", "back"): 70% of the
+time for a calendar or a clock, 45% otherwise, at least 3 blocks after the last guest, and a chorus coming back
+takes it again where it had it. In ordinary lyrics that is a block or two a song. With one style per song
+(`mix: "song"`) there are no guests; chosen alone, a guest takes every block, drawing where it can.
 
 ## Punctuation and repeats
 
@@ -272,7 +278,7 @@ in a Chinese one.
 - **Which words.** Words with letters of another script than Latin and than the target language's: Japanese,
   Korean, Chinese or Cyrillic into English, Korean into Japanese. Word for word, Latin-script languages read as noise
   ("Bajo la luz" as "low the light"), so a block without such words shows the line's subtitle instead. So do:
-  - blocks in Vertical and Orbit (`GLOSS_SIDE`: words in columns, or on a ring);
+  - blocks in Vertical, Orbit and Polaroid (`GLOSS_SIDE`: words in columns, on a ring, or on a card with no room);
   - a block whose glosses would be under 11 px on screen (a small area, or a block shrunk to fit);
   - a block with no gloss known and none to come: every word the same in both languages, or the host said the service
     refused or couldn't be reached (`failed` on its answer).
@@ -523,6 +529,10 @@ the PC plays, not only Spotify, and the full mix: it can't tell when a word is s
 | `mosaic` | Alternating dark and tinted tiles unfold over 180 ms. Each row shares out spare width and leaves together. |
 | `magnet` | A keyword, hook or long word anchors the line. The surrounding words drift towards it over 340 ms, with a small pull on the beat. |
 | `manga` | One tilted word bursts onto a halftone field. Beats extend the speed lines behind its inked outline. |
+| `scrawl` | One word at a time in big hand-lettered letters (sized to the area, as Giant), like an animated film's lyric video. The letters are its own, not a font's (`SCRAWL`: A-Z, digits, accents, so Polish too): tall and narrow, each stroke thicker at one end and cut askew, each letter turned and raised a little its own way, the word leaning. A thin ink outline and a broken line down the middle of each stroke, on a pale cut-out bigger than the letters all round, like a sticker's edge, white whatever the song's tint (a keyword's goes a little to its colour at the bottom), the wallpaper showing through a little. Redrawn 12 times a second, a little different each time, as hand animation "on twos"; it slams in. Beats make it jitter harder. Cyrillic, Japanese and others, and a text area's own font, get the same outline and cut-out round that font's letters. On the big moments (`splashOf`) paint is thrown over part of one word of a chorus' block: the one shouted, else the hook's, else at the last chorus its longest; in the line's tint, only on the letters, opening as the word hits. |
+| `ransom` | The line put together from cut-out letters, each from another magazine: nine faces, nine papers (one in the song's tint), never the same twice running, some lower case, some torn along a side, slapped down one after another as the word is sung. A keyword or a mark has every other scrap in its colour; a beat rattles them. Always in these faces; words in joined scripts (Arabic, Hindi...) are cut out whole. |
+| `chalk` | Chalk capitals written on from the left, broken up as on a rough board (`grainTile`), dust falling as each word is written. In the line's last moments an eraser goes over it row by row, back and forth, leaving a smear that fades (a short line just fades). |
+| `polaroid` | A guest, for up to 8 words with something to draw: an instant photo dropped on the screen with a bit of tape, developing to a picture of what is sung (two where the card is wide), the words handwritten in dark ink on its white edge. |
 | `stardust` | Specks sampled from the letters gather into serif words, shimmer on beats and scatter at the end of the line. |
 | `slash` | A diagonal streak reveals a word. Beats reopen the cut briefly and the halves slide apart on exit. |
 | `tunnel` | Upcoming words approach in outline, turn solid as sung and accelerate past the viewer. Beats push the active word forward. |
@@ -533,6 +543,8 @@ the PC plays, not only Spotify, and the full mix: it can't tell when a word is s
 | `elastic` | Each rounded word springs from narrow to wide and settles. Beats stretch and squash it again. |
 | `soundwave` | A word opens vertically over 64 bars showing the stereo average of each frequency band. Beats raise the bars. Without an audio feed, a timed wave fills in. |
 | `notebook` | handwritten lower case (Ink Free), as notes: rows from the left, each word a little off the line and turned, written on from the left. The words it has a picture for (two, one in a line under 4 words) get it drawn in the margin beside their row as they are sung, on the side nearer the word, the word underlined in the tint; a line without one gets the word that stands out (shouted, the hook, else its longest) underlined or circled in red, most of the time |
+| `weather` | the line plain and clear, its weather word in the tint with a glow, and the weather it brings over the whole area, behind the words: rain, drizzle (tears), a storm with lightning, snow, embers rising (fire), hearts floating up (love), stars (and a shooting star at night), the sun's rays, glitter (shine, diamonds), petals (roses), coins (money), notes (song), birds, butterflies, bubbles (ocean), clouds (dream), z's (sleep). It comes in as the word is sung and leaves with the block. A guest |
+| `map` | the line in a bold serif, and under it a dotted route drawn on from the word that sets off (drive, fly, train, away, a place...): from a ring to a red pin with the place's name ("Paris", "w Warszawie": Warszawa) dropping in when it is sung, else an X; a car drives it, a plane flies it, a train, a rocket; "back" goes out and comes round again. A guest |
 | `rebus` | the line as a picture puzzle: the words it has a picture for (the block's first two kinds, up to 4 words) are drawn instead of written, big, in the tint, each with its word small under it (a calendar or a clock says it itself, and a clock takes the "a.m." after its number); the other words in a heavy rounded sans, popping in as they are sung. A guest (see Picking a style) |
 | `vertical` | Japanese or Chinese only: written top to bottom in columns read right to left, as on Japanese posters and music videos, bold or light; each line of the block starts a column (a long one carries on in the next, between phrases, a phrase up to 2 longer than the column kept whole); characters come down into place one by one as their phrase is sung; columns line up at the top, step down, or sit centred; `ー` and Latin words turn on their side, small kana sit high and right; the phrase with the most kanji in the tint |
 
@@ -554,7 +566,8 @@ these changes with the ordinary animation, and the same motion eases off in brid
 
 Notebook and Rebus draw little hand-drawn pictures for some words, drawn in stroke by stroke as the word is sung, as if
 by a pen, wobbling a little while they stay, as if drawn frame by frame (`DOODLES`, `drawDoodle` in
-`lyricsengine.js`):
+`lyricsengine.js`). Weather turns some of them into weather over the area (`SKY`, `drawSky`), and Map draws a
+route for the travelling ones (car, plane, train, away, back, a place's pin):
 
 - **Props** read the words: a weekday is a calendar with its day circled in red and an arrow to it, "weekend" both
   days, a month its page with a day circled; a time ("3 a.m.", "3am", "3:30 pm", "three o'clock", "midnight",
@@ -565,7 +578,8 @@ by a pen, wobbling a little while they stay, as if drawn frame by frame (`DOODLE
   phone (call), a car (drive), a house (home), a wave (ocean), a bird (fly), an eye (eyes), infinity (forever), a
   grave, sparkles (shine, gold), a flower, a key, a door, a plane, a rocket (space, planet), a ring (wedding), a cup
   (coffee, tea), a wine glass (wine, drink), lips (kiss), a smiley (smile, happy, laugh), zzz (sleep, tired), a cat,
-  a butterfly, a camera (photo, picture), a train, a city skyline, a mirror.
+  a butterfly, a camera (photo, picture), a train, a city skyline, a mirror, a road (journey, trip), a map pin (a
+  place: Paris, London, New York, Warszawa, w Krakowie... `PLACES`).
 - **Arrows**: up, down, back, away.
 - **Polish**: the same pictures for Polish words, mostly by their stems as Polish words take many endings (kocham,
   miłość, serce, noc, ogień, deszcz, łzy, gwiazdy, marzenia, śpiewam, wracam do domu...), and Polish days and months
@@ -574,10 +588,10 @@ by a pen, wobbling a little while they stay, as if drawn frame by frame (`DOODLE
 
 A block's pictures are its props first, then pictures, then arrows (the commonest words), each kind once.
 
-Pictures wear out (`pictureBudget`): a song draws each kind in 2 blocks at most, a chorus coming back included, so a
-song that keeps singing "star" or "night" shows the star twice and then just its words. Very common words aren't
-pictures at all ("see", "look", "always", "free"). A Rebus block left with nothing to draw goes back to the style it
-was dealt.
+Pictures wear out (`pictureBudget`): a song draws each kind in 3 blocks at most, a chorus coming back included, and
+never in two blocks running, so a song that keeps singing "star" or "night" doesn't draw the star line after line.
+Very common words aren't pictures at all ("see", "look", "always", "free"). A guest left with nothing to draw goes
+back to the style it was dealt.
 
 ## Writing a style
 
@@ -650,8 +664,14 @@ The style supplies:
   it needs (one-word-at-a-time styles). Blocks it doesn't suit get another style; the card waits for one it suits.
   Preferences only: with one style chosen, or `mix: "song"`, every block gets it.
 - `needs`, optional: the least a block must have to draw (its `cu.doodle`: 3 a prop, 2 a picture, 1 an arrow) for
-  the style to suit it. `doodle`: the style leans to blocks with something to draw. `guest`: never dealt; the guest
-  pass gives it a block it suits now and then (Rebus).
+  the style to suit it. `draws`, optional: the kinds it draws (a Set): `needs` counts only them, and the picture
+  limit gives it only them (`L.kinds`). `doodle`: the style leans to blocks with something to draw. `guest`: never
+  dealt; the guest pass gives it a block it suits now and then (Rebus, Weather, Map, Polaroid).
+- An item with `box` (`[left, top, right, bottom]` round its middle) is a shape of the style's own (Map's route,
+  Weather's sky): its ink is that box, for the fit, and it isn't a keyword. `st.screen` (`{ m, W, H }`) is the area's
+  transform before the block's moves, for a paint that draws over the whole area (Weather).
+- `letterBox` on an item: for a word in letters of the style's own (Scrawl, Ransom): its ink box in units of `px`, used for
+  the fit in place of the font's measure. It stays a word (its keyword and a marked `!` still count); its paint returns in `lettersPass`.
 - An item with `pic` (`picItem`: a doodle, `{ kind, k (px per unit), seed, ... }` from `doodlesIn`) is a picture:
   its ink is the doodle's box, so the fit keeps it in the area; it takes its word's keyword colour; the style's paint
   draws it with `paintPic` (`look.now` from its `animate`: the ms to draw at).
@@ -732,7 +752,8 @@ wallpaper, as its monitor shows it:
   exactly one.
 - **Behind the text** makes an area readable on bright parts of the wallpaper: a dark glow around the letters, or a
   soft dark cloud behind them, with a darkness slider. It follows whatever the area draws, every lyrics style included
-  (`backdrop`: "halo" or "cloud", `backdropStrength`: 10-100).
+  (`backdrop`: "halo" or "cloud", `backdropStrength`: 10-100). The dark part is made from the letters alone, without their
+  glow or shadow (counted in, a glowing word's grew into a wide muddy cloud), and the text with its glow goes over it.
 - On a video, areas are drawn over the video (scenezones.js `flat()`, on a canvas in video.html): there are no layers,
   so depth and effects don't apply, and fonts are installed ones.
 - Every change shows on the wallpaper at once, with outlines. "Preview with made-up lyrics" plays a made-up song when
@@ -762,6 +783,13 @@ The editor shows the setting once there are two or more lyrics areas (`lyricseng
 The area the lyrics aren't in is used too, where the block has room for it (not in a block the lyrics have just moved
 in, while the old area hands over):
 
+- **Duets** (`duetPass`, in any area): 3 words or more in brackets (or a whole line of 2) that aren't only ooh and yeah
+  are a second singer. In a song with two such runs or more, that voice shows at the right, full size, in the colour of
+  brackets and in a style of its own, and the first voice keeps left. A block with both is two blocks at once
+  (`voices`: the first at the top left, the second at the bottom right; side by side in a very wide area), each with
+  its own state. Not where a voice would come out under 30 px and smaller than with the tag (a small area), with one
+  style per song, where the song has subtitles or word translations (their row needs the room), nor when the side
+  words go to another area (below): the brackets are then the tag on the line, or that area's.
 - **Side words**: in a block with other words, its words in brackets (backing vocals, ad-libs) and a quote that ends
   a line after other words (and she said "I love you") go to the other area, each as it is sung, in their own
   colour; the block's main words fill their area without them. A quote with words after it stays in its line, as the

@@ -307,8 +307,9 @@
       return [(l + r) / 2, (t + b) / 2, turned ? b - t : r - l, turned ? r - l : b - t];
     }
 
-    // A zone with a backdrop is drawn on a canvas of its own first. A black copy of it, spread out a little (halo) or a
-    // lot (cloud) and blurred, goes on the layer under it, so it follows the letters whatever the lyrics style draws.
+    // A zone with a backdrop is drawn on a canvas of its own first, its letters alone (no glow or shadow: spread out and
+    // stacked, a glowing word's faint edges grew into a wide muddy cloud with its colour on top). A black copy of that,
+    // spread out a little (halo) or a lot (cloud) and blurred, goes on the layer, and the text over it as without one.
     const offs = new WeakMap();
     const canvasOf = (st, k, w, h) => {
       let c = offs.get(st)?.[k];
@@ -324,30 +325,35 @@
       const halo = z.backdrop === "halo";
       const spread = Math.max(1.5, px * (halo ? 0.05 : 0.2)), blur = Math.max(2, px * (halo ? 0.06 : 0.45));
       // Room around the zone for the dark part, which reaches past it (text can fill a zone).
-      const pad = Math.ceil(spread + blur * 2), ow = Math.max(1, Math.ceil(zw * s)) + 2 * pad, oh = Math.max(1, Math.ceil(zh * s)) + 2 * pad;
+      const pad = Math.ceil(spread + blur / Math.min(1, s) * (halo ? 6 : 2.2)), ow = Math.max(1, Math.ceil(zw * s)) + 2 * pad, oh = Math.max(1, Math.ceil(zh * s)) + 2 * pad;
       const [off, o] = canvasOf(st, "text", ow, oh);
+      if (!Object.hasOwn(o, "shadowBlur")) for (const [k, v] of [["shadowBlur", 0], ["shadowColor", "transparent"]]) Object.defineProperty(o, k, { get: () => v, set() {} });
       o.setTransform(s, 0, 0, s, pad, pad);
       paint(o);
       const [sil, g] = canvasOf(st, "dark", ow, oh);
       g.filter = "brightness(0)"; // black, same alpha
-      for (let k = 0; k < 12; k++) { const t = k / 12 * 2 * Math.PI; g.drawImage(off, Math.cos(t) * spread, Math.sin(t) * spread); }
+      for (let k = 0, n = halo ? 8 : 12; k < n; k++) { const t = k / n * 2 * Math.PI; g.drawImage(off, Math.cos(t) * spread, Math.sin(t) * spread); }
       g.drawImage(off, 0, 0);
-      // A cloud: thin letters leave little to blur, so a blurred copy stacked a few times fills the shape in first.
-      let dark = sil;
-      if (!halo) {
-        const [fill, f] = canvasOf(st, "fill", ow, oh);
-        f.filter = `blur(${(spread * 0.7).toFixed(1)}px)`;
-        for (let k = 0; k < 5; k++) f.drawImage(sil, 0, 0);
-        dark = fill;
-      }
       const x = -pad / s, w = ow / s, h = oh / s;
+      // The wide blurs are done at a quarter of the size: they look the same there and cost a fraction.
+      const qw = Math.ceil(ow / 4), qh = Math.ceil(oh / 4);
+      const soft = (from, k, px, times = 1) => {
+        const [c, g] = canvasOf(st, k, qw, qh);
+        g.filter = `blur(${(px / 4).toFixed(1)}px)`;
+        for (let n = 0; n < times; n++) g.drawImage(from, 0, 0, qw, qh);
+        return c;
+      };
       ctx.save();
-      ctx.globalAlpha *= Math.min(1, a * (halo ? 1.15 : 0.95));
-      ctx.filter = `blur(${(blur / s).toFixed(1)}px)`;
-      ctx.drawImage(dark, x, x, w, h);
-      if (!halo) ctx.drawImage(dark, x, x, w, h);
+      const al = ctx.globalAlpha;
+      if (halo) { // close to the letters, and fainter further out, so it has no edge
+        ctx.globalAlpha = al * Math.min(1, a * 0.55); ctx.drawImage(soft(sil, "wide", blur * 4 / s), x, x, w, h);
+        ctx.globalAlpha = al * Math.min(1, a * 0.9); ctx.filter = `blur(${(blur / s).toFixed(1)}px)`; ctx.drawImage(sil, x, x, w, h);
+      } else { // thin letters leave little to blur, so a blurred copy stacked a few times fills the shape in first
+        const dark = soft(soft(sil, "fill", spread * 0.7, 5), "wide", blur / s);
+        ctx.globalAlpha = al * a * 0.95; ctx.drawImage(dark, x, x, w, h); ctx.drawImage(dark, x, x, w, h);
+      }
       ctx.restore();
-      ctx.drawImage(off, x, x, w, h); // the text itself, crisp, on top
+      paint(ctx); // the text itself, with its glow
     }
 
     function drawGroup(g, ctx, W, H) {
